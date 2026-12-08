@@ -1,0 +1,104 @@
+diff --git a/modules/export/unpackXlsxFileUniversalSingleThread.js b/modules/export/unpackXlsxFileUniversalSingleThread.js
+index eabc6da5cf7b14dd5b01b0119c59a87c63cf65c4..bb15a4b40333bfad9fa689ec81e9559893258b4e 100644
+--- a/modules/export/unpackXlsxFileUniversalSingleThread.js
++++ b/modules/export/unpackXlsxFileUniversalSingleThread.js
+@@ -13,15 +13,26 @@ import checkpoint, { resetCheckpoint } from '../utility/checkpoint.js';
+  * @param  {boolean} [shouldUseWorker] — This flag is ignored because this export is single-threaded by design.
+  * @return {Promise<Record<string,Uint8Array>} Resolves to an object holding `*.xlsx` file entries.
+  */
++var MAX_DECOMPRESSED_SIZE = 64 * 1024 * 1024;
+ export default function unpackXlsxFile(input, shouldUseWorker) {
+   resetCheckpoint();
+   checkpoint('unpack files');
+   return getUint8Array(input).then(function (uint8Array) {
+     validateLeadingBytes(uint8Array);
+     return unzipFromUint8ArraySync(uint8Array, {
+-      filter: filterZipArchiveEntry
++      filter: filterZipArchiveEntry,
++      maxUncompressedSize: MAX_DECOMPRESSED_SIZE
+     });
+   }).then(function (result) {
++    var totalBytes = 0;
++    for (var key in result) {
++      if (Object.prototype.hasOwnProperty.call(result, key)) {
++        totalBytes += result[key].byteLength;
++        if (totalBytes > MAX_DECOMPRESSED_SIZE) {
++          throw new InvalidInputError('UNZIP_SIZE_LIMIT_EXCEEDED', 'Workbook exceeds 64 MiB decompressed limit');
++        }
++      }
++    }
+     return result;
+   }, function (error) {
+     if (error instanceof UnzipError) {
+diff --git a/modules/xlsx/parseSheet.js b/modules/xlsx/parseSheet.js
+index 625d7265f62a18eca6851162b1c06183f2f67347..8df65f8c92a1dc2abc756fade607cb0da2812319 100644
+--- a/modules/xlsx/parseSheet.js
++++ b/modules/xlsx/parseSheet.js
+@@ -357,6 +357,15 @@ export default function parseSheet(content, parseXml, _ref) {
+       _getCellAddress2 = _slicedToArray(_getCellAddress, 2),
+       row = _getCellAddress2[0],
+       column = _getCellAddress2[1];
++    if (options.validateRawCell) {
++      options.validateRawCell({
++        row: row,
++        column: column,
++        type: attributes.t,
++        hasFormula: Boolean(_ref3.hasFormula),
++        hasValue: (typeof vText === 'string' && vText.length > 0) || (typeof inlineString === 'string' && inlineString.length > 0)
++      });
++    }
+     var errorOrTypeAndValue = parseCellAndTrimValue(attributes.t, attributes.s, vText, inlineString, parseCellParameters, options.trim !== false);
+     if (typeof errorOrTypeAndValue === 'string') {
+       return {
+@@ -508,6 +517,7 @@ export default function parseSheet(content, parseXml, _ref) {
+       rPh: false,
+       vText: undefined,
+       inlineString: undefined,
++      hasFormula: false,
+       attributes: undefined
+     };
+   }
+@@ -534,6 +544,8 @@ export default function parseSheet(content, parseXml, _ref) {
+       // The possible children of <rPh/> are:
+       // * <t> (Text):  Contains the actual phonetic text or reading (usually in Katakana for Japanese) that corresponds to the associated character string.
+       state.rPh = true;
++    } else if (tagName === 'f') {
++      state.hasFormula = true;
+     }
+   }
+   function onCloseTagInCell(tagName, state) {
+diff --git a/modules/zip/unzipFromUint8ArraySync.js b/modules/zip/unzipFromUint8ArraySync.js
+index 124c92fb77a95de78e5dcb4f4b745977d7c8c4e4..bda5ea462b89fc1c76036554b1c81ff260ee2e42 100644
+--- a/modules/zip/unzipFromUint8ArraySync.js
++++ b/modules/zip/unzipFromUint8ArraySync.js
+@@ -37,10 +37,19 @@ export default function unzipFromUint8ArraySync(input, options) {
+  */
+ function createFlateOptions() {
+   var _ref = arguments.length > 0 && arguments[0] !== undefined ? arguments[0] : {},
+-    _filter = _ref.filter;
++    _filter = _ref.filter,
++    maxUncompressedSize = _ref.maxUncompressedSize;
++  var totalOriginalSize = 0;
+   return {
+     // Ignore certain types of files.
+     filter: function filter(file) {
++      if (maxUncompressedSize !== undefined) {
++        var originalSize = typeof file.originalSize === 'number' ? file.originalSize : 0;
++        if (originalSize < 0 || totalOriginalSize + originalSize > maxUncompressedSize) {
++          throw new Error('Workbook exceeds 64 MiB decompressed limit');
++        }
++        totalOriginalSize += originalSize;
++      }
+       if (_filter) {
+         return _filter({
+           path: file.name
+diff --git a/types/Options.d.ts b/types/Options.d.ts
+index 1b9dccc382dea58952b4d0652216d25f0a4eac57..55a1a71318ce2826e46c57e1b5d082b608fbe220 100644
+--- a/types/Options.d.ts
++++ b/types/Options.d.ts
+@@ -3,4 +3,5 @@ export interface Options<ParsedNumber = number> {
+ 	parseNumber?: (string: string) => ParsedNumber;
+ 	dateFormat?: string;
+ 	worker?: boolean;
++	validateRawCell?: (cell: { row: number; column: number; type?: string; hasFormula: boolean; hasValue: boolean }) => void;
+ }

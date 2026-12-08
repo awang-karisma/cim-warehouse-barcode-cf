@@ -1,0 +1,282 @@
+import type {
+  BarcodeHeight,
+  BarcodeSymbology,
+  FontSize,
+  QtyMode,
+} from './domain';
+
+export type { BarcodeHeight, BarcodeSymbology, FontSize, QtyMode } from './domain';
+
+export type TrackingType = 'unknown' | 'none' | 'lot' | 'serial';
+export type SessionStatus = 'active' | 'completed';
+
+export type WarehouseResult<T> =
+  | { ok: true; data: T }
+  | { ok: false; status: number; message: string };
+
+export interface AuthUser {
+  email: string;
+  name: string;
+  picture: string;
+  role: string;
+  locale: string;
+  permissions: string[];
+}
+
+export interface AuthConfigResponse {
+  auth_enabled: boolean;
+  google_client_id?: string;
+}
+
+export interface UserRecord {
+  id: number;
+  email: string;
+  name: string;
+  picture: string;
+  role: string;
+  locale: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export type User = UserRecord;
+
+export interface UsersResponse {
+  users: UserRecord[];
+}
+
+export interface RoleRecord {
+  id: number;
+  name: string;
+  description: string;
+  is_system: boolean;
+  permissions: string[];
+  created_at: string;
+  updated_at: string;
+}
+
+export type Role = RoleRecord;
+
+export interface RolesResponse {
+  roles: RoleRecord[];
+}
+
+export interface PermissionsResponse {
+  permissions: string[];
+}
+
+export type Symbology = BarcodeSymbology;
+
+export interface BarcodePresetSettings {
+  symbology: Symbology;
+  barcode_height: BarcodeHeight;
+  font_size: FontSize;
+  qty_mode: QtyMode;
+  skip_count: number;
+  show_screen_border: boolean;
+  zoom: number;
+}
+
+export interface PageDesign {
+  id: number;
+  name: string;
+  paper: string;
+  paper_width_mm: number;
+  paper_height_mm: number;
+  label_width_mm: number;
+  label_height_mm: number;
+  cols: number;
+  rows: number;
+  gap_x_mm: number;
+  gap_y_mm: number;
+  margin_top_mm: number;
+  margin_left_mm: number;
+  is_audit_sheet: boolean;
+  label_layout?: string | null;
+  settings: BarcodePresetSettings;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface PageDesignsResponse {
+  designs: PageDesign[];
+}
+
+export interface LabelLayoutPreset {
+  id: number;
+  name: string;
+  label_layout: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface LabelLayoutPresetsResponse {
+  presets: LabelLayoutPreset[];
+}
+
+export interface BarcodeItem {
+  id: string;
+  selected: boolean;
+  itemNo: string;
+  itemName: string;
+  barcode: string;
+  quantity: number;
+  unit: string;
+  price: number;
+}
+
+export interface PresetConfig {
+  name: string;
+  paper: string;
+  paperWidthMM: number;
+  paperHeightMM: number;
+  labelWidthMM: number;
+  labelHeightMM: number;
+  cols: number;
+  rows: number;
+  gapXMM: number;
+  gapYMM: number;
+  marginTopMM: number;
+  marginLeftMM: number;
+  isAuditSheet: boolean;
+}
+
+export type LabelElementType =
+  | 'company'
+  | 'itemName'
+  | 'barcode'
+  | 'barcodeText'
+  | 'itemCode'
+  | 'price'
+  | 'unit'
+  | 'separator'
+  | 'customText';
+
+export interface LabelElement {
+  id: string;
+  type: LabelElementType;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  align: 'left' | 'center' | 'right';
+  fontScale: number;
+  visible: boolean;
+  customText?: string;
+}
+
+export type LabelLayout = LabelElement[];
+
+export interface SystemResponse {
+  runtime: 'cloudflare-workers';
+  database: 'd1';
+  version: string;
+  tables: Record<string, number>;
+}
+
+export interface WarehouseImportRow {
+  item_code: string;
+  item_name: string;
+  unit: string;
+  expected_qty: string;
+}
+
+export interface WarehouseImportMetadata {
+  warehouse_name: string;
+  snapshot_at: string;
+  source_filename: string;
+}
+
+export type StockExportRow = [
+  string, // itemName
+  string, // itemCode
+  string, // unit
+  string, // quantity
+  string, // serialActive
+  string, // isProductionBatch
+  string, // serialBatchNumbers
+  string, // batchQuantities
+];
+
+export interface StockCountSessionHeader {
+  id: number;
+  warehouse_name: string;
+  snapshot_at: string;
+  source_filename: string;
+  status: SessionStatus;
+  revision: number;
+  blind_mode: boolean;
+  locked_by: string;
+  is_lock_owner: boolean;
+  created_by: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface StockCountTrackingEntry {
+  identifier: string;
+  quantity: string;
+}
+
+export interface StockCountPendingIssue {
+  reference: string;
+  quantity: string;
+  approved_by: string;
+  approved_at: string;
+}
+
+export interface StockCountLine {
+  id: number;
+  item_code: string;
+  item_name: string;
+  unit: string;
+  tracking_type: TrackingType;
+  expected_qty: string | null;
+  counted_qty: string | null;
+  variance: string | null;
+  tracking_entries: StockCountTrackingEntry[];
+  pending_issues: StockCountPendingIssue[];
+}
+
+export interface StockCountSessionDetail extends StockCountSessionHeader {
+  lines: StockCountLine[];
+}
+
+export interface StockCountScanEvent {
+  line_id: number;
+  scanned_code: string;
+  delta_qty: string;
+  actor: string;
+  created_at: string;
+}
+
+export interface StockCountItem {
+  item_code: string;
+  item_name: string;
+}
+
+export type StockCountCatalogItem = StockCountItem;
+
+export interface StockCountSessionListResponse {
+  items: StockCountSessionHeader[];
+  has_more: boolean;
+}
+
+export interface StockCountEventsResponse {
+  items: StockCountScanEvent[];
+}
+
+export interface StockCountImportResponse {
+  session: StockCountSessionHeader;
+  lock_token: string;
+}
+
+export interface StockCountSessionMutationResponse {
+  session: StockCountSessionDetail;
+  lock_token: string;
+}
+
+export interface StockCountExportRowsResponse {
+  filename: string;
+  rows: StockExportRow[];
+}

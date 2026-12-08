@@ -1,0 +1,27 @@
+diff --git a/modules/xlsx/files/sheet.xml/cell.js b/modules/xlsx/files/sheet.xml/cell.js
+index a666f0fe4307f7b357390a66ce400e38d51a5dd5..ea42abe33670eb9dc071a60b77cf914568e64fd0 100644
+--- a/modules/xlsx/files/sheet.xml/cell.js
++++ b/modules/xlsx/files/sheet.xml/cell.js
+@@ -117,6 +117,9 @@ function getValueTextContent(type, value, findOrCreateSharedString, getCellCoord
+       if (typeof value === 'number') {
+         return String(value);
+       }
++      if (typeof value === 'string' && /^-?(?:0|[1-9][0-9]*)(?:\.[0-9]{1,6})?$/.test(value)) {
++        return value;
++      }
+       throwInvalidCellValueTypeError('number');
+     case Date:
+       if (value instanceof Date) {
+diff --git a/types/SheetData.d.ts b/types/SheetData.d.ts
+index 27d7cd21e7c06ea45a6cfe4ea20a7c2a6bcdf121..a87a65fbc8049d38bac15423a4aa5787e30aab51 100644
+--- a/types/SheetData.d.ts
++++ b/types/SheetData.d.ts
+@@ -21,7 +21,7 @@ type Type =
+ // https://www.typescriptlang.org/docs/handbook/2/conditional-types.html
+ export type TypeForValue<Value> =
+ 	Value extends string
+-		? StringConstructor | 'Formula'
++		? StringConstructor | NumberConstructor | 'Formula'
+ 		: Value extends number
+ 			? NumberConstructor
+ 			: Value extends boolean
