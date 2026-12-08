@@ -1,0 +1,228 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-08T03:59:27Z",
+  "title": "Design System: Warehouse Barcode",
+  "extensions": {
+    "colorMeta": {
+      "obsidian-primary": {
+        "role": "primary",
+        "displayName": "Obsidian Primary",
+        "canonical": "hsl(240 5.9% 10%)",
+        "tonalRamp": ["#09090b", "#18181b", "#27272a", "#3f3f46", "#52525b", "#71717a", "#a1a1aa", "#f4f4f5"]
+      },
+      "obsidian-foreground": {
+        "role": "primary",
+        "displayName": "Obsidian Foreground",
+        "canonical": "hsl(0 0% 98%)",
+        "tonalRamp": ["#18181b", "#3f3f46", "#52525b", "#71717a", "#a1a1aa", "#d4d4d8", "#e4e4e7", "#fafafa"]
+      },
+      "pure-surface": {
+        "role": "neutral",
+        "displayName": "Pure Surface",
+        "canonical": "hsl(0 0% 100%)",
+        "tonalRamp": ["#09090b", "#18181b", "#27272a", "#52525b", "#a1a1aa", "#e4e4e7", "#f4f4f5", "#ffffff"]
+      },
+      "ink-foreground": {
+        "role": "neutral",
+        "displayName": "Ink Foreground",
+        "canonical": "hsl(240 10% 3.9%)",
+        "tonalRamp": ["#09090b", "#18181b", "#27272a", "#3f3f46", "#71717a", "#a1a1aa", "#d4d4d8", "#f4f4f5"]
+      },
+      "muted-zinc": {
+        "role": "neutral",
+        "displayName": "Muted Zinc",
+        "canonical": "hsl(240 4.8% 95.9%)",
+        "tonalRamp": ["#18181b", "#27272a", "#3f3f46", "#71717a", "#a1a1aa", "#d4d4d8", "#e4e4e7", "#f4f4f5"]
+      },
+      "muted-slate-text": {
+        "role": "neutral",
+        "displayName": "Muted Slate Text",
+        "canonical": "hsl(240 3.8% 46.1%)",
+        "tonalRamp": ["#18181b", "#27272a", "#3f3f46", "#52525b", "#71717a", "#a1a1aa", "#d4d4d8", "#f4f4f5"]
+      },
+      "subtle-rule": {
+        "role": "neutral",
+        "displayName": "Subtle Rule",
+        "canonical": "hsl(240 5.9% 90%)",
+        "tonalRamp": ["#18181b", "#27272a", "#3f3f46", "#71717a", "#a1a1aa", "#d4d4d8", "#e4e4e7", "#f4f4f5"]
+      },
+      "destructive-red": {
+        "role": "semantic",
+        "displayName": "Destructive Red",
+        "canonical": "hsl(0 84.2% 60.2%)",
+        "tonalRamp": ["#450a0a", "#7f1d1d", "#991b1b", "#b91c1c", "#dc2626", "#ef4444", "#f87171", "#fef2f2"]
+      },
+      "sidebar-tray": {
+        "role": "neutral",
+        "displayName": "Sidebar Tray",
+        "canonical": "hsl(0 0% 98%)",
+        "tonalRamp": ["#18181b", "#27272a", "#3f3f46", "#71717a", "#a1a1aa", "#d4d4d8", "#e4e4e7", "#fafafa"]
+      },
+      "sidebar-text": {
+        "role": "neutral",
+        "displayName": "Sidebar Text",
+        "canonical": "hsl(240 5.3% 26.1%)",
+        "tonalRamp": ["#09090b", "#18181b", "#27272a", "#3f3f46", "#52525b", "#71717a", "#a1a1aa", "#e4e4e7"]
+      },
+      "sidebar-rule": {
+        "role": "neutral",
+        "displayName": "Sidebar Rule",
+        "canonical": "hsl(220 13% 91%)",
+        "tonalRamp": ["#111827", "#1f2937", "#374151", "#6b7280", "#9ca3af", "#d1d5db", "#e5e7eb", "#f3f4f6"]
+      },
+      "focus-blue": {
+        "role": "semantic",
+        "displayName": "Focus Blue",
+        "canonical": "hsl(217.2 91.2% 59.8%)",
+        "tonalRamp": ["#172554", "#1e3a8a", "#1d4ed8", "#2563eb", "#3b82f6", "#60a5fa", "#93c5fd", "#eff6ff"]
+      },
+      "status-complete": {
+        "role": "semantic",
+        "displayName": "Status Complete",
+        "canonical": "#10b981",
+        "tonalRamp": ["#064e3b", "#065f46", "#047857", "#059669", "#10b981", "#34d399", "#6ee7b7", "#ecfdf5"]
+      },
+      "status-processing": {
+        "role": "semantic",
+        "displayName": "Status Processing",
+        "canonical": "#f59e0b",
+        "tonalRamp": ["#451a03", "#78350f", "#92400e", "#b45309", "#d97706", "#f59e0b", "#fbbf24", "#fffbeb"]
+      },
+      "status-pending": {
+        "role": "semantic",
+        "displayName": "Status Pending",
+        "canonical": "#a855f7",
+        "tonalRamp": ["#3b0764", "#581c87", "#6b21a8", "#7e22ce", "#9333ea", "#a855f7", "#c084fc", "#faf5ff"]
+      },
+      "status-cancelled": {
+        "role": "semantic",
+        "displayName": "Status Cancelled",
+        "canonical": "#ef4444",
+        "tonalRamp": ["#450a0a", "#7f1d1d", "#991b1b", "#b91c1c", "#dc2626", "#ef4444", "#f87171", "#fef2f2"]
+      },
+      "status-incomplete": {
+        "role": "semantic",
+        "displayName": "Status Incomplete",
+        "canonical": "#eab308",
+        "tonalRamp": ["#422006", "#713f12", "#854d0e", "#a16207", "#ca8a04", "#eab308", "#facc15", "#fefce8"]
+      }
+    },
+    "typographyMeta": {
+      "display": { "displayName": "Display", "purpose": "Top-level workspace page titles." },
+      "headline": { "displayName": "Headline", "purpose": "Card and dialog titles." },
+      "title": { "displayName": "Title", "purpose": "Compact strip headers and sidebar brand titles." },
+      "body": { "displayName": "Body", "purpose": "Table cells, inputs, alerts, and operational copy." },
+      "label": { "displayName": "Label", "purpose": "Field labels, badges, small buttons, and metric chips." },
+      "mono-code": { "displayName": "Mono Code", "purpose": "SKUs, role tags, barcode strings, and inline counters." }
+    },
+    "shadows": [
+      { "name": "subtle-card-lift", "value": "0 1px 2px 0 rgba(0, 0, 0, 0.05)", "purpose": "Subtle elevation on Card containers." },
+      { "name": "active-segment-pill", "value": "0 1px 3px 0 rgba(0, 0, 0, 0.1), 0 1px 2px -1px rgba(0, 0, 0, 0.1)", "purpose": "Selected TabsTrigger indicator." },
+      { "name": "paper-sheet-preview", "value": "0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -2px rgba(0, 0, 0, 0.1)", "purpose": "On-screen .print-sheet paper simulation (removed on print)." },
+      { "name": "modal-overlay", "value": "0 10px 15px -3px rgba(0, 0, 0, 0.1), 0 4px 6px -4px rgba(0, 0, 0, 0.1)", "purpose": "Floating DialogContent and AlertDialogContent." }
+    ],
+    "motion": [
+      { "name": "page-enter", "value": "250ms ease-out both", "purpose": "Route transition slide-in (8px Y offset)." },
+      { "name": "sheet-zoom", "value": "transform 0.15s ease-out", "purpose": "Print preview zoom wrapper transition." },
+      { "name": "sidebar-slide", "value": "200ms linear", "purpose": "Collapsible sidebar rail width transition." }
+    ],
+    "breakpoints": [
+      { "name": "sm", "value": "640px" },
+      { "name": "md", "value": "768px" },
+      { "name": "lg", "value": "1024px" }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "Primary monochrome workstation action.",
+      "html": "<button class=\"ds-btn-primary\" type=\"button\"><svg viewBox=\"0 0 24 24\" width=\"16\" height=\"16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M17 17h2a2 2 0 0 0 2 -2v-4a2 2 0 0 0 -2 -2h-14a2 2 0 0 0 -2 2v4a2 2 0 0 0 2 2h2\"/><path d=\"M17 9v-4a2 2 0 0 0 -2 -2h-6a2 2 0 0 0 -2 2v4\"/><path d=\"M7 13m0 2a2 2 0 0 1 2 -2h6a2 2 0 0 1 2 2v4a2 2 0 0 1 -2 2h-6a2 2 0 0 1 -2 -2z\"/></svg>Print Labels</button>",
+      "css": ".ds-btn-primary { display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 40px; padding: 8px 16px; border-radius: 6px; border: 1px solid transparent; background: hsl(var(--primary, 240 5.9% 10%)); color: hsl(var(--primary-foreground, 0 0% 98%)); font: 500 14px/1.25 Inter, sans-serif; cursor: pointer; transition: background-color 150ms ease, opacity 150ms ease; } .ds-btn-primary:hover { opacity: 0.9; } .ds-btn-primary:focus-visible { outline: 2px solid hsl(var(--ring, 240 5.9% 10%)); outline-offset: 2px; }"
+    },
+    {
+      "name": "Outline Button",
+      "kind": "button",
+      "refersTo": "button-outline",
+      "description": "Secondary bordered button for neutral workstation controls.",
+      "html": "<button class=\"ds-btn-outline\" type=\"button\">Export CSV</button>",
+      "css": ".ds-btn-outline { display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 40px; padding: 8px 16px; border-radius: 6px; border: 1px solid hsl(var(--input, 240 5.9% 90%)); background: transparent; color: hsl(var(--foreground, 240 10% 3.9%)); font: 500 14px/1.25 Inter, sans-serif; cursor: pointer; transition: background-color 150ms ease, color 150ms ease; } .ds-btn-outline:hover { background: hsl(var(--accent, 240 4.8% 95.9%)); } .ds-btn-outline:focus-visible { outline: 2px solid hsl(var(--ring, 240 5.9% 10%)); outline-offset: 2px; }"
+    },
+    {
+      "name": "Destructive Button",
+      "kind": "button",
+      "refersTo": "button-destructive",
+      "description": "High-contrast red action for delete confirmations.",
+      "html": "<button class=\"ds-btn-destructive\" type=\"button\">Delete</button>",
+      "css": ".ds-btn-destructive { display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 36px; padding: 0 12px; border-radius: 6px; border: 1px solid transparent; background: hsl(var(--destructive, 0 84.2% 60.2%)); color: hsl(var(--destructive-foreground, 0 0% 98%)); font: 500 12px/1.25 Inter, sans-serif; cursor: pointer; transition: opacity 150ms ease; } .ds-btn-destructive:hover { opacity: 0.9; } .ds-btn-destructive:focus-visible { outline: 2px solid hsl(var(--ring, 240 5.9% 10%)); outline-offset: 2px; }"
+    },
+    {
+      "name": "Text Input",
+      "kind": "input",
+      "refersTo": "input-field",
+      "description": "Bordered 40px workstation input with tabular numeric support.",
+      "html": "<input class=\"ds-input\" type=\"text\" value=\"SKU-10492\" aria-label=\"SKU\">",
+      "css": ".ds-input { display: flex; width: 220px; height: 40px; padding: 8px 12px; border-radius: 6px; border: 1px solid hsl(var(--input, 240 5.9% 90%)); background: transparent; color: hsl(var(--foreground, 240 10% 3.9%)); font: 400 14px/1.5 ui-monospace, monospace; font-variant-numeric: tabular-nums; } .ds-input:focus-visible { outline: 2px solid hsl(var(--ring, 240 5.9% 10%)); outline-offset: 2px; }"
+    },
+    {
+      "name": "Segmented Tabs",
+      "kind": "nav",
+      "description": "Muted 36px tab tray lifting the active view with a subtle pill shadow.",
+      "html": "<div class=\"ds-tabs\"><button class=\"ds-tab ds-tab-active\" type=\"button\">Queue</button><button class=\"ds-tab\" type=\"button\">Designer</button><button class=\"ds-tab\" type=\"button\">Presets</button><button class=\"ds-tab\" type=\"button\">Preview</button></div>",
+      "css": ".ds-tabs { display: inline-flex; height: 36px; align-items: center; padding: 4px; border-radius: 8px; background: hsl(var(--muted, 240 4.8% 95.9%)); color: hsl(var(--muted-foreground, 240 3.8% 46.1%)); } .ds-tab { display: inline-flex; align-items: center; height: 28px; padding: 0 12px; border: none; border-radius: 6px; background: transparent; color: inherit; font: 500 14px/1.25 Inter, sans-serif; cursor: pointer; } .ds-tab-active { background: hsl(var(--background, 0 0% 100%)); color: hsl(var(--foreground, 240 10% 3.9%)); box-shadow: 0 1px 3px 0 rgba(0,0,0,0.1), 0 1px 2px -1px rgba(0,0,0,0.1); }"
+    },
+    {
+      "name": "Opname Metric Chip",
+      "kind": "chip",
+      "refersTo": "metric-chip",
+      "description": "Compact bordered tabular readout for physical, pending, and variance quantities.",
+      "html": "<span class=\"ds-metric-chip\">Physical: 24</span>",
+      "css": ".ds-metric-chip { display: inline-flex; align-items: center; padding: 2px 8px; border-radius: 6px; border: 1px solid hsl(var(--border, 240 5.9% 90%)); background: hsl(var(--background, 0 0% 100%)); color: hsl(var(--foreground, 240 10% 3.9%)); font: 500 12px/1.35 Inter, sans-serif; font-variant-numeric: tabular-nums; }"
+    },
+    {
+      "name": "Workstation Card",
+      "kind": "card",
+      "refersTo": "card-container",
+      "description": "Flat 1px-bordered card container with subtle lift.",
+      "html": "<div class=\"ds-card\"><h3 class=\"ds-card-title\">Stock Opname Session</h3><p class=\"ds-card-desc\">Physical count and pending issue reconciliation.</p></div>",
+      "css": ".ds-card { border-radius: 8px; border: 1px solid hsl(var(--border, 240 5.9% 90%)); background: hsl(var(--card, 0 0% 100%)); color: hsl(var(--card-foreground, 240 10% 3.9%)); padding: 24px; box-shadow: 0 1px 2px 0 rgba(0,0,0,0.05); } .ds-card-title { margin: 0 0 6px; font: 600 18px/1.2 Inter, sans-serif; letter-spacing: -0.025em; } .ds-card-desc { margin: 0; font: 400 14px/1.5 Inter, sans-serif; color: hsl(var(--muted-foreground, 240 3.8% 46.1%)); }"
+    },
+    {
+      "name": "Millimeter Print Sheet",
+      "kind": "custom",
+      "description": "Square-edged white paper preview with dashed screen-only label guides.",
+      "html": "<div class=\"ds-print-sheet\"><div class=\"ds-barcode-label\"><div class=\"ds-lbl-name\">BOLT M8 STAINLESS</div><div class=\"ds-lbl-code\">SKU-10492</div></div></div>",
+      "css": ".ds-print-sheet { width: 160px; padding: 12px; background: #ffffff; color: #000000; border: 1px solid hsl(240 5.9% 90%); box-shadow: 0 4px 6px -1px rgba(0,0,0,0.1), 0 2px 4px -2px rgba(0,0,0,0.1); } .ds-barcode-label { padding: 8px; outline: 1px dashed rgba(100, 116, 139, 0.4); } .ds-lbl-name { font: 600 11px/1.1 Inter, sans-serif; margin-bottom: 4px; } .ds-lbl-code { font: 600 11px/1.2 ui-monospace, monospace; letter-spacing: 1px; }"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Dispatch Manifest",
+    "overview": "Warehouse Barcode is engineered like a physical dispatch ledger and thermal-print instrument: monochrome, high-contrast, and strictly utilitarian. Every surface stays quiet so dense SKU tables, local stock opname counts, and millimeter-scaled barcode sheets command immediate visual attention.\n\nThe interface avoids consumer SaaS decoration—no gradients, glassmorphism, decorative illustrations, or playful rounded bloat. Instead, crisp 1px structural borders, tabular monospace readouts, and disciplined semantic status hues turn barcode sheet layouts, camera/HID scanning, and warehouse stock counts into fast, scannable daily workflows on desktop print stations and mobile floor browsers.",
+    "keyCharacteristics": [
+      "Monochrome zinc ink-on-paper hierarchy where black-and-white barcodes and physical `.print-sheet` previews dominate.",
+      "Tabular monospace metrics, SKU codes, and millimeter coordinates paired with compact `Inter` operational labels.",
+      "Flat-by-default containers framed by `1px` borders, reserving elevation for overlays, active tab pills, and paper previews.",
+      "Strict separation between screen workstation chrome (`.no-print`) and physical millimeter (`mm`) print output (`@media print`)."
+    ],
+    "rules": [
+      { "name": "The Monochrome Chrome Rule", "body": "Never introduce decorative brand hues or marketing gradients into workspace chrome; color enters the screen only for semantic status (`selesai`, `proses`, `pending`, `batal`, `belum-selesai`) or user-authored label content.", "section": "colors" },
+      { "name": "The Print-Black Invariant", "body": "Inside `@media print`, all chrome backgrounds strip to transparent and all foreground ink forces to `#000000` regardless of active dark mode.", "section": "colors" },
+      { "name": "The Tabular Numerals Rule", "body": "Every dynamic count, stock quantity, variance, millimeter measurement, and stepper input must use `font-variant-numeric: tabular-nums` so columns never jitter as counts update.", "section": "typography" },
+      { "name": "The Flat-By-Default Rule", "body": "Rest-state cards, tables, and metric strips rely on `1px` borders; shadows appear only on active tab pills, floating dialogs/menus, and on-screen paper previews.", "section": "elevation" }
+    ],
+    "dos": [
+      "Do preserve `1px` Subtle Rule borders as the primary structural separator for cards, tables, and metric strips.",
+      "Do apply `tabular-nums` on SKUs, stock counts, variances, and millimeter measurements.",
+      "Do keep physical millimeter (`mm`) geometry inside `.print-sheet` and `.barcode-label`, and mark screen-only controls with `.no-print`.",
+      "Do support both light and dark themes through semantic CSS custom properties (`--background`, `--card`, `--border`, `--muted`).",
+      "Do keep toolbar labels, `16px` SVG icons, and badges concise so bilingual `EN`/`ID` text never wraps awkwardly."
+    ],
+    "donts": [
+      "Don't add marketing gradients, glassmorphism blur cards, decorative illustrations, or saturated brand accents to workspace chrome.",
+      "Don't apply drop shadows to `.print-sheet` inside `@media print` or allow dark-mode colors to bleed onto printed labels.",
+      "Don't use status hues for non-status decoration or generic buttons.",
+      "Don't re-enable native browser number spinners on quantity inputs."
+    ]
+  }
+}
