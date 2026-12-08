@@ -2,7 +2,7 @@ import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT } from 'jose';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { WorkerBindings } from './env';
 import {
-  isDevAuthBypassAllowed,
+  isAuthBypassEnabled,
   isGoogleAuthConfigured,
   verifyGoogleCredential,
 } from './google-auth';
@@ -93,22 +93,33 @@ describe('Google credential verification, session cookies, and auth config mode'
     ).toBeNull();
   });
 
-  it('returns 503 and refuses bypass on non-localhost when client ID is missing even with ALLOW_DEV_AUTH_BYPASS=1', async () => {
-    const env = {
-      ALLOW_DEV_AUTH_BYPASS: '1',
+  it('disables auth (enables bypass) when GOOGLE_CLIENT_ID is unset, and returns 503 when client ID is set without a strong JWT_SECRET', async () => {
+    const noClientEnv = {
       GOOGLE_CLIENT_ID: '',
-      JWT_SECRET: STRONG_SECRET,
+      JWT_SECRET: '',
     } as WorkerBindings;
 
     const remoteReq = new Request('https://warehouse.example/opname');
-    expect(isDevAuthBypassAllowed(remoteReq, env)).toBe(false);
-    expect(isGoogleAuthConfigured(env)).toBe(false);
+    expect(isAuthBypassEnabled(noClientEnv)).toBe(true);
+    expect(isGoogleAuthConfigured(noClientEnv)).toBe(false);
 
+    const bypassUser = await authorizeWarehouse(
+      remoteReq,
+      noClientEnv,
+      new Headers(),
+      'opname:read',
+    );
+    expect(bypassUser.email).toBe('auth-bypass');
+    expect(bypassUser.role).toBe('superadmin');
+
+    const partialEnv = {
+      GOOGLE_CLIENT_ID: 'client-123',
+      JWT_SECRET: 'too-short',
+    } as WorkerBindings;
+    expect(isAuthBypassEnabled(partialEnv)).toBe(false);
+    expect(isGoogleAuthConfigured(partialEnv)).toBe(false);
     await expect(
-      authorizeWarehouse(remoteReq, env, new Headers(), 'opname:read'),
+      authorizeWarehouse(remoteReq, partialEnv, new Headers(), 'opname:read'),
     ).rejects.toMatchObject({ status: 503, message: 'Authentication is not configured' });
-
-    const localReq = new Request('http://localhost:3000/opname');
-    expect(isDevAuthBypassAllowed(localReq, env)).toBe(true);
   });
 });

@@ -38,23 +38,10 @@ export async function verifyGoogleCredential(
   return { email, name, picture };
 }
 
-export function isLocalhostRequest(request: Request): boolean {
-  try {
-    const hostname = new URL(request.url).hostname.toLowerCase();
-    return hostname === 'localhost' || hostname === '127.0.0.1' || hostname === '[::1]';
-  } catch {
-    return false;
-  }
-}
-
-export function isDevAuthBypassAllowed(
-  request: Request,
-  env: Pick<WorkerBindings, 'ALLOW_DEV_AUTH_BYPASS' | 'GOOGLE_CLIENT_ID'>,
+export function isAuthBypassEnabled(
+  env: Pick<WorkerBindings, 'GOOGLE_CLIENT_ID'>,
 ): boolean {
-  const clientId = (env.GOOGLE_CLIENT_ID ?? '').trim();
-  if (clientId.length > 0) return false;
-  if (env.ALLOW_DEV_AUTH_BYPASS !== '1') return false;
-  return isLocalhostRequest(request);
+  return (env.GOOGLE_CLIENT_ID ?? '').trim().length === 0;
 }
 
 export function isGoogleAuthConfigured(

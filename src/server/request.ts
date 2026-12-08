@@ -5,7 +5,7 @@ import type { Permission } from '../domain';
 import type { AuthUser, WarehouseResult } from '../types';
 import { DomainError, resolveAuthUser } from './auth-repository';
 import type { WorkerBindings } from './env';
-import { isDevAuthBypassAllowed, isGoogleAuthConfigured } from './google-auth';
+import { isAuthBypassEnabled, isGoogleAuthConfigured } from './google-auth';
 import { readSession, sessionCookie } from './warehouse-session';
 
 export interface WarehouseRequestContext {
@@ -73,7 +73,7 @@ export async function authorizeWarehouse(
   responseHeaders: Headers,
   permission?: Permission | readonly Permission[],
 ): Promise<AuthUser> {
-  if (isDevAuthBypassAllowed(request, bindings)) {
+  if (isAuthBypassEnabled(bindings)) {
     return {
       email: 'auth-bypass',
       name: 'Developer',

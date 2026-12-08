@@ -6,7 +6,6 @@ export interface WorkerBindings {
   GOOGLE_CLIENT_ID?: string;
   JWT_SECRET?: string;
   SUPERADMIN_EMAILS?: string;
-  ALLOW_DEV_AUTH_BYPASS?: string;
 }
 
 declare module '@solidjs/web' {
