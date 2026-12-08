@@ -104,16 +104,18 @@ jobs:
         id: semver
         run: node scripts/resolve-semver.mjs --channel "${{ steps.target.outputs.env }}"
 
-      - name: Configure D1 database ID
+      - name: Configure environment overrides
         env:
           TARGET_ENV: ${{ steps.target.outputs.env }}
           OVERRIDE_D1_ID: ${{ vars.D1_DATABASE_ID }}
+          CUSTOM_DOMAIN: ${{ vars.CUSTOM_DOMAIN }}
         run: |
           node --input-type=module - <<'EOF'
           import fs from 'node:fs';
 
           const targetEnv = process.env.TARGET_ENV;
           const overrideId = (process.env.OVERRIDE_D1_ID || '').trim();
+          const customDomain = (process.env.CUSTOM_DOMAIN || '').trim();
           const raw = fs.readFileSync('wrangler.jsonc', 'utf8');
           const config = JSON.parse(raw);
 
@@ -122,16 +124,25 @@ jobs:
             throw new Error(`Missing env.${targetEnv}.d1_databases in wrangler.jsonc`);
           }
 
+          let changed = false;
           if (overrideId) {
             envConfig.d1_databases[0].database_id = overrideId;
-            fs.writeFileSync('wrangler.jsonc', `${JSON.stringify(config, null, 2)}\n`);
+            changed = true;
           } else if (envConfig.d1_databases[0].database_id === 'REPLACE_WITH_DEV_D1_DATABASE_ID') {
             throw new Error(
               'Missing dev D1 database_id: replace REPLACE_WITH_DEV_D1_DATABASE_ID in wrangler.jsonc or set D1_DATABASE_ID in the "dev" GitHub environment variables.',
             );
           }
-          EOF
 
+          if (customDomain) {
+            envConfig.routes = [{ pattern: customDomain, custom_domain: true }];
+            changed = true;
+          }
+
+          if (changed) {
+            fs.writeFileSync('wrangler.jsonc', `${JSON.stringify(config, null, 2)}\n`);
+          }
+          EOF
       - name: Build application with semver
         env:
           APP_VERSION: ${{ steps.semver.outputs.version }}
