@@ -348,3 +348,46 @@ export const IconX = makeIcon(() => (
     <path d="M6 6l12 12" />
   </>
 ));
+
+export const IconAlertTriangle = makeIcon(() => (
+  <>
+    <path d="M12 9v4" />
+    <path d="M10.363 3.591l-8.106 13.534a1.914 1.914 0 0 0 1.636 2.871h16.214a1.914 1.914 0 0 0 1.636 -2.87l-8.106 -13.536a1.914 1.914 0 0 0 -3.274 0z" />
+    <path d="M12 16h.01" />
+  </>
+));
+
+export const IconChevronDown = makeIcon(() => (
+  <path d="M6 9l6 6l6 -6" />
+));
+
+export const IconChevronLeft = makeIcon(() => (
+  <path d="M15 6l-6 6l6 6" />
+));
+
+export const IconChevronRight = makeIcon(() => (
+  <path d="M9 6l6 6l-6 6" />
+));
+
+export const IconEyeOff = makeIcon(() => (
+  <>
+    <path d="M10.585 10.587a2 2 0 0 0 2.829 2.828" />
+    <path d="M16.681 16.673a8.717 8.717 0 0 1 -4.681 1.327c-3.6 0 -6.6 -2 -9 -6c1.272 -2.12 2.712 -3.678 4.32 -4.674m2.86 -1.146a9.055 9.055 0 0 1 1.82 -.18c3.6 0 6.6 2 9 6c-.666 1.11 -1.379 2.067 -2.138 2.87" />
+    <path d="M3 3l18 18" />
+  </>
+));
+
+export const IconHistory = makeIcon(() => (
+  <>
+    <path d="M12 8l0 4l2 2" />
+    <path d="M3.05 11a9 9 0 1 1 .5 4m-.5 5v-5h5" />
+  </>
+));
+
+export const IconUpload = makeIcon(() => (
+  <>
+    <path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2 -2v-2" />
+    <path d="M7 9l5 -5l5 5" />
+    <path d="M12 4l0 12" />
+  </>
+));

@@ -135,9 +135,19 @@ function assembleLines(
     const expectedMicros = BigInt(row.expected_micros_text);
     const countedMicros =
       row.counted_micros_text !== null ? BigInt(row.counted_micros_text) : null;
+    const pendingIssues = pendingByLine.get(row.id) ?? [];
+    let pendingMicros = 0n;
+    for (const pi of pendingIssues) {
+      try {
+        pendingMicros += parseStockQuantity(pi.quantity);
+      } catch {
+        // ignore malformed pending quantity
+      }
+    }
     const varianceMicros =
-      countedMicros !== null ? countedMicros - expectedMicros : null;
-
+      countedMicros !== null
+        ? countedMicros + pendingMicros - expectedMicros
+        : null;
     return {
       id: row.id,
       item_code: row.item_code,
@@ -152,7 +162,7 @@ function assembleLines(
           ? null
           : formatStockQuantity(varianceMicros),
       tracking_entries: trackingByLine.get(row.id) ?? [],
-      pending_issues: pendingByLine.get(row.id) ?? [],
+      pending_issues: pendingIssues,
     };
   });
 }
@@ -561,10 +571,22 @@ export async function scanStockCount(
   scannedCode: string,
   actor: string,
   lockToken: string | undefined,
+  quantityText?: string,
 ): Promise<StockCountLine> {
   const code = scannedCode.trim();
   if (!code) {
     throw new DomainError(422, 'code is required');
+  }
+  let deltaMicros = STOCK_MICRO_SCALE;
+  if (quantityText !== undefined) {
+    try {
+      deltaMicros = parseStockQuantity(quantityText);
+    } catch {
+      throw new DomainError(422, 'invalid scan quantity');
+    }
+    if (deltaMicros <= 0n) {
+      throw new DomainError(422, 'scan quantity must be positive');
+    }
   }
   const key = stockCodeKey(code);
 
@@ -597,7 +619,7 @@ export async function scanStockCount(
 
     const currentMicros =
       line.counted_micros_text !== null ? BigInt(line.counted_micros_text) : 0n;
-    const nextMicros = currentMicros + STOCK_MICRO_SCALE;
+    const nextMicros = currentMicros + deltaMicros;
     if (nextMicros > MAX_STOCK_MICROS) {
       throw new DomainError(409, 'stock count session conflict');
     }
@@ -629,7 +651,7 @@ export async function scanStockCount(
           sessionId,
           line.id,
           code,
-          STOCK_MICRO_SCALE.toString(),
+          deltaMicros.toString(),
           actor,
           sessionId,
           newNonce,

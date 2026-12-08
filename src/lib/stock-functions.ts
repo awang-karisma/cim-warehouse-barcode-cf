@@ -107,6 +107,7 @@ export async function scanStockSession(
   id: number,
   token: string,
   code: string,
+  quantity?: string,
 ): Promise<WarehouseResult<StockCountLine>> {
   'use server';
   return executeAuthorizedCall(
@@ -116,12 +117,14 @@ export async function scanStockSession(
       const sessionId = requirePositiveInt(id, 'id');
       const lockToken = requireString(token, 'token', 409);
       const scannedCode = requireString(code, 'code', 422);
+      const safeQty = optionalString(quantity, 'quantity');
       return scanStockCount(
         bindings.DB,
         sessionId,
         scannedCode,
         user.email,
         lockToken,
+        safeQty,
       );
     },
   );
