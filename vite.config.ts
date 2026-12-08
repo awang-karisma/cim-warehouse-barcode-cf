@@ -4,6 +4,9 @@ import tailwindcss from '@tailwindcss/vite';
 import { fileRoutes } from 'filesystem-routing/vite';
 import { defineConfig, type Plugin } from 'vite';
 import solid from '@solidjs/vite-plugin';
+import pkg from './package.json' with { type: 'json' };
+
+const appVersion = process.env.APP_VERSION?.trim() || pkg.version;
 
 // Ensure the client bundle and its manifest are built before Cloudflare builds
 // the SSR Worker in client-mode (`ssr: false`), so embedded asset hashes match.
@@ -22,6 +25,9 @@ const buildClientBeforeWorker: Plugin = {
 };
 
 export default defineConfig({
+  define: {
+    __APP_VERSION__: JSON.stringify(appVersion),
+  },
   plugins: [
     buildClientBeforeWorker,
     cloudflare({ viteEnvironment: { name: 'ssr' } }),

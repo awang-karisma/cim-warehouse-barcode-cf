@@ -1,5 +1,5 @@
 import * as v from 'valibot';
-import { version as APP_VERSION } from '../package.json';
+import { APP_VERSION } from './lib/version';
 import {
   createRole as repoCreateRole,
   deleteRole as repoDeleteRole,
@@ -230,7 +230,7 @@ export async function getSystemInfo(): Promise<
       return {
         runtime: 'cloudflare-workers',
         database: 'd1',
-        version: typeof APP_VERSION === 'string' ? APP_VERSION : '0.0.0',
+        version: APP_VERSION,
         tables,
       };
     },

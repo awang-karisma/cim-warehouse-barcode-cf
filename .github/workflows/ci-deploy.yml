@@ -1,0 +1,223 @@
+name: CI & Deploy to Cloudflare
+
+on:
+  pull_request:
+    branches: [dev, main]
+  push:
+    branches: [dev, main]
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Target Cloudflare environment to build and deploy
+        required: true
+        type: choice
+        options:
+          - dev
+          - prod
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  verify:
+    name: Lint, Typecheck & Test
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 12
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Lint
+        run: pnpm lint
+
+      - name: Typecheck
+        run: pnpm exec tsc --noEmit
+
+      - name: Run unit tests
+        run: pnpm test --run
+
+      - name: Run semver resolver tests
+        run: node --test scripts/resolve-semver.test.mjs
+
+      - name: Verify production build (PR)
+        if: github.event_name == 'pull_request'
+        run: pnpm build
+
+  deploy:
+    name: Build & Deploy (${{ github.event_name == 'workflow_dispatch' && inputs.environment || (github.ref_name == 'main' && 'prod' || 'dev') }})
+    needs: verify
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    environment: ${{ github.event_name == 'workflow_dispatch' && inputs.environment || (github.ref_name == 'main' && 'prod' || 'dev') }}
+    permissions:
+      contents: write
+      deployments: write
+    steps:
+      - name: Checkout with full git history
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 12
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Resolve target environment
+        id: target
+        shell: bash
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            TARGET_ENV="${{ inputs.environment }}"
+          elif [ "${{ github.ref_name }}" = "main" ]; then
+            TARGET_ENV="prod"
+          else
+            TARGET_ENV="dev"
+          fi
+          echo "env=${TARGET_ENV}" >> "$GITHUB_OUTPUT"
+
+      - name: Resolve automatic semver
+        id: semver
+        run: node scripts/resolve-semver.mjs --channel "${{ steps.target.outputs.env }}"
+
+      - name: Configure D1 database ID
+        env:
+          TARGET_ENV: ${{ steps.target.outputs.env }}
+          OVERRIDE_D1_ID: ${{ vars.D1_DATABASE_ID }}
+        run: |
+          node --input-type=module - <<'EOF'
+          import fs from 'node:fs';
+
+          const targetEnv = process.env.TARGET_ENV;
+          const overrideId = (process.env.OVERRIDE_D1_ID || '').trim();
+          const raw = fs.readFileSync('wrangler.jsonc', 'utf8');
+          const config = JSON.parse(raw);
+
+          const envConfig = config.env?.[targetEnv];
+          if (!envConfig || !Array.isArray(envConfig.d1_databases) || envConfig.d1_databases.length === 0) {
+            throw new Error(`Missing env.${targetEnv}.d1_databases in wrangler.jsonc`);
+          }
+
+          if (overrideId) {
+            envConfig.d1_databases[0].database_id = overrideId;
+            fs.writeFileSync('wrangler.jsonc', `${JSON.stringify(config, null, 2)}\n`);
+          } else if (envConfig.d1_databases[0].database_id === 'REPLACE_WITH_DEV_D1_DATABASE_ID') {
+            throw new Error(
+              'Missing dev D1 database_id: replace REPLACE_WITH_DEV_D1_DATABASE_ID in wrangler.jsonc or set D1_DATABASE_ID in the "dev" GitHub environment variables.',
+            );
+          }
+          EOF
+
+      - name: Build application with semver
+        env:
+          APP_VERSION: ${{ steps.semver.outputs.version }}
+          CLOUDFLARE_ENV: ${{ steps.target.outputs.env }}
+        run: pnpm build
+
+      - name: Apply D1 migrations
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: pnpm exec wrangler d1 migrations apply DB --remote --env "${{ steps.target.outputs.env }}" -y
+
+      - name: Sync Worker secrets (if provided)
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TARGET_ENV: ${{ steps.target.outputs.env }}
+          SECRET_GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          SECRET_JWT_SECRET: ${{ secrets.JWT_SECRET }}
+          SECRET_SUPERADMIN_EMAILS: ${{ secrets.SUPERADMIN_EMAILS }}
+        run: |
+          node --input-type=module - <<'EOF'
+          import { execFileSync } from 'node:child_process';
+
+          const payload = {};
+          if (process.env.SECRET_GOOGLE_CLIENT_ID) {
+            payload.GOOGLE_CLIENT_ID = process.env.SECRET_GOOGLE_CLIENT_ID;
+          }
+          if (process.env.SECRET_JWT_SECRET) {
+            payload.JWT_SECRET = process.env.SECRET_JWT_SECRET;
+          }
+          if (process.env.SECRET_SUPERADMIN_EMAILS) {
+            payload.SUPERADMIN_EMAILS = process.env.SECRET_SUPERADMIN_EMAILS;
+          }
+
+          if (Object.keys(payload).length === 0) {
+            console.log('No Worker runtime secrets configured in GitHub Environment; keeping existing Cloudflare secrets.');
+            process.exit(0);
+          }
+
+          execFileSync(
+            'pnpm',
+            ['exec', 'wrangler', 'secret', 'bulk', '--env', process.env.TARGET_ENV],
+            {
+              input: JSON.stringify(payload),
+              stdio: ['pipe', 'inherit', 'inherit'],
+            },
+          );
+          EOF
+
+      - name: Deploy Worker to Cloudflare
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          pnpm exec wrangler deploy \
+            --env "${{ steps.target.outputs.env }}" \
+            --tag "v${{ steps.semver.outputs.version }}" \
+            --message "Deploy v${{ steps.semver.outputs.version }} (${{ github.sha }})"
+
+      - name: Tag semver release on prod
+        if: steps.target.outputs.env == 'prod' && steps.semver.outputs.should_tag == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.semver.outputs.tag }}
+          VERSION: ${{ steps.semver.outputs.version }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if ! git rev-parse -q --verify "refs/tags/${TAG}" >/dev/null; then
+            git tag -a "${TAG}" -m "Release ${TAG}"
+            git push origin "${TAG}"
+          fi
+          if ! gh release view "${TAG}" >/dev/null 2>&1; then
+            gh release create "${TAG}" --title "${TAG}" --generate-notes
+          fi
+
+      - name: Write deployment summary
+        shell: bash
+        run: |
+          {
+            echo "### Cloudflare Deployment"
+            echo "- **Environment:** \`${{ steps.target.outputs.env }}\`"
+            echo "- **Version:** \`${{ steps.semver.outputs.version }}\`"
+            echo "- **Bump:** \`${{ steps.semver.outputs.bump }}\`"
+            if [ -n "${{ steps.semver.outputs.tag }}" ]; then
+              echo "- **Tag:** \`${{ steps.semver.outputs.tag }}\`"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"

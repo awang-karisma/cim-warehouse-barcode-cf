@@ -1,8 +1,14 @@
 import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vitest/config';
 import solid from '@solidjs/vite-plugin';
+import pkg from './package.json' with { type: 'json' };
+
+const appVersion = process.env.APP_VERSION?.trim() || pkg.version;
 
 export default defineConfig({
+  define: {
+    __APP_VERSION__: JSON.stringify(appVersion),
+  },
   plugins: [
     solid({
       env: false,

@@ -18,6 +18,7 @@ import {
 } from '~/components/ui/card';
 import { useI18n } from '~/i18n';
 import { ROUTES } from '~/routes';
+import { APP_VERSION } from '~/lib/version';
 
 declare global {
   interface Window {
@@ -207,6 +208,8 @@ export const Login: Component = () => {
           >
             {t('nav.termsOfService')}
           </a>
+          <span>·</span>
+          <span class="font-mono">v{APP_VERSION}</span>
         </div>
       </Card>
     </div>

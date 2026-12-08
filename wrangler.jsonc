@@ -1,18 +1,51 @@
 {
-  "name": "warehouse-barcode",
-  "main": "virtual:solid-ssr-handler",
-  "compatibility_date": "2026-08-11",
-  "compatibility_flags": ["nodejs_compat"],
-  "assets": {
-    "directory": "./dist/client",
-    "binding": "ASSETS"
-  },
-  "d1_databases": [
-    {
-      "binding": "DB",
-      "database_name": "warehouse-barcode",
-      "database_id": "16bd46c6-fbb7-42a1-a5a7-e4bf7deae148",
-      "migrations_dir": "migrations"
-    }
-  ]
+	"$schema": "node_modules/wrangler/config-schema.json",
+	"name": "warehouse-barcode",
+	"main": "virtual:solid-ssr-handler",
+	"compatibility_date": "2026-08-11",
+	"compatibility_flags": [
+		"nodejs_compat"
+	],
+	"keep_vars": true,
+	"assets": {
+		"directory": "./dist/client",
+		"binding": "ASSETS"
+	},
+	"d1_databases": [
+		{
+			"binding": "DB",
+			"database_name": "warehouse-barcode",
+			"database_id": "16bd46c6-fbb7-42a1-a5a7-e4bf7deae148",
+			"migrations_dir": "migrations"
+		},
+		{
+			"binding": "warehouse_barcode_dev",
+			"database_name": "warehouse-barcode-dev",
+			"database_id": "6b88bfd3-f567-4fcc-a853-4e7e4da57115"
+		}
+	],
+	"env": {
+		"dev": {
+			"name": "warehouse-barcode-dev",
+			"d1_databases": [
+				{
+					"binding": "DB",
+					"database_name": "warehouse-barcode-dev",
+					"database_id": "6b88bfd3-f567-4fcc-a853-4e7e4da57115",
+					"migrations_dir": "migrations"
+				}
+			]
+		},
+		"prod": {
+			"name": "warehouse-barcode",
+			"d1_databases": [
+				{
+					"binding": "DB",
+					"database_name": "warehouse-barcode",
+					"database_id": "16bd46c6-fbb7-42a1-a5a7-e4bf7deae148",
+					"migrations_dir": "migrations"
+				}
+			]
+		}
+	}
 }

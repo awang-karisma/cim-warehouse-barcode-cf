@@ -13,6 +13,7 @@ import {
 import {
   Sidebar,
   SidebarContent,
+  SidebarFooter,
   SidebarGroup,
   SidebarGroupContent,
   SidebarGroupLabel,
@@ -24,6 +25,7 @@ import {
   useSidebar,
 } from '~/components/ui/sidebar';
 import { useI18n } from '~/i18n';
+import { APP_VERSION } from '~/lib/version';
 import { ROUTES } from '~/routes';
 
 interface NavItem {
@@ -178,6 +180,11 @@ export const AppSidebar: Component = () => {
           )}
         </For>
       </SidebarContent>
+      <SidebarFooter class="border-t border-sidebar-border px-3 py-2 group-data-[collapsible=icon]:hidden">
+        <div class="flex items-center justify-between text-[11px] font-mono text-muted-foreground">
+          <span>v{APP_VERSION}</span>
+        </div>
+      </SidebarFooter>
 
       <SidebarRail />
     </Sidebar>
