@@ -11,7 +11,7 @@
     {
       "binding": "DB",
       "database_name": "warehouse-barcode",
-      "database_id": "00000000-0000-0000-0000-000000000001",
+      "database_id": "16bd46c6-fbb7-42a1-a5a7-e4bf7deae148",
       "migrations_dir": "migrations"
     }
   ]
