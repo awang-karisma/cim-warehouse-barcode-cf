@@ -38,6 +38,7 @@ import {
   DropdownMenuTrigger,
 } from '~/components/ui/dropdown-menu';
 import { Separator } from '~/components/ui/separator';
+import { Toaster } from '~/components/ui/toast';
 import {
   SidebarInset,
   SidebarProvider,
@@ -232,6 +233,7 @@ export default function App() {
         <DarkClassSync />
         <AuthProvider>
           <I18nProvider>
+            <Toaster />
             <Errored
               fallback={(err, reset) => {
                 const e = err();

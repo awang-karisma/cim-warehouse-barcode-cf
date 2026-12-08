@@ -27,7 +27,7 @@ import {
   updatePreset,
 } from './server/design-repository';
 import {
-  isDevAuthBypassAllowed,
+  isAuthBypassEnabled,
   isGoogleAuthConfigured,
   verifyGoogleCredential,
 } from './server/google-auth';
@@ -107,8 +107,8 @@ export async function getAuthConfig(): Promise<
   WarehouseResult<AuthConfigResponse>
 > {
   'use server';
-  return executeWarehouseCall('getAuthConfig', async ({ request, bindings }) => {
-    if (isDevAuthBypassAllowed(request, bindings)) {
+  return executeWarehouseCall('getAuthConfig', async ({ bindings }) => {
+    if (isAuthBypassEnabled(bindings)) {
       return { auth_enabled: false };
     }
     if (!isGoogleAuthConfigured(bindings)) {
@@ -199,14 +199,14 @@ export async function setUserLocale(
   return executeAuthorizedCall(
     'setUserLocale',
     { mutation: true },
-    async ({ request, bindings, user }) => {
+    async ({ bindings, user }) => {
       const normalized = requireString(locale, 'locale', 400)
         .trim()
         .toLowerCase();
       if (normalized !== 'en' && normalized !== 'id') {
         throw new DomainError(400, `invalid locale "${locale}": must be en or id`);
       }
-      if (isDevAuthBypassAllowed(request, bindings)) {
+      if (isAuthBypassEnabled(bindings)) {
         return { locale: normalized };
       }
       if (user.role.toLowerCase() === 'guest') {

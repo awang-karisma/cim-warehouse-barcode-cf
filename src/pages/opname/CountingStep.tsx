@@ -1,0 +1,762 @@
+import {
+  createMemo,
+  createSignal,
+  For,
+  Show,
+  type Component,
+} from 'solid-js';
+import { DataTable } from '~/components/DataTable';
+import {
+  IconAlertTriangle,
+  IconBarcode,
+  IconCamera,
+  IconCheck,
+  IconChevronLeft,
+  IconChevronRight,
+  IconEye,
+  IconEyeOff,
+  IconHistory,
+  IconLock,
+  IconPencil,
+  IconSearch,
+  IconX,
+} from '~/components/icons';
+import { CameraScanDialog } from '~/components/scanner/CameraScanDialog';
+import { Badge } from '~/components/ui/badge';
+import { Button } from '~/components/ui/button';
+import { Card, CardContent, CardHeader, CardTitle } from '~/components/ui/card';
+import {
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '~/components/ui/table';
+import { useI18n } from '~/i18n';
+import type {
+  StockCountLine,
+  StockCountScanEvent,
+  StockCountSessionDetail,
+  StockCountSessionHeader,
+} from '~/types';
+
+export interface CountingStepProps {
+  session: StockCountSessionDetail | StockCountSessionHeader;
+  lines: StockCountLine[];
+  canWrite: boolean;
+  canReview: boolean;
+  scanQueue: Array<{ code: string; qty: string }>;
+  scanStopped: boolean;
+  events: StockCountScanEvent[];
+  onSubmitScan: (code: string, qty: string) => boolean;
+  onDiscardFailedScan: () => void;
+  onSaveCount: (lineId: number, itemCode: string, qty: string) => Promise<boolean>;
+  onTakeover: () => Promise<void>;
+  onToggleBlind: () => Promise<void>;
+  onLoadEvents: () => Promise<void>;
+  onBackToSessions: () => void;
+  onGoToTracking: (lineId?: number) => void;
+}
+
+export const CountingStep: Component<CountingStepProps> = (props) => {
+  const { t } = useI18n();
+
+  const [scan, setScan] = createSignal('');
+  const [scanQty, setScanQty] = createSignal('1');
+  const [cameraOpen, setCameraOpen] = createSignal(false);
+  const [filter, setFilter] = createSignal('');
+  const [countTab, setCountTab] = createSignal<'all' | 'uncounted' | 'counted'>(
+    'all',
+  );
+  const [editingLineId, setEditingLineId] = createSignal<number | null>(null);
+  const [editingQty, setEditingQty] = createSignal('');
+  const [savingLineId, setSavingLineId] = createSignal<number | null>(null);
+  const [showHistory, setShowHistory] = createSignal(false);
+
+  let qtyInputRef: HTMLInputElement | undefined;
+  let scanInputRef: HTMLInputElement | undefined;
+
+  const canMutate = () =>
+    props.session.status === 'active' &&
+    props.session.is_lock_owner &&
+    props.canWrite;
+
+  const countStats = createMemo(() => {
+    let counted = 0;
+    let uncounted = 0;
+    for (const line of props.lines) {
+      if (line.counted_qty !== null) counted += 1;
+      else uncounted += 1;
+    }
+    return { total: props.lines.length, counted, uncounted };
+  });
+
+  const filteredLines = createMemo(() => {
+    const q = filter().trim().toUpperCase();
+    const tab = countTab();
+    return props.lines.filter((line) => {
+      if (tab === 'uncounted' && line.counted_qty !== null) return false;
+      if (tab === 'counted' && line.counted_qty === null) return false;
+      if (!q) return true;
+      return `${line.item_code} ${line.item_name}`.toUpperCase().includes(q);
+    });
+  });
+
+  const submitScanBar = () => {
+    const ok = props.onSubmitScan(scan(), scanQty());
+    if (ok) {
+      setScan('');
+      setScanQty('1');
+      scanInputRef?.focus();
+    } else {
+      qtyInputRef?.focus();
+      qtyInputRef?.select();
+    }
+  };
+
+  const handleCameraDetected = (code: string) => {
+    setCameraOpen(false);
+    const ok = props.onSubmitScan(code, scanQty());
+    if (ok) {
+      setScanQty('1');
+      scanInputRef?.focus();
+    }
+  };
+
+  const startEditingLine = (line: StockCountLine) => {
+    setEditingLineId(line.id);
+    setEditingQty(line.counted_qty ?? '0');
+  };
+
+  const cancelEditingLine = () => {
+    setEditingLineId(null);
+    setEditingQty('');
+  };
+
+  const commitEditingLine = async (line: StockCountLine) => {
+    if (savingLineId() === line.id) return;
+    setSavingLineId(line.id);
+    try {
+      const ok = await props.onSaveCount(line.id, line.item_code, editingQty());
+      if (ok) {
+        setEditingLineId(null);
+      }
+    } finally {
+      setSavingLineId(null);
+    }
+  };
+
+  const toggleHistoryPanel = async () => {
+    if (!showHistory()) {
+      await props.onLoadEvents();
+      setShowHistory(true);
+    } else {
+      setShowHistory(false);
+    }
+  };
+
+  const trackingBadgeVariant = (trackingType: StockCountLine['tracking_type']) => {
+    if (trackingType === 'lot' || trackingType === 'serial') return 'default';
+    if (trackingType === 'none') return 'secondary';
+    return 'outline';
+  };
+
+  return (
+    <div class="space-y-4">
+      {/* Inline Actionable Notice: Read-Only Lock */}
+      <Show when={props.session.status === 'active' && !props.session.is_lock_owner}>
+        <div
+          role="alert"
+          class="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-500/40 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-950 dark:border-amber-500/35 dark:bg-amber-950/60 dark:text-amber-100"
+        >
+          <span class="flex items-center gap-2">
+            <IconAlertTriangle class="size-4 shrink-0 text-amber-600 dark:text-amber-400" />
+            <span>
+              {t('localCount.readOnlyNotice', {
+                user: props.session.locked_by || '—',
+              })}
+            </span>
+          </span>
+          <Show when={props.canWrite}>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              class="h-8 gap-1.5 border-amber-500/50 bg-background text-xs text-foreground hover:bg-amber-100 dark:hover:bg-amber-900/50"
+              onClick={() => void props.onTakeover()}
+            >
+              <IconLock class="size-3.5" />
+              <span>{t('localCount.takeover')}</span>
+            </Button>
+          </Show>
+        </div>
+      </Show>
+
+      {/* Scan & Quick Actions Card */}
+      <Card>
+        <CardHeader class="flex flex-wrap flex-row items-center justify-between gap-2 p-4 pb-3">
+          <CardTitle class="text-sm font-semibold">
+            {t('localCount.step2Title')}
+          </CardTitle>
+          <div class="flex flex-wrap items-center gap-2">
+            <Show when={canMutate() && props.canReview}>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                class="h-8 gap-1.5 text-xs"
+                onClick={() => void props.onToggleBlind()}
+              >
+                <Show
+                  when={props.session.blind_mode}
+                  fallback={<IconEyeOff class="size-3.5" />}
+                >
+                  <IconEye class="size-3.5" />
+                </Show>
+                <span>
+                  {props.session.blind_mode
+                    ? t('localCount.showExpected')
+                    : t('localCount.hideExpected')}
+                </span>
+              </Button>
+            </Show>
+            <Button
+              type="button"
+              variant={showHistory() ? 'secondary' : 'outline'}
+              size="sm"
+              class="h-8 gap-1.5 text-xs"
+              onClick={() => void toggleHistoryPanel()}
+            >
+              <IconHistory class="size-3.5" />
+              <span>
+                {showHistory()
+                  ? t('localCount.hideHistory')
+                  : t('localCount.history')}
+              </span>
+            </Button>
+          </div>
+        </CardHeader>
+
+        <CardContent class="p-4 pt-0 space-y-3">
+          {/* Barcode Scan Bar */}
+          <Show when={canMutate()}>
+            <div class="rounded-lg border bg-muted/20 p-3 space-y-2.5">
+              <div class="flex flex-col gap-2 sm:flex-row sm:items-center">
+                <div class="flex flex-1 items-center gap-2">
+                  <input
+                    ref={qtyInputRef}
+                    type="text"
+                    inputmode="decimal"
+                    aria-label={t('common.qty')}
+                    placeholder="1"
+                    value={scanQty()}
+                    onFocus={(e) => e.currentTarget.select()}
+                    onInput={(e) => setScanQty(e.currentTarget.value)}
+                    onBlur={() => {
+                      if (!scanQty().trim()) setScanQty('1');
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Tab' || e.key === 'Enter') {
+                        e.preventDefault();
+                        if (!scanQty().trim()) setScanQty('1');
+                        scanInputRef?.focus();
+                      }
+                    }}
+                    class="h-10 sm:h-9 w-20 shrink-0 rounded-md border border-input bg-background px-2 text-center text-sm font-mono tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  />
+                  <div class="relative flex flex-1 items-center">
+                    <IconBarcode class="pointer-events-none absolute left-2.5 size-4 text-muted-foreground" />
+                    <input
+                      ref={scanInputRef}
+                      class="h-10 sm:h-9 w-full rounded-md border border-input bg-background pl-8 pr-3 text-sm font-mono focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      autofocus
+                      disabled={props.scanStopped}
+                      value={scan()}
+                      onInput={(e) => setScan(e.currentTarget.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Tab') {
+                          e.preventDefault();
+                          qtyInputRef?.focus();
+                          qtyInputRef?.select();
+                        } else if (e.key === '*' && !scan().trim()) {
+                          e.preventDefault();
+                          qtyInputRef?.focus();
+                          qtyInputRef?.select();
+                        } else if (e.key === 'Enter') {
+                          submitScanBar();
+                        }
+                      }}
+                      placeholder={t('localCount.scan')}
+                    />
+                  </div>
+                </div>
+                <div class="flex items-center gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="icon"
+                    class="h-10 w-10 sm:h-9 sm:w-9 shrink-0"
+                    disabled={props.scanStopped}
+                    title={t('localCount.cameraScan')}
+                    aria-label={t('localCount.cameraScan')}
+                    onClick={() => setCameraOpen(true)}
+                  >
+                    <IconCamera class="size-4" />
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    class="h-10 sm:h-9 flex-1 sm:flex-initial shrink-0 text-xs"
+                    disabled={props.scanStopped || !scan().trim()}
+                    onClick={submitScanBar}
+                  >
+                    {t('localCount.count')}
+                  </Button>
+                </div>
+              </div>
+
+              <Show when={props.scanQueue.length > 0}>
+                <p class="text-xs text-muted-foreground font-mono tabular-nums">
+                  {t('localCount.queued')}:{' '}
+                  {props.scanQueue
+                    .map((item) =>
+                      item.qty === '1'
+                        ? item.code
+                        : `${item.qty}×${item.code}`,
+                    )
+                    .join(', ')}
+                </p>
+              </Show>
+
+              {/* Inline Actionable Blocker for Stopped Scan Queue */}
+              <Show when={props.scanStopped}>
+                <div
+                  role="alert"
+                  class="flex flex-wrap items-center justify-between gap-2 rounded-md border border-red-500/40 bg-red-50 px-3 py-2 text-xs text-red-950 dark:border-red-500/40 dark:bg-red-950/70 dark:text-red-100"
+                >
+                  <span class="flex items-center gap-1.5">
+                    <IconAlertTriangle class="size-4 shrink-0 text-red-600 dark:text-red-400" />
+                    <span>{t('localCount.checkFailed')}</span>
+                  </span>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    class="h-7 border-red-500/40 bg-background text-xs text-foreground hover:bg-red-100 dark:hover:bg-red-900/50"
+                    onClick={props.onDiscardFailedScan}
+                  >
+                    {t('localCount.discard')}
+                  </Button>
+                </div>
+              </Show>
+            </div>
+          </Show>
+
+          {/* Toggleable Recent Scan History */}
+          <Show when={showHistory()}>
+            <div class="rounded-lg border bg-muted/20 p-3 space-y-2">
+              <div class="flex items-center justify-between gap-2">
+                <h3 class="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                  {t('localCount.recent')}
+                </h3>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  class="h-7 text-xs"
+                  onClick={() => void props.onLoadEvents()}
+                >
+                  {t('common.refresh')}
+                </Button>
+              </div>
+              <Show
+                when={props.events.length > 0}
+                fallback={
+                  <p class="py-3 text-center text-xs text-muted-foreground">
+                    {t('localCount.noScanEvents')}
+                  </p>
+                }
+              >
+                <div class="max-h-56 overflow-y-auto divide-y">
+                  <For each={props.events}>
+                    {(event) => (
+                      <div class="flex flex-wrap items-center justify-between gap-2 py-1.5 text-xs tabular-nums">
+                        <span class="font-mono font-semibold text-foreground">
+                          {event.scanned_code}
+                        </span>
+                        <span class="text-muted-foreground">
+                          +{event.delta_qty} · {event.actor} ·{' '}
+                          {event.created_at}
+                        </span>
+                      </div>
+                    )}
+                  </For>
+                </div>
+              </Show>
+            </div>
+          </Show>
+
+          {/* Filter & Count Status Pills */}
+          <div class="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+            <div class="inline-flex rounded-lg border bg-muted/50 p-1">
+              <button
+                type="button"
+                onClick={() => setCountTab('all')}
+                class={[
+                  'rounded-md px-2.5 py-1 text-xs font-medium transition-all tabular-nums',
+                  countTab() === 'all'
+                    ? 'bg-background text-foreground shadow-sm'
+                    : 'text-muted-foreground hover:text-foreground',
+                ]}
+              >
+                {t('localCount.lineFilterAll', { count: countStats().total })}
+              </button>
+              <button
+                type="button"
+                onClick={() => setCountTab('uncounted')}
+                class={[
+                  'rounded-md px-2.5 py-1 text-xs font-medium transition-all tabular-nums',
+                  countTab() === 'uncounted'
+                    ? 'bg-background text-foreground shadow-sm'
+                    : 'text-muted-foreground hover:text-foreground',
+                ]}
+              >
+                {t('localCount.lineFilterUncounted', {
+                  count: countStats().uncounted,
+                })}
+              </button>
+              <button
+                type="button"
+                onClick={() => setCountTab('counted')}
+                class={[
+                  'rounded-md px-2.5 py-1 text-xs font-medium transition-all tabular-nums',
+                  countTab() === 'counted'
+                    ? 'bg-background text-foreground shadow-sm'
+                    : 'text-muted-foreground hover:text-foreground',
+                ]}
+              >
+                {t('localCount.lineFilterCounted', {
+                  count: countStats().counted,
+                })}
+              </button>
+            </div>
+
+            <div class="relative flex flex-1 sm:max-w-xs items-center">
+              <IconSearch class="pointer-events-none absolute left-2.5 size-4 text-muted-foreground" />
+              <input
+                type="search"
+                class="h-10 sm:h-9 w-full rounded-md border border-input bg-background pl-8 pr-8 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                placeholder={t('localCount.filter')}
+                value={filter()}
+                onInput={(e) => setFilter(e.currentTarget.value)}
+              />
+              <Show when={filter().length > 0}>
+                <button
+                  type="button"
+                  aria-label={t('localCount.clearFilter')}
+                  onClick={() => setFilter('')}
+                  class="absolute right-2 rounded p-1 text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  <IconX class="size-4" />
+                </button>
+              </Show>
+            </div>
+          </div>
+
+          {/* Lines List */}
+          <Show
+            when={filteredLines().length > 0}
+            fallback={
+              <p class="py-8 text-center text-xs text-muted-foreground">
+                {t('localCount.noMatchingLines')}
+              </p>
+            }
+          >
+            {/* Mobile Stacked Cards (< md) */}
+            <div class="md:hidden space-y-2.5">
+              <For each={filteredLines()} keyed={(line) => line.id}>
+                {(line) => {
+                  const isEditing = () => editingLineId() === line().id;
+                  return (
+                    <div class="rounded-lg border bg-card p-3 space-y-2.5">
+                      <div class="flex items-start justify-between gap-2">
+                        <div class="min-w-0 space-y-0.5">
+                          <div class="font-mono text-xs font-semibold text-foreground break-all">
+                            {line().item_code}
+                          </div>
+                          <div class="text-xs text-foreground break-words">
+                            {line().item_name}
+                          </div>
+                        </div>
+                        <Badge
+                          variant={trackingBadgeVariant(line().tracking_type)}
+                          class="text-[11px] shrink-0"
+                        >
+                          {line().tracking_type}
+                        </Badge>
+                      </div>
+
+                      <div class="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground tabular-nums">
+                        <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
+                          <span>
+                            {t('localCount.colPhysical')}:{' '}
+                            <strong class="text-foreground font-mono">
+                              {line().counted_qty ?? '—'} {line().unit}
+                            </strong>
+                          </span>
+                          <Show when={line().expected_qty !== null}>
+                            <span>
+                              {t('localCount.colExpected')}:{' '}
+                              {line().expected_qty}
+                            </span>
+                            <span>
+                              {t('localCount.colVariance')}:{' '}
+                              {line().variance ?? '—'}
+                            </span>
+                          </Show>
+                        </div>
+                      </div>
+
+                      <Show
+                        when={isEditing()}
+                        fallback={
+                          <div class="flex flex-wrap items-center justify-end gap-2 pt-1 border-t">
+                            <Show when={canMutate()}>
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                class="h-8 gap-1 text-xs"
+                                onClick={() => startEditingLine(line())}
+                              >
+                                <IconPencil class="size-3.5" />
+                                <span>{t('localCount.editCount')}</span>
+                              </Button>
+                            </Show>
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="sm"
+                              class="h-8 gap-1 text-xs"
+                              onClick={() => props.onGoToTracking(line().id)}
+                            >
+                              <span>{t('localCount.step3Title')}</span>
+                              <IconChevronRight class="size-3.5" />
+                            </Button>
+                          </div>
+                        }
+                      >
+                        <div class="flex items-center gap-2 pt-1 border-t">
+                          <input
+                            type="text"
+                            inputmode="decimal"
+                            class="h-9 flex-1 rounded-md border border-input bg-background px-2.5 text-sm font-mono tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                            value={editingQty()}
+                            onInput={(e) => setEditingQty(e.currentTarget.value)}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') {
+                                void commitEditingLine(line());
+                              } else if (e.key === 'Escape') {
+                                cancelEditingLine();
+                              }
+                            }}
+                          />
+                          <Button
+                            type="button"
+                            size="sm"
+                            class="h-9 text-xs"
+                            disabled={savingLineId() === line().id}
+                            onClick={() => void commitEditingLine(line())}
+                          >
+                            <IconCheck class="size-3.5" />
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            class="h-9 text-xs"
+                            onClick={cancelEditingLine}
+                          >
+                            <IconX class="size-3.5" />
+                          </Button>
+                        </div>
+                      </Show>
+                    </div>
+                  );
+                }}
+              </For>
+            </div>
+
+            {/* Desktop DataTable (>= md) */}
+            <div class="hidden md:block">
+              <DataTable>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead class="w-36">{t('localCount.colCode')}</TableHead>
+                    <TableHead>{t('localCount.colName')}</TableHead>
+                    <TableHead class="text-right">
+                      {t('localCount.colPhysical')}
+                    </TableHead>
+                    <TableHead class="text-right">
+                      {t('localCount.colExpected')}
+                    </TableHead>
+                    <TableHead class="text-right">
+                      {t('localCount.colVariance')}
+                    </TableHead>
+                    <TableHead>{t('localCount.colTracking')}</TableHead>
+                    <TableHead class="text-right">
+                      {t('common.action')}
+                    </TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  <For each={filteredLines()} keyed={(line) => line.id}>
+                    {(line) => {
+                      const isEditing = () => editingLineId() === line().id;
+                      return (
+                        <TableRow>
+                          <TableCell class="font-mono text-xs font-semibold">
+                            {line().item_code}
+                          </TableCell>
+                          <TableCell class="text-xs">
+                            {line().item_name}
+                          </TableCell>
+                          <TableCell class="text-right font-mono text-xs tabular-nums">
+                            <Show
+                              when={isEditing()}
+                              fallback={
+                                <span
+                                  class={
+                                    line().counted_qty === null
+                                      ? 'text-muted-foreground'
+                                      : 'font-semibold text-foreground'
+                                  }
+                                >
+                                  {line().counted_qty ?? '—'} {line().unit}
+                                </span>
+                              }
+                            >
+                              <div class="inline-flex items-center justify-end gap-1.5">
+                                <input
+                                  type="text"
+                                  inputmode="decimal"
+                                  autofocus
+                                  class="h-8 w-24 rounded-md border border-input bg-background px-2 text-right text-xs font-mono tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                                  value={editingQty()}
+                                  onInput={(e) =>
+                                    setEditingQty(e.currentTarget.value)
+                                  }
+                                  onKeyDown={(e) => {
+                                    if (e.key === 'Enter') {
+                                      void commitEditingLine(line());
+                                    } else if (e.key === 'Escape') {
+                                      cancelEditingLine();
+                                    }
+                                  }}
+                                />
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  class="h-8 px-2 text-xs"
+                                  disabled={savingLineId() === line().id}
+                                  onClick={() => void commitEditingLine(line())}
+                                >
+                                  <IconCheck class="size-3.5" />
+                                </Button>
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="sm"
+                                  class="h-8 px-2 text-xs"
+                                  onClick={cancelEditingLine}
+                                >
+                                  <IconX class="size-3.5" />
+                                </Button>
+                              </div>
+                            </Show>
+                          </TableCell>
+                          <TableCell class="text-right font-mono text-xs tabular-nums text-muted-foreground">
+                            {line().expected_qty ?? '—'}
+                          </TableCell>
+                          <TableCell class="text-right font-mono text-xs tabular-nums text-muted-foreground">
+                            {line().variance ?? '—'}
+                          </TableCell>
+                          <TableCell>
+                            <Badge
+                              variant={trackingBadgeVariant(
+                                line().tracking_type,
+                              )}
+                              class="text-[11px]"
+                            >
+                              {line().tracking_type}
+                            </Badge>
+                          </TableCell>
+                          <TableCell class="text-right">
+                            <div class="inline-flex items-center gap-1">
+                              <Show when={canMutate() && !isEditing()}>
+                                <Button
+                                  type="button"
+                                  variant="outline"
+                                  size="sm"
+                                  class="h-8 gap-1 text-xs"
+                                  onClick={() => startEditingLine(line())}
+                                >
+                                  <IconPencil class="size-3.5" />
+                                  <span>{t('localCount.editCount')}</span>
+                                </Button>
+                              </Show>
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="sm"
+                                class="h-8 gap-1 text-xs"
+                                onClick={() => props.onGoToTracking(line().id)}
+                              >
+                                <span>{t('localCount.step3Title')}</span>
+                                <IconChevronRight class="size-3.5" />
+                              </Button>
+                            </div>
+                          </TableCell>
+                        </TableRow>
+                      );
+                    }}
+                  </For>
+                </TableBody>
+              </DataTable>
+            </div>
+          </Show>
+        </CardContent>
+      </Card>
+
+      {/* Step Footer Navigation */}
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          class="h-9 gap-1.5 text-xs"
+          onClick={props.onBackToSessions}
+        >
+          <IconChevronLeft class="size-4" />
+          <span>{t('localCount.stepChangeSession')}</span>
+        </Button>
+
+        <Button
+          type="button"
+          size="sm"
+          class="h-9 gap-1.5 text-xs"
+          onClick={() => props.onGoToTracking()}
+        >
+          <span>{t('localCount.stepContinueToTracking')}</span>
+          <IconChevronRight class="size-4" />
+        </Button>
+      </div>
+
+      <CameraScanDialog
+        open={cameraOpen()}
+        onClose={() => setCameraOpen(false)}
+        onDetected={handleCameraDetected}
+      />
+    </div>
+  );
+};
