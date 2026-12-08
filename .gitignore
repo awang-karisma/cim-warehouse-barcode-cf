@@ -6,6 +6,8 @@ dist
 .vinxi
 app.config.timestamp_*.js
 
+file-routes.d.ts
+worker-configuration.d.ts
 # Environment
 .env
 .env*.local
