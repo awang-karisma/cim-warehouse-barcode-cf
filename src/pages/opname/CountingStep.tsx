@@ -1,4 +1,5 @@
 import {
+  createEffect,
   createMemo,
   createSignal,
   For,
@@ -18,6 +19,7 @@ import {
   IconHistory,
   IconLock,
   IconPencil,
+  IconPrinter,
   IconSearch,
   IconX,
 } from '~/components/icons';
@@ -45,6 +47,7 @@ export interface CountingStepProps {
   lines: StockCountLine[];
   canWrite: boolean;
   canReview: boolean;
+  canPrint: boolean;
   scanQueue: Array<{ code: string; qty: string }>;
   scanStopped: boolean;
   events: StockCountScanEvent[];
@@ -56,6 +59,7 @@ export interface CountingStepProps {
   onLoadEvents: () => Promise<void>;
   onBackToSessions: () => void;
   onGoToTracking: (lineId?: number) => void;
+  onPrintLines: (lines: StockCountLine[]) => void;
 }
 
 export const CountingStep: Component<CountingStepProps> = (props) => {
@@ -72,6 +76,7 @@ export const CountingStep: Component<CountingStepProps> = (props) => {
   const [editingQty, setEditingQty] = createSignal('');
   const [savingLineId, setSavingLineId] = createSignal<number | null>(null);
   const [showHistory, setShowHistory] = createSignal(false);
+  const [selectedIds, setSelectedIds] = createSignal<Set<number>>(new Set());
 
   let qtyInputRef: HTMLInputElement | undefined;
   let scanInputRef: HTMLInputElement | undefined;
@@ -101,6 +106,45 @@ export const CountingStep: Component<CountingStepProps> = (props) => {
       return `${line.item_code} ${line.item_name}`.toUpperCase().includes(q);
     });
   });
+
+  createEffect(
+    () => props.session.id,
+    () => {
+      setSelectedIds(new Set<number>());
+    },
+  );
+
+  const selectedLines = createMemo(() => {
+    const ids = selectedIds();
+    return props.lines.filter((line) => ids.has(line.id));
+  });
+
+  const isAllFilteredSelected = createMemo(() => {
+    const visible = filteredLines();
+    const ids = selectedIds();
+    return visible.length > 0 && visible.every((line) => ids.has(line.id));
+  });
+
+  const toggleLineSelection = (lineId: number, checked: boolean) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (checked) next.add(lineId);
+      else next.delete(lineId);
+      return next;
+    });
+  };
+
+  const toggleSelectAllFiltered = (checked: boolean) => {
+    const visible = filteredLines();
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      for (const line of visible) {
+        if (checked) next.add(line.id);
+        else next.delete(line.id);
+      }
+      return next;
+    });
+  };
 
   const submitScanBar = () => {
     const ok = props.onSubmitScan(scan(), scanQty());
@@ -234,6 +278,31 @@ export const CountingStep: Component<CountingStepProps> = (props) => {
                   : t('localCount.history')}
               </span>
             </Button>
+            <Show when={props.canPrint}>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                class="h-8 gap-1.5 text-xs tabular-nums"
+                disabled={filteredLines().length === 0}
+                onClick={() =>
+                  props.onPrintLines(
+                    selectedLines().length > 0
+                      ? selectedLines()
+                      : filteredLines(),
+                  )
+                }
+              >
+                <IconPrinter class="size-3.5" />
+                <span>
+                  {selectedLines().length > 0
+                    ? t('localCount.printSelectedItems', {
+                        count: selectedLines().length,
+                      })
+                    : t('localCount.printItems')}
+                </span>
+              </Button>
+            </Show>
           </div>
         </CardHeader>
 
@@ -474,18 +543,50 @@ export const CountingStep: Component<CountingStepProps> = (props) => {
           >
             {/* Mobile Stacked Cards (< md) */}
             <div class="md:hidden space-y-2.5">
+              <Show when={props.canPrint}>
+                <label class="flex items-center gap-2 px-1 py-1 text-xs text-muted-foreground cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={isAllFilteredSelected()}
+                    onChange={(e) =>
+                      toggleSelectAllFiltered(e.currentTarget.checked)
+                    }
+                    aria-label={t('localCount.selectAllItems')}
+                    class="rounded border-border text-primary cursor-pointer"
+                  />
+                  <span>{t('localCount.selectAllItems')}</span>
+                </label>
+              </Show>
               <For each={filteredLines()} keyed={(line) => line.id}>
                 {(line) => {
                   const isEditing = () => editingLineId() === line().id;
                   return (
                     <div class="rounded-lg border bg-card p-3 space-y-2.5">
                       <div class="flex items-start justify-between gap-2">
-                        <div class="min-w-0 space-y-0.5">
-                          <div class="font-mono text-xs font-semibold text-foreground break-all">
-                            {line().item_code}
-                          </div>
-                          <div class="text-xs text-foreground break-words">
-                            {line().item_name}
+                        <div class="flex items-start gap-2.5 min-w-0">
+                          <Show when={props.canPrint}>
+                            <input
+                              type="checkbox"
+                              checked={selectedIds().has(line().id)}
+                              onChange={(e) =>
+                                toggleLineSelection(
+                                  line().id,
+                                  e.currentTarget.checked,
+                                )
+                              }
+                              aria-label={t('localCount.selectItem', {
+                                code: line().item_code,
+                              })}
+                              class="mt-0.5 rounded border-border text-primary cursor-pointer shrink-0"
+                            />
+                          </Show>
+                          <div class="min-w-0 space-y-0.5">
+                            <div class="font-mono text-xs font-semibold text-foreground break-all">
+                              {line().item_code}
+                            </div>
+                            <div class="text-xs text-foreground break-words">
+                              {line().item_name}
+                            </div>
                           </div>
                         </div>
                         <Badge
@@ -592,6 +693,19 @@ export const CountingStep: Component<CountingStepProps> = (props) => {
               <DataTable>
                 <TableHeader>
                   <TableRow>
+                    <Show when={props.canPrint}>
+                      <TableHead class="w-10 text-center">
+                        <input
+                          type="checkbox"
+                          checked={isAllFilteredSelected()}
+                          onChange={(e) =>
+                            toggleSelectAllFiltered(e.currentTarget.checked)
+                          }
+                          aria-label={t('localCount.selectAllItems')}
+                          class="rounded border-border text-primary cursor-pointer"
+                        />
+                      </TableHead>
+                    </Show>
                     <TableHead class="w-36">{t('localCount.colCode')}</TableHead>
                     <TableHead>{t('localCount.colName')}</TableHead>
                     <TableHead class="text-right">
@@ -615,6 +729,24 @@ export const CountingStep: Component<CountingStepProps> = (props) => {
                       const isEditing = () => editingLineId() === line().id;
                       return (
                         <TableRow>
+                          <Show when={props.canPrint}>
+                            <TableCell class="text-center">
+                              <input
+                                type="checkbox"
+                                checked={selectedIds().has(line().id)}
+                                onChange={(e) =>
+                                  toggleLineSelection(
+                                    line().id,
+                                    e.currentTarget.checked,
+                                  )
+                                }
+                                aria-label={t('localCount.selectItem', {
+                                  code: line().item_code,
+                                })}
+                                class="rounded border-border text-primary cursor-pointer"
+                              />
+                            </TableCell>
+                          </Show>
                           <TableCell class="font-mono text-xs font-semibold">
                             {line().item_code}
                           </TableCell>

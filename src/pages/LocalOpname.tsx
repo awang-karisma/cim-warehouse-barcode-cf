@@ -1,3 +1,4 @@
+import { useNavigate } from '@solidjs/router';
 import {
   affects,
   createMemo,
@@ -55,6 +56,8 @@ import type {
   StockCountSessionHeader,
   TrackingType,
 } from '~/types';
+import { ROUTES } from '~/routes';
+import { useBarcodeWorkspace } from '~/stores/barcodeWorkspace';
 import { CountingStep } from './opname/CountingStep';
 import {
   getLineReadiness,
@@ -86,6 +89,8 @@ export const LocalOpname: Component = () => {
 const LocalOpnameWorkspace: Component = () => {
   const auth = useAuth();
   const { t } = useI18n();
+  const navigate = useNavigate();
+  const ws = useBarcodeWorkspace();
 
   const [page, setPage] = createSignal(1);
   const sessionsData = createMemo(async () =>
@@ -696,6 +701,21 @@ const LocalOpnameWorkspace: Component = () => {
     setStep('tracking');
   };
 
+  const handlePrintLines = (linesToPrint: StockCountLine[]) => {
+    if (linesToPrint.length === 0) return;
+    ws.replaceItems(
+      linesToPrint.map((line) => ({
+        itemNo: line.item_code,
+        itemName: line.item_name,
+        barcode: line.item_code,
+        unit: line.unit || 'Pcs',
+        quantity: 1,
+        selected: true,
+      })),
+    );
+    navigate(`${ROUTES.barcode}?tab=preview`);
+  };
+
   const stepIndex = () => {
     if (step() === 'sessions') return 1;
     if (step() === 'count') return 2;
@@ -995,6 +1015,7 @@ const LocalOpnameWorkspace: Component = () => {
               lines={activeLines()}
               canWrite={auth.hasPermission('opname:write')}
               canReview={auth.hasPermission('opname:review')}
+              canPrint={auth.hasPermission('label_print_manual:read')}
               scanQueue={scanQueue()}
               scanStopped={scanStopped()}
               events={events()}
@@ -1006,6 +1027,7 @@ const LocalOpnameWorkspace: Component = () => {
               onLoadEvents={handleLoadEvents}
               onBackToSessions={() => navigateStep('sessions')}
               onGoToTracking={goToTrackingForLine}
+              onPrintLines={handlePrintLines}
             />
           )}
         </Match>

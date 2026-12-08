@@ -154,6 +154,10 @@ export const dict: RawDictionary = {
     blindModeOffToast: 'Stok acuan ditampilkan.',
     colLockedBy: 'Dikunci Oleh',
     stepsNavLabel: 'Langkah alur kerja stok opname',
+    printItems: 'Cetak Barang',
+    printSelectedItems: 'Cetak Terpilih ({{count}})',
+    selectAllItems: 'Pilih semua barang',
+    selectItem: 'Pilih {{code}}',
   },
   common: {
     warehouse: 'Gudang',

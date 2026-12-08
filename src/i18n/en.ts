@@ -155,6 +155,10 @@ export const dict = {
     blindModeOffToast: 'Expected stock visible.',
     colLockedBy: 'Locked By',
     stepsNavLabel: 'Stock opname workflow steps',
+    printItems: 'Print Items',
+    printSelectedItems: 'Print Selected ({{count}})',
+    selectAllItems: 'Select all items',
+    selectItem: 'Select {{code}}',
   },
   common: {
     warehouse: 'Warehouse',

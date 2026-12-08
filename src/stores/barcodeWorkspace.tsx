@@ -368,6 +368,21 @@ function createBarcodeWorkspaceState() {
     setItems([...current, newItem]);
   };
 
+  const replaceItems = (partials: Partial<BarcodeItem>[]): void => {
+    const now = Date.now();
+    const nextItems: BarcodeItem[] = partials.map((partial, idx) => ({
+      id: `item-${now}-${idx}-${Math.random().toString(36).substring(2, 7)}`,
+      selected: partial.selected ?? true,
+      itemNo: partial.itemNo || `BRG-${String(idx + 1).padStart(3, '0')}`,
+      itemName: partial.itemName || `New Item ${idx + 1}`,
+      barcode: partial.barcode || `899${String(now + idx).slice(-9)}`,
+      quantity: partial.quantity ?? 1,
+      unit: partial.unit || 'Pcs',
+      price: partial.price ?? 10000,
+    }));
+    setItems(nextItems);
+  };
+
   const updateItemField = <K extends keyof BarcodeItem>(
     id: string,
     field: K,
@@ -842,6 +857,7 @@ function createBarcodeWorkspaceState() {
   return {
     items,
     addItem,
+    replaceItems,
     updateItemField,
     deleteItem,
     clearItems,
