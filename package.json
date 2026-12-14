@@ -43,6 +43,7 @@
     "@solidjs/meta": "^2.0.0",
     "@solidjs/router": "^2.0.0",
     "@solidjs/web": "^2.0.0",
+    "@zxing/browser": "0.2.1",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "datamatrix-svg-ts": "^1.1.0",
