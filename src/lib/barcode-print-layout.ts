@@ -1,5 +1,5 @@
 import { QTY_MODE } from '~/domain';
-import type { PresetConfig, QtyMode } from '~/types';
+import type { LabelElement, PresetConfig, QtyMode } from '~/types';
 
 export interface ResolvedPrintGrid {
   sheetW: number;
@@ -60,6 +60,25 @@ export function resolvePrintGrid(cfg: PresetConfig): ResolvedPrintGrid {
     gapY,
     labelsPerSheet,
   };
+}
+
+const FIT_TOLERANCE_MM = 1e-6;
+
+export function labelElementFits(element: LabelElement, width: number, height: number): boolean {
+  return element.x >= 0 && element.y >= 0 && element.w > 0 && element.h > 0 &&
+    element.x + element.w <= width + FIT_TOLERANCE_MM &&
+    element.y + element.h <= height + FIT_TOLERANCE_MM;
+}
+
+export function draftGridFits(cfg: PresetConfig, grid: ResolvedPrintGrid): boolean {
+  if (![cfg.paperWidthMM, cfg.paperHeightMM, cfg.labelWidthMM, cfg.labelHeightMM].every((n) => Number.isFinite(n) && n > 0) ||
+      ![cfg.marginLeftMM, cfg.marginTopMM, cfg.gapXMM, cfg.gapYMM].every((n) => Number.isFinite(n) && n >= 0) ||
+      !Number.isSafeInteger(grid.labelsPerSheet) || !Number.isInteger(cfg.cols) ||
+      cfg.cols < 1 || grid.rowsPerSheet < 1 || grid.labelsPerSheet > 500) return false;
+
+  const right = grid.mLeft + grid.cols * grid.lblW + (grid.cols - 1) * grid.gapX;
+  const bottom = grid.mTop + grid.rowsPerSheet * grid.lblH + (grid.rowsPerSheet - 1) * grid.gapY;
+  return right <= grid.sheetW + FIT_TOLERANCE_MM && bottom <= grid.sheetH + FIT_TOLERANCE_MM;
 }
 
 export function printCopyCount(quantity: number, mode: QtyMode): number {

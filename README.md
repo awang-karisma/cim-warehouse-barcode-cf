@@ -8,6 +8,14 @@ The `/barcode` queue is stored in IndexedDB per signed-in account. Excel import 
 
 Quick Scan uses the unit from the most recently imported snapshot for each catalog item. Apply `migrations/0003_stock_catalog_unit.sql` before deploying this version; it also backfills units from existing snapshots. When a stock opname print selection includes rows outside the current filter, review the item list before transferring it to the queue.
 
+## Barcode label designs and presets
+
+In `/barcode`, use **Presets** to apply stock to the current job or open an editable copy in **Label Designer**. Built-ins are read-only. Designer keeps one draft while you switch between tabs; it does not recover unsaved changes after leaving or reloading the page.
+
+- **Label** shows sample data through the same renderer as Print Preview. Use the canvas or the millimeter fields to position elements. **Sheet** or **Roll** shows stock placement using the print grid. Stock changes and layout imports do not rescale an existing layout; fix any overflow before saving or applying the draft.
+- **Use for this job** applies without saving. **Save as preset** adds to the library without changing the job. Saving edits to the preset already in use also updates that job.
+- **Layout templates** store only label elements. A full preset also stores media geometry, barcode, print, and preview settings.
+
 ## Solid `fullstack` template
 
 `basic` plus a server. Same structure, same conventions — the diff against `basic` is what a server adds:

@@ -1,256 +1,220 @@
-import type { Component } from 'solid-js';
-import { LabelLayoutDesigner } from '~/components/barcode/LabelLayoutDesigner';
-import { IconArrowRight } from '~/components/icons';
+import { createSignal, For, Show, type Component } from 'solid-js';
+import { DraftNumberField, ELEMENT_LABEL, LabelLayoutDesigner } from '~/components/barcode/LabelLayoutDesigner';
+import { useAuth } from '~/auth';
 import { Button } from '~/components/ui/button';
-import {
-  BARCODE_HEIGHT,
-  BARCODE_SYMBOLOGY,
-  FONT_SIZE,
-  QTY_MODE,
-} from '~/domain';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '~/components/ui/tabs';
+import { BARCODE_HEIGHT, BARCODE_SYMBOLOGY, FONT_SIZE, QTY_MODE } from '~/domain';
 import { useI18n } from '~/i18n';
 import { useBarcodeWorkspace } from '~/stores/barcodeWorkspace';
-import type { BarcodeHeight, FontSize, Symbology } from '~/types';
+import type { BarcodeHeight, FontSize, Symbology, QtyMode } from '~/types';
+import { DesignerProof } from './DesignerProof';
+import { PresetStatus } from './PresetStatus';
 
-export interface DesignerTabProps {
-  onGoToPresets: () => void;
-}
+const PAPER_SIZES = { A4: [210, 297], A5: [148, 210], Letter: [215.9, 279.4] } as const;
 
-export const DesignerTab: Component<DesignerTabProps> = (props) => {
+function MediaFields() {
   const { t } = useI18n();
   const ws = useBarcodeWorkspace();
-  const cfg = () => ws.getEffectiveConfig();
-
+  const cfg = () => ws.draft().config;
+  const paper = () => Object.hasOwn(PAPER_SIZES, cfg().paper) || cfg().paper === 'Roll' ? cfg().paper : 'Custom';
+  const patch = ws.patchDraftConfig;
   return (
-    <div class="bp-designer-stack no-print">
-      <div class="bp-ruled-band bp-media-row">
-        <div class="space-y-1">
-          <div class="text-sm font-semibold text-foreground">
-            {t('barcode.stickerPaperPreset')}: {cfg().name}
+    <fieldset class="bp-inspector-fields" disabled={!ws.canEditDraftMedia()}>
+      <Show when={!ws.canEditDraftMedia()}><p class="text-sm text-muted-foreground">{t('barcode.mediaReadOnly')}</p></Show>
+      <label class="bp-editor-field"><span>{t('barcode.paper')}</span>
+        <select class="bp-native-control" value={paper()} onChange={(event) => {
+          const value = event.currentTarget.value;
+          const size = PAPER_SIZES[value as keyof typeof PAPER_SIZES];
+          patch(size ? { paper: value, paperWidthMM: size[0], paperHeightMM: size[1] } : { paper: value });
+        }}>
+          <option value="A4">A4</option><option value="A5">A5</option><option value="Letter">Letter</option>
+          <option value="Roll">{t('barcode.paperRoll')}</option><option value="Custom">{t('barcode.customDimensions')}</option>
+        </select>
+      </label>
+      <Show when={paper() === 'Custom' || paper() === 'Roll'}>
+        <div class="bp-pair-grid">
+          <DraftNumberField label={t('barcode.stockWidth')} value={cfg().paperWidthMM} min={0.1} onValue={(paperWidthMM) => patch({ paperWidthMM })} />
+          <DraftNumberField label={t('barcode.stockHeight')} value={cfg().paperHeightMM} min={0.1} onValue={(paperHeightMM) => patch({ paperHeightMM })} />
+        </div>
+      </Show>
+      <label class="bp-editor-check"><input type="checkbox" checked={cfg().isAuditSheet} onChange={(event) => patch({ isAuditSheet: event.currentTarget.checked })} />{t('barcode.auditSheetMode')}</label>
+      <Show when={!cfg().isAuditSheet}>
+        <fieldset class="bp-field-cluster">
+          <legend>{t('barcode.labelSize')}</legend>
+          <div class="bp-pair-grid">
+            <DraftNumberField label={t('barcode.width')} value={cfg().labelWidthMM} min={0.1} onValue={(labelWidthMM) => patch({ labelWidthMM })} />
+            <DraftNumberField label={t('barcode.height')} value={cfg().labelHeightMM} min={0.1} onValue={(labelHeightMM) => patch({ labelHeightMM })} />
           </div>
-          <div class="bp-mono text-muted-foreground flex flex-wrap items-center gap-x-2 gap-y-1">
-            <span>{cfg().paper}</span>
-            <span aria-hidden="true">·</span>
-            <span class="whitespace-nowrap">
-              {cfg().paperWidthMM} × {cfg().paperHeightMM} mm
-            </span>
-            <span aria-hidden="true">·</span>
-            <span class="whitespace-nowrap">
-              {cfg().labelWidthMM} × {cfg().labelHeightMM} mm
-            </span>
-            <span aria-hidden="true">·</span>
-            <span class="whitespace-nowrap">
-              {cfg().cols} × {cfg().rows}
-            </span>
+        </fieldset>
+        <fieldset class="bp-field-cluster">
+          <legend>{t('barcode.gridLayout')}</legend>
+          <div class="bp-pair-grid">
+            <DraftNumberField label={t('barcode.columns')} value={cfg().cols} min={1} step={1} onValue={(cols) => patch({ cols })} />
+            <div class="bp-editor-field"><span>{t('barcode.rows')}</span><output class="bp-grid-output bp-mono">{Number.isFinite(ws.draftGrid().rowsPerSheet) ? ws.draftGrid().rowsPerSheet : '-'}</output></div>
           </div>
-        </div>
+          <p class="text-xs text-muted-foreground">{t('barcode.derivedRows')}</p>
+        </fieldset>
+        <fieldset class="bp-field-cluster">
+          <legend>{t('barcode.gaps')}</legend>
+          <div class="bp-pair-grid">
+            <DraftNumberField label={t('barcode.gapX')} value={cfg().gapXMM} min={0} onValue={(gapXMM) => patch({ gapXMM })} />
+            <DraftNumberField label={t('barcode.gapY')} value={cfg().gapYMM} min={0} onValue={(gapYMM) => patch({ gapYMM })} />
+          </div>
+        </fieldset>
+        <fieldset class="bp-field-cluster">
+          <legend>{t('barcode.margins')}</legend>
+          <div class="bp-pair-grid">
+            <DraftNumberField label={t('barcode.marginLeft')} value={cfg().marginLeftMM} min={0} onValue={(marginLeftMM) => patch({ marginLeftMM })} />
+            <DraftNumberField label={t('barcode.marginTop')} value={cfg().marginTopMM} min={0} onValue={(marginTopMM) => patch({ marginTopMM })} />
+          </div>
+        </fieldset>
+      </Show>
+    </fieldset>
+  );
+}
 
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          onClick={props.onGoToPresets}
-          class="h-9 gap-1.5 self-start sm:self-auto shrink-0"
-        >
-          <span>{t('barcode.customizeInPresets')}</span>
-          <IconArrowRight class="size-3.5" />
-        </Button>
-      </div>
-
-      <div class="bp-designer-grid">
-        <div class="bp-designer-col">
-          <section class="bp-panel" aria-labelledby="bp-symbology-heading">
-            <h2 id="bp-symbology-heading" class="bp-section-heading">
-              {t('barcode.symbologySizing')}
-            </h2>
-
-            <div class="space-y-3">
-              <div>
-                <label for="bp-symbology-select" class="sr-only">
-                  {t('barcode.symbologySizing')}
-                </label>
-                <select
-                  id="bp-symbology-select"
-                  value={ws.symbology()}
-                  onChange={(e) =>
-                    ws.setSymbology(e.currentTarget.value as Symbology)
-                  }
-                  class="bp-native-control"
-                >
-                  <option value={BARCODE_SYMBOLOGY.CODE128}>
-                    {t('barcode.code128')}
-                  </option>
-                  <option value={BARCODE_SYMBOLOGY.CODE39}>
-                    {t('barcode.code39')}
-                  </option>
-                  <option value={BARCODE_SYMBOLOGY.EAN13}>
-                    {t('barcode.ean13')}
-                  </option>
-                  <option value={BARCODE_SYMBOLOGY.QRCODE}>
-                    {t('barcode.qrCode')}
-                  </option>
-                  <option value={BARCODE_SYMBOLOGY.DATAMATRIX}>
-                    {t('barcode.dataMatrix')}
-                  </option>
-                </select>
-              </div>
-
-              <div class="bp-pair-grid">
-                <div>
-                  <label for="bp-barcode-height" class="bp-field-label">
-                    {t('barcode.height')}
-                  </label>
-                  <select
-                    id="bp-barcode-height"
-                    value={ws.barcodeHeight()}
-                    onChange={(e) =>
-                      ws.setBarcodeHeight(e.currentTarget.value as BarcodeHeight)
-                    }
-                    class="bp-native-control"
-                  >
-                    <option value={BARCODE_HEIGHT.COMPACT}>
-                      {t('barcode.heightCompact')}
-                    </option>
-                    <option value={BARCODE_HEIGHT.MEDIUM}>
-                      {t('barcode.heightMedium')}
-                    </option>
-                    <option value={BARCODE_HEIGHT.LARGE}>
-                      {t('barcode.heightLarge')}
-                    </option>
-                  </select>
-                </div>
-
-                <div>
-                  <label for="bp-font-size" class="bp-field-label">
-                    {t('barcode.font')}
-                  </label>
-                  <select
-                    id="bp-font-size"
-                    value={ws.fontSize()}
-                    onChange={(e) =>
-                      ws.setFontSize(e.currentTarget.value as FontSize)
-                    }
-                    class="bp-native-control"
-                  >
-                    <option value={FONT_SIZE.SMALL}>
-                      {t('barcode.fontSmall')}
-                    </option>
-                    <option value={FONT_SIZE.MEDIUM}>
-                      {t('barcode.fontMedium')}
-                    </option>
-                    <option value={FONT_SIZE.LARGE}>
-                      {t('barcode.fontLarge')}
-                    </option>
-                  </select>
-                </div>
-              </div>
-            </div>
-          </section>
-
-          <section class="bp-panel" aria-labelledby="bp-qty-offset-heading">
-            <h2 id="bp-qty-offset-heading" class="bp-section-heading">
-              {t('barcode.qtyModeOffset')}
-            </h2>
-
-            <div class="space-y-3">
-              <div class="bp-pair-grid">
-                <button
-                  type="button"
-                  aria-pressed={
-                    ws.qtyMode() === QTY_MODE.MULTIPLY ? 'true' : 'false'
-                  }
-                  onClick={() => ws.setQtyMode(QTY_MODE.MULTIPLY)}
-                  class="bp-toggle-btn truncate"
-                  title={t('barcode.byQtyTooltip')}
-                >
-                  {t('barcode.byQtyBtn')}
-                </button>
-                <button
-                  type="button"
-                  aria-pressed={
-                    ws.qtyMode() === QTY_MODE.SINGLE ? 'true' : 'false'
-                  }
-                  onClick={() => ws.setQtyMode(QTY_MODE.SINGLE)}
-                  class="bp-toggle-btn truncate"
-                  title={t('barcode.singleTooltip')}
-                >
-                  {t('barcode.singleBtn')}
-                </button>
-              </div>
-              <div>
-                <label for="bp-skip-slots" class="bp-field-label">
-                  {t('barcode.skipUsedSlots')}
-                </label>
-                <input
-                  id="bp-skip-slots"
-                  type="number"
-                  min={0}
-                  max={50}
-                  value={ws.skipCount()}
-                  onInput={(e) =>
-                    ws.setSkipCount(parseInt(e.currentTarget.value, 10) || 0)
-                  }
-                  class="bp-native-control bp-mono bp-tabular"
-                />
-              </div>
-            </div>
-          </section>
-        </div>
-
-        <div class="bp-designer-col">
-          <section class="bp-panel" aria-labelledby="bp-layout-heading">
-            <h2 id="bp-layout-heading" class="bp-section-heading">
-              {t('barcode.layoutDesigner')}
-            </h2>
-            <div>
-              <LabelLayoutDesigner />
-            </div>
-          </section>
-
-          <section class="bp-panel" aria-labelledby="bp-canvas-heading">
-            <h2 id="bp-canvas-heading" class="bp-section-heading">
-              {t('barcode.canvasSettings')}
-            </h2>
-
-            <div class="space-y-3">
-              <label
-                for="bp-screen-border"
-                class="flex items-center gap-2 cursor-pointer text-sm text-foreground"
-              >
-                <input
-                  id="bp-screen-border"
-                  type="checkbox"
-                  checked={ws.showScreenBorder()}
-                  onChange={(e) =>
-                    ws.setShowScreenBorder(e.currentTarget.checked)
-                  }
-                  class="rounded border-border text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                />
-                <span>{t('barcode.screenDashedGrid')}</span>
-              </label>
-
-              <div class="space-y-1.5 pt-1">
-                <div class="flex items-center justify-between text-xs text-muted-foreground">
-                  <label for="bp-zoom-scale">{t('barcode.zoomScale')}</label>
-                  <span class="bp-mono bp-tabular font-medium text-foreground">
-                    {Math.round(ws.zoom() * 100)}%
-                  </span>
-                </div>
-                <input
-                  id="bp-zoom-scale"
-                  type="range"
-                  min={0.5}
-                  max={1.5}
-                  step={0.05}
-                  value={ws.zoom()}
-                  onInput={(e) => ws.setZoom(parseFloat(e.currentTarget.value))}
-                  class="w-full h-1.5 bg-muted rounded-lg appearance-none cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                />
-              </div>
-            </div>
-          </section>
-        </div>
+function BarcodeFields() {
+  const { t } = useI18n();
+  const ws = useBarcodeWorkspace();
+  const settings = () => ws.draft().settings;
+  return (
+    <div class="bp-inspector-fields">
+      <label class="bp-editor-field"><span>{t('barcode.symbology')}</span>
+        <select class="bp-native-control" value={settings().symbology} onChange={(event) => ws.patchDraftSettings({ symbology: event.currentTarget.value as Symbology })}>
+          <option value={BARCODE_SYMBOLOGY.CODE128}>{t('barcode.code128')}</option>
+          <option value={BARCODE_SYMBOLOGY.CODE39}>{t('barcode.code39')}</option>
+          <option value={BARCODE_SYMBOLOGY.EAN13}>{t('barcode.ean13')}</option>
+          <option value={BARCODE_SYMBOLOGY.QRCODE}>{t('barcode.qrCode')}</option>
+          <option value={BARCODE_SYMBOLOGY.DATAMATRIX}>{t('barcode.dataMatrix')}</option>
+        </select>
+      </label>
+      <div class="bp-pair-grid">
+        <label class="bp-editor-field"><span>{t('barcode.height')}</span>
+          <select class="bp-native-control" value={settings().barcode_height} onChange={(event) => ws.patchDraftSettings({ barcode_height: event.currentTarget.value as BarcodeHeight })}>
+            <option value={BARCODE_HEIGHT.COMPACT}>{t('barcode.heightCompact')}</option>
+            <option value={BARCODE_HEIGHT.MEDIUM}>{t('barcode.heightMedium')}</option>
+            <option value={BARCODE_HEIGHT.LARGE}>{t('barcode.heightLarge')}</option>
+          </select>
+        </label>
+        <label class="bp-editor-field"><span>{t('barcode.font')}</span>
+          <select class="bp-native-control" value={settings().font_size} onChange={(event) => ws.patchDraftSettings({ font_size: event.currentTarget.value as FontSize })}>
+            <option value={FONT_SIZE.SMALL}>{t('barcode.fontSmall')}</option>
+            <option value={FONT_SIZE.MEDIUM}>{t('barcode.fontMedium')}</option>
+            <option value={FONT_SIZE.LARGE}>{t('barcode.fontLarge')}</option>
+          </select>
+        </label>
       </div>
     </div>
+  );
+}
+
+function ExtraSettings() {
+  const { t } = useI18n();
+  const ws = useBarcodeWorkspace();
+  const settings = () => ws.draft().settings;
+  return (
+    <>
+      <details class="bp-editor-details">
+        <summary>{t('barcode.printSetup')}</summary>
+        <div class="bp-inspector-fields">
+          <label class="bp-editor-field"><span>{t('barcode.printQuantity')}</span>
+            <select class="bp-native-control" value={settings().qty_mode} onChange={(event) => ws.patchDraftSettings({ qty_mode: event.currentTarget.value as QtyMode })}>
+              <option value={QTY_MODE.MULTIPLY}>{t('barcode.byQtyBtn')}</option><option value={QTY_MODE.SINGLE}>{t('barcode.singleBtn')}</option>
+            </select>
+          </label>
+          <Show when={!ws.draft().config.isAuditSheet}>
+            <label class="bp-editor-field"><span>{t('barcode.skipUsedSlots')}</span>
+              <input class="bp-native-control bp-mono" type="number" inputmode="numeric" min="0" max="50" step="1" value={settings().skip_count}
+                onInput={(event) => ws.patchDraftSettings({ skip_count: Math.max(0, Math.min(50, Math.trunc(event.currentTarget.valueAsNumber) || 0)) })} />
+            </label>
+          </Show>
+        </div>
+      </details>
+      <details class="bp-editor-details">
+        <summary>{t('barcode.viewSetup')}</summary>
+        <div class="bp-inspector-fields">
+          <label class="bp-editor-check"><input type="checkbox" checked={settings().show_screen_border} onChange={(event) => ws.patchDraftSettings({ show_screen_border: event.currentTarget.checked })} />{t('barcode.screenDashedGrid')}</label>
+          <label class="bp-editor-field"><span>{t('barcode.zoomScale')} <output class="bp-mono">{Math.round(settings().zoom * 100)}%</output></span>
+            <input class="w-full" type="range" min="0.5" max="1.5" step="0.05" value={settings().zoom} onInput={(event) => ws.patchDraftSettings({ zoom: event.currentTarget.valueAsNumber })} />
+          </label>
+        </div>
+      </details>
+    </>
+  );
+}
+
+export const DesignerTab: Component = () => {
+  const { t } = useI18n();
+  const auth = useAuth();
+  const ws = useBarcodeWorkspace();
+  const [selected, setSelected] = createSignal('itemName-1');
+  const [inspector, setInspector] = createSignal('elements');
+  const selectedId = () => ws.draft().layout.some((el) => el.id === selected()) ? selected() : '';
+  const selectElement = (id: string) => {
+    setSelected(id);
+    setInspector('elements');
+  };
+  return (
+    <section class="bp-design-workspace no-print" aria-labelledby="bp-designer-title">
+      <header class="bp-design-header">
+        <div class="bp-design-ident">
+          <h2 id="bp-designer-title" class="bp-section-heading">{t('barcode.designerTabTitle')}</h2>
+          <p>{t('barcode.activeJobPreset')}: <strong>{ws.getEffectiveConfig().name}</strong><Show when={ws.temporaryPreset()}> <span>({t('barcode.jobOnly')})</span></Show></p>
+        </div>
+        <div class="bp-inline-actions bp-design-commands">
+          <Show when={ws.draftDirty()}><Button size="sm" variant="ghost" disabled={ws.isSaving()} onClick={ws.discardDraft}>{t('barcode.discardDraft')}</Button></Show>
+          <Button size="sm" variant={ws.canSaveDraft() ? 'outline' : 'default'} disabled={ws.isSaving() || !ws.canUseDraft()} onClick={ws.useDraft}>{t('barcode.useForJob')}</Button>
+          <Show when={ws.canSaveDraft()}>
+            <Button size="sm" disabled={ws.isSaving() || !ws.draftFits()} onClick={() => void ws.saveDraft()}>{ws.isSaving() ? t('common.saving') : ws.draftKey() ? t('barcode.savePreset') : t('barcode.saveAsPreset')}</Button>
+          </Show>
+          <Show when={ws.draftKey() && auth.hasPermission('design:create')}>
+            <Button size="sm" variant="ghost" disabled={ws.isSaving() || !ws.draftFits()} onClick={() => void ws.saveDraft(true)}>{t('barcode.savePresetCopy')}</Button>
+          </Show>
+        </div>
+      </header>
+      <div class="bp-draft-bar">
+        <label class="bp-draft-name"><span>{t('barcode.draftName')}</span>
+          <input class="bp-native-control" value={ws.draft().config.name} disabled={ws.isSaving() || !ws.canEditDraftMedia()} placeholder={t('barcode.designNamePlaceholder')}
+            onInput={(event) => ws.patchDraftConfig({ name: event.currentTarget.value })} />
+        </label>
+        <p class="bp-draft-state" role="status">{ws.draftDirty() ? t('barcode.unsavedDraft') : t('barcode.readyToEdit')}</p>
+      </div>
+      <PresetStatus />
+      <Show when={!ws.draftFits()}>
+        <div class="bp-fit-error" role="alert">
+          <strong>{t('barcode.designDoesNotFit')}</strong>
+          <Show when={!ws.gridFits()}><p>{t('barcode.stockFitError')}</p></Show>
+          <Show when={ws.overflowingElements().length}>
+            <p>{t('barcode.elementFitError')}</p>
+            <div class="bp-inline-actions"><For each={ws.overflowingElements().map((el) => el.id)}>{(id) => {
+              const el = () => ws.draft().layout.find((entry) => entry.id === id)!;
+              return <Button size="sm" variant="outline" onClick={() => selectElement(id)}>{t(ELEMENT_LABEL[el().type])}</Button>;
+            }}</For></div>
+          </Show>
+        </div>
+      </Show>
+      <div class="bp-design-layout">
+        <DesignerProof selectedId={selectedId()} onSelect={selectElement} />
+        <section class="bp-inspector" aria-label={t('barcode.inspector')}>
+          <Tabs value={inspector()} onChange={setInspector}>
+            <TabsList class="bp-inspector-tabs">
+              <TabsTrigger value="media">{t('barcode.stockMedia')}</TabsTrigger>
+              <TabsTrigger value="barcode">{t('barcode.elemBarcode')}</TabsTrigger>
+              <TabsTrigger value="elements">{t('barcode.elements')}</TabsTrigger>
+            </TabsList>
+            <fieldset class="bp-inspector-body" disabled={ws.isSaving()}>
+              <TabsContent value="media"><MediaFields /></TabsContent>
+              <TabsContent value="barcode"><BarcodeFields /></TabsContent>
+              <TabsContent value="elements">
+                <Show when={!ws.draft().config.isAuditSheet} fallback={<p class="text-sm text-muted-foreground">{t('barcode.auditNoElements')}</p>}>
+                  <LabelLayoutDesigner selectedId={selectedId()} onSelect={selectElement} />
+                </Show>
+              </TabsContent>
+              <ExtraSettings />
+            </fieldset>
+          </Tabs>
+        </section>
+      </div>
+    </section>
   );
 };

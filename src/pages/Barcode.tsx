@@ -1,5 +1,5 @@
-import { type Component } from 'solid-js';
-import { useSearchParams } from '@solidjs/router';
+import { createEffect, type Component } from 'solid-js';
+import { useBeforeLeave, useSearchParams } from '@solidjs/router';
 import { LabelPrintRouteGuard } from '~/components/barcode/LabelPrintRouteGuard';
 import {
   IconLayout2,
@@ -22,6 +22,7 @@ import { PresetsTab } from './barcode/PresetsTab';
 import { PreviewTab } from './barcode/PreviewTab';
 import { QueueTab } from './barcode/QueueTab';
 import './barcode/workspace.css';
+import './barcode/designer.css';
 const VALID_TABS = ['queue', 'designer', 'presets', 'preview'] as const;
 type TabKey = (typeof VALID_TABS)[number];
 
@@ -35,6 +36,28 @@ const BarcodeWorkspace: Component = () => {
   const { t } = useI18n();
   const ws = useBarcodeWorkspace();
   const [search, setSearch] = useSearchParams<{ tab?: string }>();
+
+  useBeforeLeave((event) => {
+    const destination = typeof event.to === 'number'
+      ? window.location.pathname
+      : new URL(event.to, window.location.href).pathname;
+    if (event.defaultPrevented || destination === event.from.pathname) return;
+    if (ws.isSaving() || (ws.draftDirty() && !window.confirm(t('barcode.discardDraftConfirm')))) {
+      event.preventDefault();
+    } else {
+      ws.clearDraft();
+    }
+  });
+
+  createEffect(() => ws.draftDirty(), (dirty) => {
+    if (!dirty) return;
+    const warn = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = '';
+    };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  });
 
   const activeTab = (): TabKey => {
     const tab = search.tab;
@@ -82,11 +105,11 @@ const BarcodeWorkspace: Component = () => {
         </TabsContent>
 
         <TabsContent value="designer" class="mt-0 bp-tabs-content">
-          <DesignerTab onGoToPresets={() => handleTabChange('presets')} />
+          <DesignerTab />
         </TabsContent>
 
         <TabsContent value="presets" class="mt-0 bp-tabs-content">
-          <PresetsTab />
+          <PresetsTab onGoToDesigner={() => handleTabChange('designer')} />
         </TabsContent>
 
         <TabsContent value="preview" class="mt-0 bp-tabs-content">

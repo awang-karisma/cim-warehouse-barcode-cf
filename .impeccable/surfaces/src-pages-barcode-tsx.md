@@ -21,3 +21,12 @@ related_targets: ["src/pages/barcode/QueueTab.tsx","src/pages/barcode/DesignerTa
 - **FIRST VIEWPORT:** Below the existing app breadcrumb, show a compact `Barcode Printer` heading, full-width ruled four-tab strip, and an intake/print-plan row at desktop widths. Put the editable queue across the full width immediately below. On narrow screens keep the four tabs in a two-by-two grid; stack intake, print plan, then queue without horizontal page overflow. The first action is a labeled scan input; `Add Row` is visible without opening a menu.
 - **FORM:** Carton Proof, assigned candidate 6, `seed:42f9a2189ea1581c`. Signature interaction: selecting a row or changing quantity mode, quantity, or offset updates the affected cells in place. Changing stock recomputes the diagram from that stock. At most a 120ms color/border transition; no slide or pulse; disable the transition under reduced motion.
 - **FINISH:** unreviewed and undocumented is unfinished; this build ends with the finish review, the verdict, DESIGN.md, and every shipping raster carrying its provenance.
+
+### Designer and Presets
+
+- **THESIS:** Make one physical label the primary editing surface. Separate editing a draft, storing a reusable preset, and using it for a job; do not bury the canvas in a dialog.
+- **OWN-WORLD:** Retain the Dispatch Manifest's ink-zinc rules and compact controls. White stock against a neutral work surface; monospaced tabular dimensions; semantic color only for fit failures.
+- **STORY:** Pick stock from the library, edit on the canvas, check the sheet or roll, then save or use explicitly. One in-session draft survives tabs; only Save on the already active saved preset updates the job.
+- **FIRST VIEWPORT:** Keep the four-tab shell. A compact draft/active header and actions frame one wide canvas with Label and Sheet/Roll views, plus a Media/Barcode/Elements inspector. Stack the inspector on phones. The library presents stock dimensions and effective grid before Use, Edit, or Copy.
+- **FORM:** `seed: none (pinned)` by the confirmed "canvas-first Label Designer and a separate Preset Library." Signature: pick an element in either view of its editing controls and keep its millimeter frame and numeric fields in sync. No motion that moves the editing target.
+- **FINISH:** unreviewed and undocumented is unfinished; this build ends with the finish review, the verdict, DESIGN.md, and every shipping raster carrying its provenance.

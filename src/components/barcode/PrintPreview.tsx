@@ -13,7 +13,7 @@ import {
 import { useI18n } from '~/i18n';
 import { resolvePrintGrid } from '~/lib/barcode-print-layout';
 import { useBarcodeWorkspace } from '~/stores/barcodeWorkspace';
-import type { BarcodeItem, LabelElement } from '~/types';
+import type { BarcodeItem, BarcodePresetSettings, LabelElement, LabelLayout } from '~/types';
 
 
 const LabelContent: Component<{
@@ -23,8 +23,8 @@ const LabelContent: Component<{
   baseFontSize: string;
   barcodeHeight: number;
   barcodeWidth: number;
+  symbology: BarcodePresetSettings['symbology'];
 }> = (props) => {
-  const ws = useBarcodeWorkspace();
   const el = () => props.element;
   const style = () => ({
     position: 'absolute' as const,
@@ -42,7 +42,7 @@ const LabelContent: Component<{
     <div style={style()}>
       <Show when={el().type === 'company'}>
         <div class="lbl-header text-gray-700">
-          {el().customText || ws.companyName()}
+          {el().customText || 'WAREHOUSE'}
         </div>
       </Show>
       <Show when={el().type === 'itemName'}>
@@ -63,7 +63,7 @@ const LabelContent: Component<{
         >
           <BarcodeGraphic
             barcode={props.barcodeVal}
-            symbology={ws.symbology()}
+            symbology={props.symbology}
             height={props.barcodeHeight}
             width={props.barcodeWidth}
           />
@@ -86,6 +86,27 @@ const LabelContent: Component<{
       <Show when={el().type === 'customText'}>
         <span>{el().customText}</span>
       </Show>
+    </div>
+  );
+};
+
+export const RenderedBarcodeLabel: Component<{
+  item: BarcodeItem;
+  layout: LabelLayout;
+  width: number;
+  height: number;
+  fontSize: BarcodePresetSettings['font_size'];
+  barcodeHeight: BarcodePresetSettings['barcode_height'];
+  symbology: BarcodePresetSettings['symbology'];
+}> = (props) => {
+  const font = () => props.fontSize === FONT_SIZE.SMALL ? '0.55rem' : props.fontSize === FONT_SIZE.LARGE ? '0.75rem' : '0.65rem';
+  const height = () => props.barcodeHeight === BARCODE_HEIGHT.COMPACT ? 18 : props.barcodeHeight === BARCODE_HEIGHT.LARGE ? 32 : 24;
+  const barcode = () => props.item.barcode || props.item.itemNo || '12345678';
+  return (
+    <div class="barcode-label bg-white text-black" style={{ width: `${props.width}mm`, height: `${props.height}mm`, position: 'relative', 'font-size': font() }}>
+      <For each={props.layout.filter((el) => el.visible)}>
+        {(element) => <LabelContent element={element} item={props.item} barcodeVal={barcode()} baseFontSize={font()} barcodeHeight={height()} barcodeWidth={props.width < 45 ? 1 : 1.3} symbology={props.symbology} />}
+      </For>
     </div>
   );
 };
@@ -200,24 +221,6 @@ export const PrintPreview: Component = () => {
     return { ...g, sheets, totalSheets: totalSheets() };
   });
 
-  const fontSizeCss = () => {
-    const fs = ws.fontSize();
-    return fs === FONT_SIZE.SMALL
-      ? '0.55rem'
-      : fs === FONT_SIZE.LARGE
-        ? '0.75rem'
-        : '0.65rem';
-  };
-
-  const barcodePxHeight = () => {
-    const bh = ws.barcodeHeight();
-    return bh === BARCODE_HEIGHT.COMPACT
-      ? 18
-      : bh === BARCODE_HEIGHT.LARGE
-        ? 32
-        : 24;
-  };
-
   return (
     <div class="bp-preview-shell">
       <div class="no-print bp-preview-toolbar">
@@ -319,39 +322,16 @@ export const PrintPreview: Component = () => {
                             );
                           }
 
-                          const it = slot.item;
-                          const barcodeVal =
-                            it.barcode || it.itemNo || '12345678';
-
                           return (
-                            <div
-                              class="barcode-label bg-white text-black"
-                              style={{
-                                width: `${layout().lblW}mm`,
-                                height: `${layout().lblH}mm`,
-                                position: 'relative',
-                                'font-size': fontSizeCss(),
-                              }}
-                            >
-                              <For
-                                each={ws
-                                  .labelLayout()
-                                  .filter((el) => el.visible)}
-                              >
-                                {(el) => (
-                                  <LabelContent
-                                    element={el}
-                                    item={it}
-                                    barcodeVal={barcodeVal}
-                                    baseFontSize={fontSizeCss()}
-                                    barcodeHeight={barcodePxHeight()}
-                                    barcodeWidth={
-                                      layout().lblW < 45 ? 1.0 : 1.3
-                                    }
-                                  />
-                                )}
-                              </For>
-                            </div>
+                            <RenderedBarcodeLabel
+                              item={slot.item}
+                              layout={ws.labelLayout()}
+                              width={layout().lblW}
+                              height={layout().lblH}
+                              fontSize={ws.fontSize()}
+                              barcodeHeight={ws.barcodeHeight()}
+                              symbology={ws.symbology()}
+                            />
                           );
                         }}
                       </For>

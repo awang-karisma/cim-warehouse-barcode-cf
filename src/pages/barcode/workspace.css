@@ -497,75 +497,11 @@
     outline-offset: 1px;
   }
 
-  /* Designer tab */
-  .barcode-workspace .bp-designer-stack,
-  .barcode-workspace .bp-presets-stack,
   .barcode-workspace .bp-preview-root {
     display: flex;
     flex-direction: column;
     gap: 24px;
     min-width: 0;
-  }
-
-  .barcode-workspace .bp-ruled-band {
-    background-color: var(--color-card);
-    border: 1px solid var(--color-border);
-    border-radius: 6px;
-    padding: 16px;
-    min-width: 0;
-  }
-
-  .barcode-workspace .bp-media-row {
-    display: flex;
-    flex-direction: column;
-    gap: 12px;
-  }
-
-  @media (min-width: 640px) {
-    .barcode-workspace .bp-media-row {
-      flex-direction: row;
-      align-items: center;
-      justify-content: space-between;
-    }
-  }
-
-  .barcode-workspace .bp-designer-grid {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    gap: 16px;
-  }
-
-  @container (min-width: 800px) {
-    .barcode-workspace .bp-designer-grid {
-      grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
-    }
-  }
-
-  .barcode-workspace .bp-designer-col {
-    display: flex;
-    flex-direction: column;
-    gap: 16px;
-    min-width: 0;
-  }
-
-  .barcode-workspace .bp-panel {
-    background-color: var(--color-card);
-    border: 1px solid var(--color-border);
-    border-radius: 6px;
-    padding: 16px;
-    display: flex;
-    flex-direction: column;
-    gap: 12px;
-    min-width: 0;
-  }
-
-  .barcode-workspace .bp-field-label {
-    display: block;
-    font-size: 12px;
-    line-height: 16px;
-    font-weight: 500;
-    color: var(--color-muted-foreground);
-    margin-bottom: 4px;
   }
 
   .barcode-workspace .bp-native-control {
@@ -628,92 +564,6 @@
   .barcode-workspace .bp-toggle-btn:focus-visible {
     outline: 2px solid var(--color-ring);
     outline-offset: 1px;
-  }
-
-  /* Presets tab */
-  .barcode-workspace .bp-presets-shell {
-    background-color: var(--color-card);
-    border: 1px solid var(--color-border);
-    border-radius: 6px;
-    min-width: 0;
-  }
-
-  .barcode-workspace .bp-presets-header {
-    padding: 16px;
-    border-bottom: 1px solid var(--color-border);
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-  }
-
-  @media (min-width: 640px) {
-    .barcode-workspace .bp-presets-header {
-      flex-direction: row;
-      align-items: center;
-      justify-content: space-between;
-    }
-  }
-
-  .barcode-workspace .bp-presets-body {
-    padding: 16px;
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    gap: 24px;
-    align-items: start;
-  }
-
-  @container (min-width: 800px) {
-    .barcode-workspace .bp-presets-body--editing {
-      grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
-    }
-  }
-
-  .barcode-workspace .bp-presets-selector-col {
-    display: flex;
-    flex-direction: column;
-    gap: 16px;
-    min-width: 0;
-  }
-
-  .barcode-workspace .bp-presets-actions {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 8px;
-  }
-
-  .barcode-workspace .bp-presets-editor-col {
-    display: flex;
-    flex-direction: column;
-    gap: 16px;
-    padding-top: 16px;
-    border-top: 1px solid var(--color-border);
-    min-width: 0;
-  }
-
-  @container (min-width: 800px) {
-    .barcode-workspace .bp-presets-editor-col {
-      padding-top: 0;
-      padding-left: 24px;
-      border-top: 0;
-      border-left: 1px solid var(--color-border);
-    }
-  }
-
-  .barcode-workspace .bp-fieldset {
-    border: 0;
-    padding: 0;
-    margin: 0;
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-  }
-
-  .barcode-workspace .bp-legend {
-    padding: 0;
-    font-size: 14px;
-    line-height: 20px;
-    font-weight: 600;
-    color: var(--color-foreground);
   }
 
   .barcode-workspace .bp-pair-grid {
