@@ -4,6 +4,7 @@ import {
   createMemo,
   createSignal,
   flush,
+  For,
   Match,
   refresh,
   Show,
@@ -697,7 +698,7 @@ const LocalOpnameWorkspace: Component = () => {
   };
 
   // The barcode queue is persistent; never wipe existing rows without asking.
-  const [pendingPrint, setPendingPrint] = createSignal<StockCountLine[]>();
+  const [pendingPrint, setPendingPrint] = createSignal<{ lines: StockCountLine[]; hiddenIds: ReadonlySet<number> }>();
   const [printing, setPrinting] = createSignal(false);
   const sendLinesToQueue = async (linesToPrint: StockCountLine[], mode: 'append' | 'replace') => {
     const rows = linesToPrint.map((line) => ({
@@ -711,10 +712,13 @@ const LocalOpnameWorkspace: Component = () => {
       navigate(`${ROUTES.barcode}?tab=preview`);
     } catch (error) { notifyError(error); } finally { setPrinting(false); }
   };
-  const handlePrintLines = async (linesToPrint: StockCountLine[]) => {
+  const handlePrintLines = async (linesToPrint: StockCountLine[], hiddenIds: ReadonlySet<number>) => {
     if (linesToPrint.length === 0) return;
-    if ((ws.queueSummary()?.rowCount ?? 0) > 0) { setPendingPrint(linesToPrint); return; }
-    await sendLinesToQueue(linesToPrint, 'replace');
+    if ((ws.queueSummary()?.rowCount ?? 0) > 0 || hiddenIds.size > 0) {
+      setPendingPrint({ lines: linesToPrint, hiddenIds });
+      return;
+    }
+    await sendLinesToQueue(linesToPrint, 'append');
   };
 
   const stepIndex = () => {
@@ -1065,15 +1069,30 @@ const LocalOpnameWorkspace: Component = () => {
       </Switch>
 
       <AlertDialog open={!!pendingPrint()} onOpenChange={(open) => { if (!open && !printing()) setPendingPrint(undefined); }}>
-        <AlertDialogContent>
-          <AlertDialogTitle>{t('localCount.printQueueNotEmptyTitle')}</AlertDialogTitle>
+        <AlertDialogContent class="max-h-[calc(100dvh-2rem)] overflow-y-auto">
+          <AlertDialogTitle>{t('localCount.printReviewTitle')}</AlertDialogTitle>
           <AlertDialogDescription>
-            {t('localCount.printQueueNotEmpty', { queued: ws.queueSummary()?.rowCount ?? 0, count: pendingPrint()?.length ?? 0 })}
+            {t('localCount.printReviewDescription', { queued: ws.queueSummary()?.rowCount ?? 0 })}
           </AlertDialogDescription>
+          <Show when={pendingPrint()}>{(review) => (
+            <ul class="mt-3 max-h-48 min-w-0 overflow-y-auto divide-y divide-border border-y border-border text-sm" aria-label={t('localCount.printReviewTitle')}>
+              <For each={review().lines}>{(line) => (
+                <li class="flex flex-wrap items-baseline gap-x-2 gap-y-1 py-2">
+                  <span class="break-all font-mono text-xs font-semibold">{line.item_code}</span>
+                  <span class="min-w-0 break-words">{line.item_name}</span>
+                  <Show when={review().hiddenIds.has(line.id)}>
+                    <span class="text-xs text-muted-foreground">{t('localCount.printOutsideFilter')}</span>
+                  </Show>
+                </li>
+              )}</For>
+            </ul>
+          )}</Show>
           <div class="mt-4 flex flex-col gap-2 sm:flex-row sm:justify-end">
             <Button type="button" variant="outline" size="sm" disabled={printing()} onClick={() => setPendingPrint(undefined)}>{t('common.cancel')}</Button>
-            <Button type="button" variant="outline" size="sm" disabled={printing()} onClick={() => { const lines = pendingPrint(); if (lines) void sendLinesToQueue(lines, 'replace'); }}>{t('localCount.printReplaceQueue')}</Button>
-            <Button type="button" size="sm" disabled={printing()} onClick={() => { const lines = pendingPrint(); if (lines) void sendLinesToQueue(lines, 'append'); }}>{t('localCount.printAppendQueue')}</Button>
+            <Show when={(ws.queueSummary()?.rowCount ?? 0) > 0}>
+              <Button type="button" variant="outline" size="sm" disabled={printing()} onClick={() => { const review = pendingPrint(); if (review) void sendLinesToQueue(review.lines, 'replace'); }}>{t('localCount.printReplaceQueue')}</Button>
+            </Show>
+            <Button type="button" size="sm" disabled={printing()} onClick={() => { const review = pendingPrint(); if (review) void sendLinesToQueue(review.lines, 'append'); }}>{t('localCount.printAppendQueue')}</Button>
           </div>
         </AlertDialogContent>
       </AlertDialog>

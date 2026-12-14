@@ -253,6 +253,7 @@ export interface StockCountScanEvent {
 export interface StockCountItem {
   item_code: string;
   item_name: string;
+  unit: string | null;
 }
 
 export type StockCountCatalogItem = StockCountItem;

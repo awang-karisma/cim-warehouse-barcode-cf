@@ -59,7 +59,7 @@ export interface CountingStepProps {
   onLoadEvents: () => Promise<void>;
   onBackToSessions: () => void;
   onGoToTracking: (lineId?: number) => void;
-  onPrintLines: (lines: StockCountLine[]) => void;
+  onPrintLines: (lines: StockCountLine[], hiddenIds: ReadonlySet<number>) => void;
 }
 
 export const CountingStep: Component<CountingStepProps> = (props) => {
@@ -117,6 +117,10 @@ export const CountingStep: Component<CountingStepProps> = (props) => {
   const selectedLines = createMemo(() => {
     const ids = selectedIds();
     return props.lines.filter((line) => ids.has(line.id));
+  });
+  const hiddenSelectedIds = createMemo(() => {
+    const visible = new Set(filteredLines().map((line) => line.id));
+    return new Set(selectedLines().filter((line) => !visible.has(line.id)).map((line) => line.id));
   });
 
   const isAllFilteredSelected = createMemo(() => {
@@ -284,12 +288,13 @@ export const CountingStep: Component<CountingStepProps> = (props) => {
                 variant="outline"
                 size="sm"
                 class="h-8 gap-1.5 text-xs tabular-nums"
-                disabled={filteredLines().length === 0}
+                disabled={selectedLines().length === 0 && filteredLines().length === 0}
                 onClick={() =>
                   props.onPrintLines(
                     selectedLines().length > 0
                       ? selectedLines()
                       : filteredLines(),
+                    hiddenSelectedIds(),
                   )
                 }
               >
@@ -301,6 +306,9 @@ export const CountingStep: Component<CountingStepProps> = (props) => {
                       })
                     : t('localCount.printItems')}
                 </span>
+                <Show when={hiddenSelectedIds().size > 0}>
+                  <span class="text-muted-foreground">{t('localCount.printHiddenCount', { count: hiddenSelectedIds().size })}</span>
+                </Show>
               </Button>
             </Show>
           </div>
@@ -325,7 +333,7 @@ export const CountingStep: Component<CountingStepProps> = (props) => {
                       if (!scanQty().trim()) setScanQty('1');
                     }}
                     onKeyDown={(e) => {
-                      if (e.key === 'Tab' || e.key === 'Enter') {
+                      if (e.key === 'Enter') {
                         e.preventDefault();
                         if (!scanQty().trim()) setScanQty('1');
                         scanInputRef?.focus();
@@ -343,11 +351,7 @@ export const CountingStep: Component<CountingStepProps> = (props) => {
                       value={scan()}
                       onInput={(e) => setScan(e.currentTarget.value)}
                       onKeyDown={(e) => {
-                        if (e.key === 'Tab') {
-                          e.preventDefault();
-                          qtyInputRef?.focus();
-                          qtyInputRef?.select();
-                        } else if (e.key === '*' && !scan().trim()) {
+                        if (e.key === '*' && !scan().trim()) {
                           e.preventDefault();
                           qtyInputRef?.focus();
                           qtyInputRef?.select();

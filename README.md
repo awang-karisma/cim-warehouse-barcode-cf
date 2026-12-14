@@ -6,6 +6,8 @@ On `/opname`, choose an `.xlsx` workbook, worksheet and header row, then review 
 
 The `/barcode` queue is stored in IndexedDB per signed-in account. Excel import supports reviewed append or replace, and selection and edits survive reloads. Print Preview renders only the chosen physical-sheet range (at most 500 slots per batch). Use **Cloud copy** to explicitly save or restore one account-scoped snapshot; it does not sync automatically. Cloud copies are limited to 32 MiB, while local queue storage depends on browser capacity. Applying `migrations/0002_barcode_queue_sync.sql` is required before using cloud copies.
 
+Quick Scan uses the unit from the most recently imported snapshot for each catalog item. Apply `migrations/0003_stock_catalog_unit.sql` before deploying this version; it also backfills units from existing snapshots. When a stock opname print selection includes rows outside the current filter, review the item list before transferring it to the queue.
+
 ## Solid `fullstack` template
 
 `basic` plus a server. Same structure, same conventions — the diff against `basic` is what a server adds:

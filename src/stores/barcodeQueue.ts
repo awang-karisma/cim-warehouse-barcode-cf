@@ -142,7 +142,7 @@ export function createBarcodeQueue(auth: AuthContextValue) {
     itemName: partial.itemName || `New Item ${number}`,
     barcode: partial.barcode || `899${String(Date.now()).slice(-9)}`,
     quantity: partial.quantity ?? 1,
-    unit: partial.unit || 'Pcs',
+    unit: partial.unit ?? 'Pcs',
   });
   const addItem = (partial: Partial<BarcodeQueueRow> = {}) => mutate((queue, revision) => queue.writeRows([defaultRow(partial, (currentSummary?.rowCount ?? 0) + 1)], 'append', revision));
   /** Scanner intake: queues behind other writes instead of failing as busy. */
