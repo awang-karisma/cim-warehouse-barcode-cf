@@ -2,6 +2,7 @@ import type { StartMiddleware } from '@solidjs/vite-plugin';
 import type { WorkerBindings } from './server/env';
 import { handleStockImport } from './server/stock/import-http';
 import { handleBarcodeQueueSync } from './server/barcode-queue-sync';
+import { BUILD_INFO } from './lib/version';
 
 function hasPathPrefix(pathname: string, prefix: string): boolean {
   return pathname === prefix || pathname.startsWith(`${prefix}/`);
@@ -38,7 +39,16 @@ const warehouseMiddleware: StartMiddleware = async (event, next) => {
         { status: 405, headers: { Allow: 'GET' } },
       );
     }
-    return Response.json({ status: 'ok' });
+    return Response.json(
+      {
+        status: 'ok',
+        version: BUILD_INFO.version,
+        commit: BUILD_INFO.commit,
+        buildDate: BUILD_INFO.buildDate,
+        mode: BUILD_INFO.buildMode,
+      },
+      { headers: { 'Cache-Control': 'no-store' } },
+    );
   }
 
   if (pathname === '/_warehouse/stock-import') {

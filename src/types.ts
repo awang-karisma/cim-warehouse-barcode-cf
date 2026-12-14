@@ -166,9 +166,11 @@ export interface LabelElement {
 export type LabelLayout = LabelElement[];
 
 export interface SystemResponse {
-  runtime: 'cloudflare-workers';
+  runtime: 'cloudflare-workers' | 'workerd-selfhosted';
   database: 'd1';
   version: string;
+  commit: string;
+  buildDate: string;
   tables: Record<string, number>;
 }
 

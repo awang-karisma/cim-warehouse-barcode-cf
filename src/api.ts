@@ -1,5 +1,5 @@
 import * as v from 'valibot';
-import { APP_VERSION } from './lib/version';
+import { BUILD_INFO } from './lib/version';
 import {
   createRole as repoCreateRole,
   deleteRole as repoDeleteRole,
@@ -228,9 +228,11 @@ export async function getSystemInfo(): Promise<
     async ({ bindings }) => {
       const tables = await getTableStats(bindings.DB);
       return {
-        runtime: 'cloudflare-workers',
+        runtime: BUILD_INFO.deployTarget === 'docker' ? 'workerd-selfhosted' : 'cloudflare-workers',
         database: 'd1',
-        version: APP_VERSION,
+        version: BUILD_INFO.version,
+        commit: BUILD_INFO.commit,
+        buildDate: BUILD_INFO.buildDate,
         tables,
       };
     },

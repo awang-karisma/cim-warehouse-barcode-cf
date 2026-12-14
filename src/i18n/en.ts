@@ -584,6 +584,17 @@ export const dict = {
     guardDemo: 'Guard Components',
     apiDemo: 'Server Function Integration',
   },
+  version: {
+    label: 'Version {{version}}',
+    buildMode: 'Build',
+    modeProduction: 'Production',
+    modeDevelopment: 'Development',
+    commit: 'Commit',
+    built: 'Built',
+    runtime: 'Runtime',
+    runtimeCloudflare: 'Cloudflare Workers',
+    runtimeDocker: 'Self-hosted (Docker)',
+  },
   login: {
     signIn: 'Sign In',
     signInDesc: 'Sign in with your authorized Google Workspace account',

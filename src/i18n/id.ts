@@ -586,6 +586,17 @@ export const dict: RawDictionary = {
     guardDemo: 'Komponen Guard',
     apiDemo: 'Integrasi Server Function',
   },
+  version: {
+    label: 'Versi {{version}}',
+    buildMode: 'Build',
+    modeProduction: 'Produksi',
+    modeDevelopment: 'Pengembangan',
+    commit: 'Commit',
+    built: 'Dibuat',
+    runtime: 'Runtime',
+    runtimeCloudflare: 'Cloudflare Workers',
+    runtimeDocker: 'Self-hosted (Docker)',
+  },
   login: {
     signIn: 'Masuk',
     signInDesc: 'Masuk dengan akun Google Workspace yang berwenang',
