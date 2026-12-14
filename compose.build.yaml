@@ -1,0 +1,11 @@
+# Override: build the image from this checkout instead of pulling it.
+services:
+  app:
+    image: warehouse-barcode:local
+    build:
+      context: .
+      args:
+        APP_VERSION: ${APP_VERSION:-}
+        APP_COMMIT: ${APP_COMMIT:-}
+        APP_BUILD_DATE: ${APP_BUILD_DATE:-}
+        BUILD_MODE: ${BUILD_MODE:-production}

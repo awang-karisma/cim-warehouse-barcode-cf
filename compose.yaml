@@ -1,0 +1,17 @@
+# Runs the published image. To build from source instead:
+#   docker compose -f compose.yaml -f compose.build.yaml up -d --build
+services:
+  app:
+    image: ${WAREHOUSE_IMAGE:-ghcr.io/awang-karisma/cim-warehouse-barcode-cf:latest}
+    restart: unless-stopped
+    ports:
+      - "${HOST_PORT:-8787}:8787"
+    environment:
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:?set GOOGLE_CLIENT_ID in .env}
+      JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in .env}
+      SUPERADMIN_EMAILS: ${SUPERADMIN_EMAILS:-}
+    volumes:
+      - warehouse-data:/data
+
+volumes:
+  warehouse-data:
