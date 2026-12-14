@@ -1,4 +1,4 @@
-import { createEffect, For, Show, type Component } from 'solid-js';
+import { createEffect, createMemo, For, Show, type Component } from 'solid-js';
 import { DATAMatrix } from 'datamatrix-svg-ts';
 import JsBarcode from 'jsbarcode';
 import qrcode from 'qrcode-generator';
@@ -8,31 +8,14 @@ import {
   BARCODE_HEIGHT,
   BARCODE_SYMBOLOGY,
   FONT_SIZE,
-  QTY_MODE,
 } from '~/domain';
 import { useI18n } from '~/i18n';
+import { printCopyCount, resolvePrintGrid } from '~/lib/barcode-print-layout';
 import { useBarcodeWorkspace } from '~/stores/barcodeWorkspace';
-import type { BarcodeItem, LabelElement, PresetConfig } from '~/types';
+import type { BarcodeItem, LabelElement } from '~/types';
 
 function formatRupiah(num: number, loc = 'id-ID'): string {
   return 'Rp ' + Number(num || 0).toLocaleString(loc);
-}
-
-function resolveSheetDimensions(cfg: PresetConfig) {
-  const isAudit = cfg.isAuditSheet;
-  const lblW = isAudit ? 190 : cfg.labelWidthMM;
-  const lblH = isAudit ? 15 : cfg.labelHeightMM;
-  const mTop = isAudit ? 10 : cfg.marginTopMM;
-  const mLeft = isAudit ? 10 : cfg.marginLeftMM;
-
-  let sheetW = cfg.paperWidthMM || 210;
-  let sheetH = cfg.paperHeightMM || 297;
-  if (cfg.paper === 'Roll') {
-    sheetW = cfg.paperWidthMM > 0 ? cfg.paperWidthMM : lblW + mLeft * 2;
-    sheetH = cfg.paperHeightMM > 0 ? cfg.paperHeightMM : lblH + mTop * 2;
-  }
-
-  return { sheetW, sheetH, lblW, lblH, mTop, mLeft, isAudit };
 }
 
 const LabelContent: Component<{
@@ -124,27 +107,28 @@ export const PrintPreview: Component<PrintPreviewProps> = (props) => {
   const ws = useBarcodeWorkspace();
 
   const sourceItems = () => props.items ?? ws.items();
-  const selectedItems = () => sourceItems().filter((it) => it.selected);
+  const selectedItems = createMemo(() =>
+    sourceItems().filter((it) => it.selected),
+  );
 
-  const expandedItems = () => {
+  const expandedItems = createMemo(() => {
     const list: BarcodeItem[] = [];
-    const isMultiply = ws.qtyMode() === QTY_MODE.MULTIPLY;
+    const mode = ws.qtyMode();
     for (const it of selectedItems()) {
-      const count = isMultiply
-        ? Math.floor(it.quantity > 0 ? it.quantity : 1)
-        : 1;
+      const count = printCopyCount(it.quantity, mode);
       for (let i = 0; i < count; i++) {
         list.push(it);
       }
     }
     return list;
-  };
+  });
 
   const config = () => ws.getEffectiveConfig();
+  const grid = createMemo(() => resolvePrintGrid(config()));
 
   createEffect(
-    () => resolveSheetDimensions(config()),
-    ({ sheetW, sheetH }) => {
+    () => [grid().sheetW, grid().sheetH] as const,
+    ([sheetW, sheetH]) => {
       if (typeof document === 'undefined') return;
       let styleEl = document.getElementById(
         'dynamic-print-css',
@@ -167,31 +151,12 @@ export const PrintPreview: Component<PrintPreviewProps> = (props) => {
     },
   );
 
-  const layout = () => {
-    const cfg = config();
-    const { sheetW, sheetH, lblW, lblH, mTop, mLeft, isAudit } =
-      resolveSheetDimensions(cfg);
-    const paper = cfg.paper;
-    const gapX = isAudit ? 0 : cfg.gapXMM;
-    const gapY = isAudit ? 0 : cfg.gapYMM;
-
-    let rowsPerSheet = 1;
-    if (paper === 'Roll') {
-      rowsPerSheet = 1;
-    } else if (isAudit) {
-      rowsPerSheet = 18;
-    } else {
-      rowsPerSheet =
-        Math.floor((sheetH - mTop * 2 + gapY) / (lblH + gapY)) || 1;
-    }
-
-    const cols = isAudit ? 1 : cfg.cols;
-    const labelsPerSheet = cols * rowsPerSheet;
-
+  const layout = createMemo(() => {
+    const g = grid();
     const allData = expandedItems();
-    const skip = isAudit ? 0 : ws.skipCount();
+    const skip = g.isAudit ? 0 : ws.skipCount();
     const totalSlots = skip + allData.length;
-    const totalSheets = Math.ceil(totalSlots / labelsPerSheet) || 1;
+    const totalSheets = Math.ceil(totalSlots / g.labelsPerSheet) || 1;
 
     const sheets: Array<Array<{ isSkip: boolean; item?: BarcodeItem }>> = [];
     let currentSlot = 0;
@@ -199,7 +164,7 @@ export const PrintPreview: Component<PrintPreviewProps> = (props) => {
 
     for (let s = 0; s < totalSheets; s++) {
       const sheetSlots: Array<{ isSkip: boolean; item?: BarcodeItem }> = [];
-      for (let i = 0; i < labelsPerSheet; i++) {
+      for (let i = 0; i < g.labelsPerSheet; i++) {
         if (currentSlot >= totalSlots) break;
         if (currentSlot < skip) {
           sheetSlots.push({ isSkip: true });
@@ -213,21 +178,14 @@ export const PrintPreview: Component<PrintPreviewProps> = (props) => {
     }
 
     return {
-      sheetW,
-      sheetH,
-      lblW,
-      lblH,
-      cols,
-      rowsPerSheet,
-      gapX,
-      gapY,
-      mTop,
-      mLeft,
+      ...g,
       sheets,
       totalSheets,
-      isAudit,
     };
-  };
+  });
+
+  const renderedPageCount = () =>
+    expandedItems().length === 0 ? 0 : layout().totalSheets;
 
   const fontSizeCss = () => {
     const fs = ws.fontSize();
@@ -248,31 +206,35 @@ export const PrintPreview: Component<PrintPreviewProps> = (props) => {
   };
 
   return (
-    <div class="flex-1 overflow-auto p-4 flex flex-col items-center preview-pane bg-muted/20">
-      <div class="no-print w-full bg-card border rounded-lg px-4 py-2.5 mb-4 flex items-center justify-between text-xs text-muted-foreground shadow-sm flex-shrink-0">
-        <div class="flex items-center gap-2">
-          <span class="font-bold text-foreground">{config().name}</span>
-          <span>•</span>
-          <span>
-            {t('barcode.perSheet', {
-              cols: layout().cols,
-              rows: layout().rowsPerSheet,
-            })}
-          </span>
-          <span>•</span>
-          <span class="font-semibold text-primary">
-            {t('barcode.totalLabels', { count: expandedItems().length })}
-          </span>
+    <div class="bp-preview-shell">
+      <div class="no-print bp-preview-toolbar">
+        <div class="bp-preview-meta">
+          <h2 class="bp-section-heading">{t('barcode.printPreview')}</h2>
+          <div class="bp-preview-stats">
+            <span class="bp-preview-preset">{config().name}</span>
+            <span aria-hidden="true">·</span>
+            <span class="bp-mono">
+              {t('barcode.perSheet', {
+                cols: grid().cols,
+                rows: grid().rowsPerSheet,
+              })}
+            </span>
+            <span aria-hidden="true">·</span>
+            <span class="bp-mono bp-preview-count">
+              {t('barcode.totalLabels', { count: expandedItems().length })}
+            </span>
+            <span aria-hidden="true">·</span>
+            <span class="bp-mono">
+              {renderedPageCount()} {t('barcode.pages')}
+            </span>
+          </div>
         </div>
-        <div class="flex items-center gap-3">
-          <span class="text-xs text-muted-foreground">
-            {layout().totalSheets} {t('barcode.pages')}
-          </span>
+        <div class="bp-preview-actions">
           <Button
             size="sm"
             onClick={() => window.print()}
             disabled={expandedItems().length === 0}
-            class="h-8 shadow-sm"
+            class="h-9 px-3.5"
           >
             <IconPrinter class="size-4 mr-1.5" />
             {t('barcode.printLabels', { count: expandedItems().length })}
@@ -280,25 +242,25 @@ export const PrintPreview: Component<PrintPreviewProps> = (props) => {
         </div>
       </div>
 
-      <Show
-        when={expandedItems().length > 0}
-        fallback={
-          <div class="my-auto text-center p-12 bg-card rounded-xl border shadow-sm max-w-md">
-            <IconPrinter class="w-12 h-12 text-muted-foreground/40 mx-auto mb-3" />
-            <p class="text-sm font-semibold text-foreground">
-              {t('barcode.noItemsSelected')}
-            </p>
-            <p class="text-xs text-muted-foreground mt-1">
-              {t('barcode.selectAtLeastOne')}
-            </p>
-          </div>
-        }
-      >
-        <div
-          class={['sheet-wrapper', { 'screen-border': ws.showScreenBorder() }]}
-          style={{ transform: `scale(${ws.zoom()})` }}
+      <div class="preview-pane bp-preview-stage">
+        <Show
+          when={expandedItems().length > 0}
+          fallback={
+            <div class="no-print bp-preview-empty">
+              <p class="bp-preview-empty-title">
+                {t('barcode.noItemsSelected')}
+              </p>
+              <p class="bp-preview-empty-desc">
+                {t('barcode.selectAtLeastOne')}
+              </p>
+            </div>
+          }
         >
-          <For each={layout().sheets}>
+          <div
+            class={['sheet-wrapper', { 'screen-border': ws.showScreenBorder() }]}
+            style={{ transform: `scale(${ws.zoom()})` }}
+          >
+            <For each={layout().sheets}>
             {(sheet) => (
               <Show
                 when={layout().isAudit}
@@ -458,11 +420,11 @@ export const PrintPreview: Component<PrintPreviewProps> = (props) => {
             )}
           </For>
         </div>
-      </Show>
+        </Show>
+      </div>
     </div>
   );
 };
-
 interface BarcodeGraphicProps {
   barcode: string;
   symbology: string;

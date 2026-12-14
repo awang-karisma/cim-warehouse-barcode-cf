@@ -21,7 +21,7 @@ import { DesignerTab } from './barcode/DesignerTab';
 import { PresetsTab } from './barcode/PresetsTab';
 import { PreviewTab } from './barcode/PreviewTab';
 import { QueueTab } from './barcode/QueueTab';
-
+import './barcode/workspace.css';
 const VALID_TABS = ['queue', 'designer', 'presets', 'preview'] as const;
 type TabKey = (typeof VALID_TABS)[number];
 
@@ -52,58 +52,47 @@ const BarcodeWorkspace: Component = () => {
   };
 
   return (
-    <div class="barcode-print-root space-y-6">
-      <Tabs value={activeTab()} onChange={handleTabChange} class="space-y-6">
-        <div class="no-print flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <TabsList class="no-print w-full grid grid-cols-2 sm:w-auto sm:inline-flex h-auto sm:h-9 p-1 gap-1 sm:gap-0">
-            <TabsTrigger
-              value="queue"
-              class="gap-2 text-xs sm:text-sm h-8 sm:h-7 px-3"
-            >
-              <IconScan class="size-4 shrink-0" />
-              <span>{t('barcode.queueTab')}</span>
-            </TabsTrigger>
-            <TabsTrigger
-              value="designer"
-              class="gap-2 text-xs sm:text-sm h-8 sm:h-7 px-3"
-            >
-              <IconLayout2 class="size-4 shrink-0" />
-              <span>{t('barcode.designerTab')}</span>
-            </TabsTrigger>
-            <TabsTrigger
-              value="presets"
-              class="gap-2 text-xs sm:text-sm h-8 sm:h-7 px-3"
-            >
-              <IconTemplate class="size-4 shrink-0" />
-              <span>{t('barcode.presetsTab')}</span>
-            </TabsTrigger>
-            <TabsTrigger
-              value="preview"
-              class="gap-2 text-xs sm:text-sm h-8 sm:h-7 px-3"
-            >
-              <IconPrinter class="size-4 shrink-0" />
-              <span>{t('barcode.previewTab')}</span>
-            </TabsTrigger>
-          </TabsList>
-        </div>
+    <div class="barcode-print-root barcode-workspace">
+      <header class="no-print bp-page-header">
+        <h1 class="bp-page-title">{t('nav.barcodePrinter')}</h1>
+      </header>
 
-        <TabsContent value="queue">
-          <QueueTab />
+      <Tabs value={activeTab()} onChange={handleTabChange} class="bp-tabs">
+        <TabsList class="no-print bp-tabs-list">
+          <TabsTrigger value="queue" class="bp-tabs-trigger">
+            <IconScan class="size-4 shrink-0" />
+            <span>{t('barcode.queueTab')}</span>
+          </TabsTrigger>
+          <TabsTrigger value="designer" class="bp-tabs-trigger">
+            <IconLayout2 class="size-4 shrink-0" />
+            <span>{t('barcode.designerTab')}</span>
+          </TabsTrigger>
+          <TabsTrigger value="presets" class="bp-tabs-trigger">
+            <IconTemplate class="size-4 shrink-0" />
+            <span>{t('barcode.presetsTab')}</span>
+          </TabsTrigger>
+          <TabsTrigger value="preview" class="bp-tabs-trigger">
+            <IconPrinter class="size-4 shrink-0" />
+            <span>{t('barcode.previewTab')}</span>
+          </TabsTrigger>
+        </TabsList>
+
+        <TabsContent value="queue" class="mt-0 bp-tabs-content">
+          <QueueTab onGoToPreview={() => handleTabChange('preview')} />
         </TabsContent>
 
-        <TabsContent value="designer">
+        <TabsContent value="designer" class="mt-0 bp-tabs-content">
           <DesignerTab onGoToPresets={() => handleTabChange('presets')} />
         </TabsContent>
 
-        <TabsContent value="presets">
+        <TabsContent value="presets" class="mt-0 bp-tabs-content">
           <PresetsTab />
         </TabsContent>
 
-        <TabsContent value="preview">
+        <TabsContent value="preview" class="mt-0 bp-tabs-content">
           <PreviewTab />
         </TabsContent>
       </Tabs>
-
       <AlertDialog
         open={!!ws.designToDelete()}
         onOpenChange={(open) => {
