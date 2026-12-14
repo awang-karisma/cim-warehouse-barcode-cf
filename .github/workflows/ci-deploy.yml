@@ -1,4 +1,4 @@
-name: CI & Deploy to Cloudflare
+name: CI, Deploy & Docker Image
 
 on:
   pull_request:
@@ -231,4 +231,114 @@ jobs:
             if [ -n "${{ steps.semver.outputs.tag }}" ]; then
               echo "- **Tag:** \`${{ steps.semver.outputs.tag }}\`"
             fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  image:
+    name: Build & Push Docker Image (${{ github.event_name == 'workflow_dispatch' && inputs.environment || (github.ref_name == 'main' && 'prod' || 'dev') }})
+    needs: verify
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Checkout with full git history
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Resolve target environment
+        id: target
+        shell: bash
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            TARGET_ENV="${{ inputs.environment }}"
+          elif [ "${{ github.ref_name }}" = "main" ]; then
+            TARGET_ENV="prod"
+          else
+            TARGET_ENV="dev"
+          fi
+          echo "env=${TARGET_ENV}" >> "$GITHUB_OUTPUT"
+
+      # Same resolver as the Cloudflare deploy, so the image, the Worker and
+      # the git tag all carry one version.
+      - name: Resolve automatic semver
+        id: semver
+        run: node scripts/resolve-semver.mjs --channel "${{ steps.target.outputs.env }}"
+
+      - name: Compute image tags
+        id: meta
+        shell: bash
+        env:
+          TARGET_ENV: ${{ steps.target.outputs.env }}
+          VERSION: ${{ steps.semver.outputs.version }}
+        run: |
+          IMAGE="ghcr.io/$(echo "${{ github.repository }}" | tr '[:upper:]' '[:lower:]')"
+          if [ "$TARGET_ENV" = "prod" ]; then
+            MINOR="${VERSION%.*}"
+            TAGS="${IMAGE}:${VERSION},${IMAGE}:${MINOR},${IMAGE}:latest"
+            PLATFORMS="linux/amd64,linux/arm64"
+          else
+            TAGS="${IMAGE}:${VERSION},${IMAGE}:dev"
+            PLATFORMS="linux/amd64"
+          fi
+          {
+            echo "image=${IMAGE}"
+            echo "tags=${TAGS}"
+            echo "platforms=${PLATFORMS}"
+            echo "short_sha=$(git rev-parse --short=7 HEAD)"
+            echo "date=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Set up QEMU
+        if: contains(steps.meta.outputs.platforms, 'arm64')
+        uses: docker/setup-qemu-action@v3
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ./Dockerfile
+          platforms: ${{ steps.meta.outputs.platforms }}
+          push: true
+          build-args: |
+            APP_VERSION=${{ steps.semver.outputs.version }}
+            APP_COMMIT=${{ steps.meta.outputs.short_sha }}
+            APP_BUILD_DATE=${{ steps.meta.outputs.date }}
+            BUILD_MODE=${{ steps.target.outputs.env == 'prod' && 'production' || 'development' }}
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.version=${{ steps.semver.outputs.version }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.created=${{ steps.meta.outputs.date }}
+          cache-from: type=gha,scope=image-${{ steps.target.outputs.env }}
+          cache-to: type=gha,mode=max,scope=image-${{ steps.target.outputs.env }}
+
+      - name: Write image summary
+        shell: bash
+        run: |
+          {
+            echo "### Docker Image"
+            echo "- **Version:** \`${{ steps.semver.outputs.version }}\`"
+            echo "- **Build mode:** \`${{ steps.target.outputs.env == 'prod' && 'production' || 'development' }}\`"
+            echo "- **Platforms:** \`${{ steps.meta.outputs.platforms }}\`"
+            echo "- **Tags:**"
+            echo "${{ steps.meta.outputs.tags }}" | tr ',' '\n' | sed 's/^/  - `/; s/$/`/'
           } >> "$GITHUB_STEP_SUMMARY"
