@@ -8,6 +8,8 @@ import {
   type Component,
 } from 'solid-js';
 import * as api from '~/api';
+import { ExcelColumnImporter } from '~/components/ExcelColumnImporter';
+import { CloudQueuePanel } from '~/components/barcode/CloudQueuePanel';
 import { DataTable } from '~/components/DataTable';
 import {
   IconLoader2,
@@ -24,7 +26,8 @@ import {
   TableRow,
 } from '~/components/ui/table';
 import { useI18n } from '~/i18n';
-import { printCopyCount } from '~/lib/barcode-print-layout';
+import { QTY_MODE } from '~/domain';
+import type { BarcodeQueueItem } from '~/lib/barcode-queue-db';
 import { ApiError, unwrapWarehouseResult } from '~/lib/warehouse-result';
 import { useBarcodeWorkspace } from '~/stores/barcodeWorkspace';
 import type { StockCountCatalogItem } from '~/types';
@@ -33,6 +36,39 @@ import { QueuePrintPlan } from './QueuePrintPlan';
 export interface QueueTabProps {
   onGoToPreview: () => void;
 }
+
+const QueueCell: Component<{
+  item: BarcodeQueueItem;
+  field: 'itemNo' | 'itemName' | 'barcode' | 'quantity' | 'unit';
+  label: string;
+  disabled: boolean;
+  onEditing: (active: boolean) => void;
+  onError: (error: unknown) => void;
+}> = (props) => {
+  const ws = useBarcodeWorkspace();
+  const { t } = useI18n();
+  const [draft, setDraft] = createSignal(() => String(props.item[props.field]));
+  let editing = false;
+  let editingId = 0;
+  let initialValue = '';
+  const commit = () => {
+    if (!editing) return;
+    editing = false;
+    const value = draft();
+    const id = editingId;
+    if (props.field === 'quantity') {
+      const number = Number(value);
+      if (!/^\d+$/.test(value) || !Number.isSafeInteger(number) || number < 1) {
+        props.onError(new Error(t('barcode.invalidQuantity')));
+        setDraft(String(props.item.quantity));
+      } else if (value !== initialValue) void ws.updateItemField(id, 'quantity', number).catch(props.onError);
+    } else if (value !== initialValue) {
+      void ws.updateItemField(id, props.field, value).catch(props.onError);
+    }
+    props.onEditing(false);
+  };
+  return <input type="text" inputmode={props.field === 'quantity' ? 'numeric' : undefined} class="bp-cell-input bp-tabular w-full px-2 py-1 text-xs" aria-label={props.label} value={draft()} disabled={props.disabled} onFocus={(event) => { editing = true; editingId = props.item.id; initialValue = event.currentTarget.value; props.onEditing(true); }} onInput={(event) => setDraft(event.currentTarget.value)} onBlur={commit} onKeyDown={(event) => { if (event.key === 'Enter') event.currentTarget.blur(); }} />;
+};
 
 export const QueueTab: Component<QueueTabProps> = (props) => {
   const { t } = useI18n();
@@ -54,9 +90,52 @@ export const QueueTab: Component<QueueTabProps> = (props) => {
   const [isSearching, setIsSearching] = createSignal(false);
   const [isPopupOpen, setIsPopupOpen] = createSignal(false);
   const [highlightedIndex, setHighlightedIndex] = createSignal(-1);
+  const [page, setPage] = createSignal(1);
+  const [pageRows, setPageRows] = createSignal<BarcodeQueueItem[]>([]);
+  const [showImport, setShowImport] = createSignal(false);
+  const [showCloud, setShowCloud] = createSignal(false);
+  const [importMode, setImportMode] = createSignal<'append' | 'replace'>('append');
+  const [importBase, setImportBase] = createSignal<{ owner: string; revision: number; count: number }>();
+  const [queueNotice, setQueueNotice] = createSignal<{ error: boolean; text: string }>();
+  let pageRequest = 0;
+  let displayedOwner: string | undefined;
+  let editing = false;
+  let deferredRows: BarcodeQueueItem[] | undefined;
+  const reportError = (error: unknown) => setQueueNotice({ error: true, text: error instanceof Error ? error.message : t('barcode.queueStorageError') });
+  const setEditing = (value: boolean) => {
+    editing = value;
+    if (!value && deferredRows) { setPageRows(deferredRows); deferredRows = undefined; }
+  };
+  const openImport = () => {
+    const summary = ws.queueSummary();
+    const owner = ws.queueOwner();
+    if (!summary || !owner) return;
+    setImportMode('append');
+    setImportBase({ owner, revision: summary.revision, count: summary.rowCount });
+    setShowImport(true);
+    setQueueNotice(undefined);
+  };
+  createEffect(
+    () => [ws.queueOwner(), ws.queueSummary()?.revision, ws.queueSummary()?.rowCount, ws.queueReady(), page()] as const,
+    ([owner, revision, count, ready, selectedPage]) => {
+      const request = ++pageRequest;
+      if (owner !== displayedOwner) {
+        displayedOwner = owner; deferredRows = undefined; editing = false;
+        setPageRows([]); setShowImport(false); setShowCloud(false); setQueueNotice(undefined);
+        if (selectedPage !== 1) { setPage(1); return; }
+      }
+      if (!owner || revision === undefined || !ready) { setPageRows([]); return; }
+      const last = Math.max(1, Math.ceil((count ?? 0) / 100));
+      if (selectedPage > last) { setPage(last); return; }
+      void ws.readPage(selectedPage, revision).then((rows) => {
+        if (request !== pageRequest) return;
+        if (editing) deferredRows = rows; else setPageRows(rows);
+      }).catch((error: unknown) => { if (request === pageRequest) reportError(error); });
+    },
+  );
 
   onSettled(() => {
-    return () => clearTimeout(debounceTimer);
+    return () => { clearTimeout(debounceTimer); pageRequest++; };
   });
 
   createEffect(
@@ -79,23 +158,11 @@ export const QueueTab: Component<QueueTabProps> = (props) => {
     },
   );
 
-  const queueStats = createMemo(() => {
-    const items = ws.items();
-    const mode = ws.qtyMode();
-    let selectedCount = 0;
-    let labelCount = 0;
-    for (const item of items) {
-      if (item.selected) {
-        selectedCount++;
-        labelCount += printCopyCount(item.quantity, mode);
-      }
-    }
-    return {
-      totalCount: items.length,
-      selectedCount,
-      labelCount,
-    };
-  });
+  const queueStats = createMemo(() => ({
+    totalCount: ws.queueSummary()?.rowCount ?? 0,
+    selectedCount: ws.queueSummary()?.selectedCount ?? 0,
+    labelCount: ws.qtyMode() === QTY_MODE.MULTIPLY ? (ws.queueSummary()?.selectedCopies ?? 0) : (ws.queueSummary()?.selectedCount ?? 0),
+  }));
 
   const isAllSelected = createMemo(
     () =>
@@ -103,22 +170,66 @@ export const QueueTab: Component<QueueTabProps> = (props) => {
       queueStats().selectedCount === queueStats().totalCount,
   );
 
-  const addInventoryItemToList = (it: StockCountCatalogItem) => {
-    ws.addItem({
-      itemNo: it.item_code,
-      itemName: it.item_name,
-      barcode: it.item_code,
-      quantity: 1,
-    });
+  // Scanner intake: adds run one at a time in scan order and wait behind any other
+  // queue write, so the input never has to be disabled while IndexedDB is busy.
+  const [pendingScans, setPendingScans] = createSignal(0);
+  let intake: Promise<void> = Promise.resolve();
+  const enqueueIntake = (task: () => Promise<void>) => {
+    intake = intake.then(task).catch((error: unknown) => { reportError(error); });
+  };
+  const resetSearchUi = () => {
     setSearchQuery('');
     setSearchResults([]);
     setIsPopupOpen(false);
     setSearchMessage(null);
     setHighlightedIndex(-1);
-    searchInputRef?.focus();
+  };
+  const addCatalogItem = async (it: StockCountCatalogItem) => {
+    await ws.addItemWhenIdle({ itemNo: it.item_code, itemName: it.item_name, barcode: it.item_code, quantity: 1 });
   };
 
-  const executeSearch = async (q: string, fromEnter: boolean) => {
+  const addInventoryItemToList = (it: StockCountCatalogItem) => {
+    resetSearchUi();
+    searchInputRef?.focus();
+    enqueueIntake(() => addCatalogItem(it));
+  };
+
+  const scanCode = (code: string) => {
+    clearTimeout(debounceTimer);
+    ++searchRequestId; // drop any in-flight type-ahead search
+    setIsSearching(false);
+    resetSearchUi();
+    // Start the lookup now so scans overlap on the network; only the adds are ordered.
+    const lookup = api.searchLocalItems(code).then(unwrapWarehouseResult);
+    lookup.catch(() => {});
+    setPendingScans((n) => n + 1);
+    enqueueIntake(async () => {
+      try {
+        let items: StockCountCatalogItem[];
+        try {
+          items = (await lookup).items;
+        } catch (error) {
+          setSearchMessage({ text: error instanceof ApiError ? error.message : t('barcode.searchError'), isError: true });
+          return;
+        }
+        if (items.length === 0) {
+          setSearchMessage({ text: t('barcode.itemNotFound'), isError: false });
+        } else if (items.length === 1) {
+          await addCatalogItem(items[0]);
+        } else {
+          // Ambiguous code: let the operator pick. Restore the code only if they have not started the next one.
+          if (!searchInputRef?.value) setSearchQuery(code);
+          setSearchResults(items);
+          setIsPopupOpen(true);
+          setHighlightedIndex(0);
+        }
+      } finally {
+        setPendingScans((n) => n - 1);
+      }
+    });
+  };
+
+  const executeSearch = async (q: string) => {
     const requestID = ++searchRequestId;
     setIsSearching(true);
     setSearchMessage(null);
@@ -129,32 +240,16 @@ export const QueueTab: Component<QueueTabProps> = (props) => {
         setSearchResults([]);
         setIsPopupOpen(false);
         setHighlightedIndex(-1);
-        if (fromEnter) {
-          setSearchMessage({
-            text: t('barcode.itemNotFound'),
-            isError: false,
-          });
-        }
-      } else if (result.items.length === 1 && fromEnter) {
-        addInventoryItemToList(result.items[0]);
       } else {
         setSearchResults(result.items);
         setIsPopupOpen(true);
         setHighlightedIndex(0);
       }
-    } catch (error) {
+    } catch {
+      if (requestID !== searchRequestId) return;
       setSearchResults([]);
       setIsPopupOpen(false);
       setHighlightedIndex(-1);
-      if (fromEnter) {
-        setSearchMessage({
-          text:
-            error instanceof ApiError
-              ? error.message
-              : t('barcode.searchError'),
-          isError: true,
-        });
-      }
     } finally {
       if (requestID === searchRequestId) setIsSearching(false);
     }
@@ -166,7 +261,7 @@ export const QueueTab: Component<QueueTabProps> = (props) => {
     clearTimeout(debounceTimer);
     if (value.trim().length >= 2) {
       debounceTimer = window.setTimeout(
-        () => void executeSearch(value.trim(), false),
+        () => void executeSearch(value.trim()),
         250,
       );
     } else {
@@ -213,7 +308,7 @@ export const QueueTab: Component<QueueTabProps> = (props) => {
       if (isPopupOpen() && idx >= 0 && idx < searchResults().length) {
         addInventoryItemToList(searchResults()[idx]);
       } else {
-        void executeSearch(val, true);
+        scanCode(val);
       }
     }
   };
@@ -236,6 +331,7 @@ export const QueueTab: Component<QueueTabProps> = (props) => {
               id="barcode-quick-scan"
               ref={searchInputRef}
               type="text"
+              disabled={!ws.queueReady()}
               value={searchQuery()}
               onInput={handleSearchInput}
               onKeyDown={handleSearchKeyDown}
@@ -243,7 +339,7 @@ export const QueueTab: Component<QueueTabProps> = (props) => {
               aria-describedby="bp-intake-help"
               class="bp-intake-input"
             />
-            <Show when={isSearching()}>
+            <Show when={isSearching() || pendingScans() > 0}>
               <IconLoader2 class="absolute right-2.5 top-3 size-4 animate-spin text-muted-foreground" />
             </Show>
 
@@ -253,6 +349,7 @@ export const QueueTab: Component<QueueTabProps> = (props) => {
                   {(it, idx) => (
                     <button
                       type="button"
+                      disabled={!ws.queueReady()}
                       data-highlighted={highlightedIndex() === idx()}
                       onClick={() => addInventoryItemToList(it)}
                       class="bp-search-result-btn"
@@ -307,17 +404,21 @@ export const QueueTab: Component<QueueTabProps> = (props) => {
             <Button
               id="barcode-add-row"
               size="sm"
-              onClick={() => ws.addItem()}
+              onClick={() => void ws.addItem().catch(reportError)}
+              disabled={!ws.queueReady() || ws.queueBusy()}
               class="h-9 gap-1.5"
             >
               <IconPlus class="size-3.5" />
               <span>{t('barcode.addRow')}</span>
             </Button>
+            <Button variant="outline" size="sm" class="h-9" disabled={!ws.queueReady() || ws.queueBusy()} onClick={() => showImport() ? setShowImport(false) : openImport()}>{t('barcode.importExcel')}</Button>
+            <Button type="button" variant="outline" size="sm" class="h-9" disabled={!ws.queueReady() || ws.queueBusy()} onClick={() => setShowCloud(!showCloud())}>{t('barcode.cloudCopy')}</Button>
 
             <Button
               variant="outline"
               size="sm"
-              onClick={() => ws.toggleSelectAll(!isAllSelected())}
+              onClick={() => void ws.toggleSelectAll(!isAllSelected()).catch(reportError)}
+              disabled={!ws.queueReady() || ws.queueBusy() || queueStats().totalCount === 0}
               class="h-9"
             >
               {isAllSelected()
@@ -325,11 +426,12 @@ export const QueueTab: Component<QueueTabProps> = (props) => {
                 : t('barcode.selectAll')}
             </Button>
 
-            <Show when={ws.items().length > 0}>
+            <Show when={queueStats().totalCount > 0}>
               <Button
                 variant="ghost"
                 size="sm"
-                onClick={ws.clearItems}
+                onClick={() => void ws.clearItems().catch(reportError)}
+                disabled={!ws.queueReady() || ws.queueBusy()}
                 class="h-9 text-destructive hover:bg-destructive/10 gap-1.5"
               >
                 <IconTrash class="size-3.5" />
@@ -338,209 +440,66 @@ export const QueueTab: Component<QueueTabProps> = (props) => {
             </Show>
           </div>
         </div>
+        <CloudQueuePanel open={showCloud()} />
 
-        <Show
-          when={ws.items().length > 0}
-          fallback={<div class="bp-queue-empty">{t('barcode.emptyQueue')}</div>}
-        >
-          <DataTable class="min-w-[840px]">
-            <TableHeader>
-              <TableRow>
-                <TableHead class="w-10 text-center">
-                  <input
-                    type="checkbox"
-                    checked={isAllSelected()}
-                    aria-label={
-                      isAllSelected()
-                        ? t('barcode.deselectAll')
-                        : t('barcode.selectAll')
-                    }
-                    onChange={(e) =>
-                      ws.toggleSelectAll(e.currentTarget.checked)
-                    }
-                    class="rounded border-border text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                  />
-                </TableHead>
-                <TableHead class="w-32">{t('barcode.colItemCode')}</TableHead>
-                <TableHead class="min-w-[180px]">
-                  {t('barcode.colItemName')}
-                </TableHead>
-                <TableHead class="w-36">{t('barcode.colBarcode')}</TableHead>
-                <TableHead class="w-32 text-center">
-                  {t('barcode.colQuantity')}
-                </TableHead>
-                <TableHead class="w-20 text-center">
-                  {t('barcode.colUnit')}
-                </TableHead>
-                <TableHead class="w-28 text-right">
-                  {t('barcode.colPrice')}
-                </TableHead>
-                <TableHead class="w-12 text-center" />
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              <For each={ws.items()} keyed={false}>
-                {(item, idx) => (
-                  <TableRow
-                    class={item().selected ? '' : 'bp-row-unselected'}
-                  >
-                    <TableCell class="text-center">
-                      <input
-                        type="checkbox"
-                        checked={item().selected}
-                        aria-label={t('barcode.selectQueueRow', {
-                          code: item().itemNo.trim() || String(idx + 1),
-                        })}
-                        onChange={(e) =>
-                          ws.updateItemField(
-                            item().id,
-                            'selected',
-                            e.currentTarget.checked,
-                          )
-                        }
-                        class="rounded border-border text-primary cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                      />
-                    </TableCell>
-                    <TableCell class="p-2">
-                      <input
-                        type="text"
-                        value={item().itemNo}
-                        aria-label={t('barcode.colItemCode')}
-                        onInput={(e) =>
-                          ws.updateItemField(
-                            item().id,
-                            'itemNo',
-                            e.currentTarget.value,
-                          )
-                        }
-                        class="bp-cell-input w-full px-2 py-1 text-xs font-mono font-medium"
-                      />
-                    </TableCell>
-                    <TableCell class="p-2">
-                      <input
-                        type="text"
-                        value={item().itemName}
-                        aria-label={t('barcode.colItemName')}
-                        onInput={(e) =>
-                          ws.updateItemField(
-                            item().id,
-                            'itemName',
-                            e.currentTarget.value,
-                          )
-                        }
-                        class="bp-cell-input w-full px-2 py-1 text-xs"
-                      />
-                    </TableCell>
-                    <TableCell class="p-2">
-                      <input
-                        type="text"
-                        value={item().barcode}
-                        aria-label={t('barcode.colBarcode')}
-                        onInput={(e) =>
-                          ws.updateItemField(
-                            item().id,
-                            'barcode',
-                            e.currentTarget.value,
-                          )
-                        }
-                        class="bp-cell-input w-full px-2 py-1 text-xs font-mono"
-                      />
-                    </TableCell>
-                    <TableCell class="p-2 text-center">
-                      <div class="inline-flex items-center border border-border rounded bg-background">
-                        <button
-                          type="button"
-                          aria-label={t('barcode.decreaseQuantity')}
-                          title={t('barcode.decreaseQuantity')}
-                          onClick={() =>
-                            ws.updateItemField(
-                              item().id,
-                              'quantity',
-                              Math.max(1, item().quantity - 1),
-                            )
-                          }
-                          class="px-2 py-1 text-muted-foreground hover:text-foreground text-xs font-bold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                        >
-                          -
-                        </button>
-                        <input
-                          type="number"
-                          min={1}
-                          value={item().quantity}
-                          aria-label={t('barcode.colQuantity')}
-                          onInput={(e) =>
-                            ws.updateItemField(
-                              item().id,
-                              'quantity',
-                              parseInt(e.currentTarget.value, 10) || 1,
-                            )
-                          }
-                          class="bp-tabular w-12 text-center font-semibold text-xs bg-transparent focus:outline-none"
-                        />
-                        <button
-                          type="button"
-                          aria-label={t('barcode.increaseQuantity')}
-                          title={t('barcode.increaseQuantity')}
-                          onClick={() =>
-                            ws.updateItemField(
-                              item().id,
-                              'quantity',
-                              item().quantity + 1,
-                            )
-                          }
-                          class="px-2 py-1 text-muted-foreground hover:text-foreground text-xs font-bold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                        >
-                          +
-                        </button>
-                      </div>
-                    </TableCell>
-                    <TableCell class="p-2 text-center">
-                      <input
-                        type="text"
-                        value={item().unit}
-                        aria-label={t('barcode.colUnit')}
-                        onInput={(e) =>
-                          ws.updateItemField(
-                            item().id,
-                            'unit',
-                            e.currentTarget.value,
-                          )
-                        }
-                        class="bp-cell-input w-16 px-1.5 py-1 text-xs text-center"
-                      />
-                    </TableCell>
-                    <TableCell class="p-2 text-right">
-                      <input
-                        type="number"
-                        step={500}
-                        value={item().price}
-                        aria-label={t('barcode.colPrice')}
-                        onInput={(e) =>
-                          ws.updateItemField(
-                            item().id,
-                            'price',
-                            parseFloat(e.currentTarget.value) || 0,
-                          )
-                        }
-                        class="bp-cell-input bp-tabular w-24 px-1.5 py-1 text-xs text-right"
-                      />
-                    </TableCell>
-                    <TableCell class="text-center p-2">
-                      <button
-                        type="button"
-                        onClick={() => ws.deleteItem(item().id)}
-                        class="p-1.5 text-muted-foreground hover:text-destructive rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                        aria-label={t('barcode.deleteRow')}
-                        title={t('barcode.deleteRow')}
-                      >
-                        <IconTrash class="size-3.5" />
-                      </button>
-                    </TableCell>
-                  </TableRow>
-                )}
-              </For>
-            </TableBody>
+        <Show when={ws.queueError()}>{(error) => <p class="text-sm text-destructive" role="alert">{error()}</p>}</Show>
+        <Show when={queueNotice()}>{(notice) => <p class={notice().error ? 'text-sm text-destructive' : 'text-sm'} role={notice().error ? 'alert' : 'status'}>{notice().text}</p>}</Show>
+        <Show when={showImport()}>
+          <div class="space-y-3 border-t border-border p-4">
+            <fieldset class="flex flex-wrap gap-4 text-sm" disabled={ws.queueBusy()}>
+              <label><input type="radio" name="barcode-import-mode" checked={importMode() === 'append'} onChange={() => setImportMode('append')} /> {t('barcode.appendQueue')}</label>
+              <label><input type="radio" name="barcode-import-mode" checked={importMode() === 'replace'} onChange={() => {
+                const summary = ws.queueSummary(); const owner = ws.queueOwner();
+                if (summary && owner) setImportBase({ owner, revision: summary.revision, count: summary.rowCount });
+                setImportMode('replace');
+              }} /> {t('barcode.replaceQueue')}</label>
+            </fieldset>
+            <Show when={importMode() === 'replace'}><p class="text-sm tabular-nums">{t('barcode.replaceWarning', { count: importBase()?.count ?? 0 })}</p></Show>
+            <ExcelColumnImporter destination="barcode" submitLabel={importMode() === 'replace' ? t('barcode.replaceQueue') : t('barcode.appendQueue')} disabled={!ws.queueReady() || ws.queueBusy()} onCommit={async (review) => {
+              const base = importBase();
+              const current = ws.queueSummary();
+              const mode = importMode();
+              if (!base || !current || base.owner !== ws.queueOwner()) throw new Error(t('barcode.queueStorageError'));
+              try {
+                await ws.commitQueueImport(mode === 'replace' ? base.revision : current.revision, (owner, revision) => {
+                  if (owner !== base.owner) throw new Error(t('barcode.queueStorageError'));
+                  return review.commitBarcode(owner, mode, revision);
+                });
+                if (base.owner !== ws.queueOwner()) return;
+                if (mode === 'replace') setPage(1);
+                setShowImport(false);
+                setQueueNotice({ error: false, text: t('barcode.importedRows', { count: review.rowCount }) });
+              } catch (error) {
+                if (base.owner === ws.queueOwner()) {
+                  const fresh = await ws.refreshQueue().catch(() => undefined);
+                  if (fresh) setImportBase({ owner: base.owner, revision: fresh.revision, count: fresh.rowCount });
+                  reportError(error);
+                }
+                throw error;
+              }
+            }} />
+          </div>
+        </Show>
+        <Show when={queueStats().totalCount > 0} fallback={<div class="bp-queue-empty">{t('barcode.emptyQueue')}</div>}>
+          <DataTable class="min-w-[760px]">
+            <TableHeader><TableRow>
+              <TableHead class="w-10 text-center"><input type="checkbox" checked={isAllSelected()} aria-label={isAllSelected() ? t('barcode.deselectAll') : t('barcode.selectAll')} disabled={!ws.queueReady() || ws.queueBusy()} onChange={(event) => void ws.toggleSelectAll(event.currentTarget.checked).catch(reportError)} /></TableHead>
+              <TableHead class="w-32">{t('barcode.colItemCode')}</TableHead><TableHead class="min-w-[180px]">{t('barcode.colItemName')}</TableHead><TableHead class="w-36">{t('barcode.colBarcode')}</TableHead><TableHead class="w-24">{t('barcode.colQuantity')}</TableHead><TableHead class="w-24">{t('barcode.colUnit')}</TableHead><TableHead class="w-12" />
+            </TableRow></TableHeader>
+            <TableBody><For each={pageRows()} keyed={false}>{(item, index) => <TableRow class={item().selected ? '' : 'bp-row-unselected'}>
+              <TableCell class="text-center"><input type="checkbox" checked={item().selected} disabled={!ws.queueReady() || ws.queueBusy()} aria-label={t('barcode.selectQueueRow', { code: item().itemNo.trim() || String((page() - 1) * 100 + index + 1) })} onChange={(event) => void ws.updateItemField(item().id, 'selected', event.currentTarget.checked).catch(reportError)} /></TableCell>
+              <TableCell class="p-2"><QueueCell item={item()} field="itemNo" label={t('barcode.colItemCode')} disabled={!ws.queueReady() || ws.queueBusy()} onEditing={setEditing} onError={reportError} /></TableCell>
+              <TableCell class="p-2"><QueueCell item={item()} field="itemName" label={t('barcode.colItemName')} disabled={!ws.queueReady() || ws.queueBusy()} onEditing={setEditing} onError={reportError} /></TableCell>
+              <TableCell class="p-2"><QueueCell item={item()} field="barcode" label={t('barcode.colBarcode')} disabled={!ws.queueReady() || ws.queueBusy()} onEditing={setEditing} onError={reportError} /></TableCell>
+              <TableCell class="p-2"><QueueCell item={item()} field="quantity" label={t('barcode.colQuantity')} disabled={!ws.queueReady() || ws.queueBusy()} onEditing={setEditing} onError={reportError} /></TableCell>
+              <TableCell class="p-2"><QueueCell item={item()} field="unit" label={t('barcode.colUnit')} disabled={!ws.queueReady() || ws.queueBusy()} onEditing={setEditing} onError={reportError} /></TableCell>
+              <TableCell class="text-center p-2"><button type="button" disabled={!ws.queueReady() || ws.queueBusy()} onClick={() => void ws.deleteItem(item().id).catch(reportError)} aria-label={t('barcode.deleteRow')} title={t('barcode.deleteRow')}><IconTrash class="size-3.5" /></button></TableCell>
+            </TableRow>}</For></TableBody>
           </DataTable>
+          <div class="flex flex-wrap items-center justify-between gap-2 p-3 text-sm tabular-nums">
+            <span>{t('barcode.queueRows', { first: (page() - 1) * 100 + 1, last: Math.min(page() * 100, queueStats().totalCount), total: queueStats().totalCount })}</span>
+            <div class="flex gap-2"><Button size="sm" variant="outline" disabled={!ws.queueReady() || ws.queueBusy() || page() <= 1} onClick={() => setPage(page() - 1)}>{t('barcode.previousPage')}</Button><Button size="sm" variant="outline" disabled={!ws.queueReady() || ws.queueBusy() || page() * 100 >= queueStats().totalCount} onClick={() => setPage(page() + 1)}>{t('barcode.nextPage')}</Button></div>
+          </div>
         </Show>
       </section>
     </div>

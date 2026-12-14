@@ -26,7 +26,6 @@ import { useI18n } from '~/i18n';
 import { unwrapWarehouseResult } from '~/lib/warehouse-result';
 import type {
   BarcodeHeight,
-  BarcodeItem,
   BarcodePresetSettings,
   FontSize,
   LabelElement,
@@ -37,6 +36,7 @@ import type {
   QtyMode,
   Symbology,
 } from '~/types';
+import { createBarcodeQueue } from './barcodeQueue';
 
 export const SERVER_PRESET_PREFIX = 'server-';
 
@@ -215,20 +215,9 @@ export function createDefaultLayout(lblW: number, lblH: number): LabelLayout {
       type: 'itemCode',
       x,
       y: footerY,
-      w: aw * 0.4,
+      w: aw * 0.8,
       h: 2.5,
       align: 'left',
-      fontScale: 0.85,
-      visible: true,
-    },
-    {
-      id: 'price-1',
-      type: 'price',
-      x: x + aw * 0.4,
-      y: footerY,
-      w: aw * 0.4,
-      h: 2.5,
-      align: 'right',
       fontScale: 0.85,
       visible: true,
     },
@@ -258,7 +247,6 @@ function isLabelElement(value: unknown): value is LabelElement {
       'barcode',
       'barcodeText',
       'itemCode',
-      'price',
       'unit',
       'separator',
       'customText',
@@ -289,12 +277,9 @@ export function deserializeLayout(
   if (json) {
     try {
       const parsed: unknown = JSON.parse(json);
-      if (
-        Array.isArray(parsed) &&
-        parsed.length > 0 &&
-        parsed.every(isLabelElement)
-      ) {
-        return parsed;
+      if (Array.isArray(parsed)) {
+        const elements = parsed.filter((element: unknown) => !(element && typeof element === 'object' && 'type' in element && element.type === 'price'));
+        if (elements.length > 0 && elements.every(isLabelElement)) return elements;
       }
     } catch {
       // Fall through to dimension-aware default layout
@@ -349,61 +334,7 @@ function createBarcodeWorkspaceState() {
   const auth = useAuth();
   const { t } = useI18n();
 
-  // Queue items
-  const [items, setItems] = createSignal<BarcodeItem[]>([]);
-
-  const addItem = (partial?: Partial<BarcodeItem>): void => {
-    const current = items();
-    const nextNum = current.length + 1;
-    const newItem: BarcodeItem = {
-      id: `item-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
-      selected: true,
-      itemNo: partial?.itemNo || `BRG-${String(nextNum).padStart(3, '0')}`,
-      itemName: partial?.itemName || `New Item ${nextNum}`,
-      barcode: partial?.barcode || `899${String(Date.now()).slice(-9)}`,
-      quantity: partial?.quantity ?? 1,
-      unit: partial?.unit || 'Pcs',
-      price: partial?.price ?? 10000,
-    };
-    setItems([...current, newItem]);
-  };
-
-  const replaceItems = (partials: Partial<BarcodeItem>[]): void => {
-    const now = Date.now();
-    const nextItems: BarcodeItem[] = partials.map((partial, idx) => ({
-      id: `item-${now}-${idx}-${Math.random().toString(36).substring(2, 7)}`,
-      selected: partial.selected ?? true,
-      itemNo: partial.itemNo || `BRG-${String(idx + 1).padStart(3, '0')}`,
-      itemName: partial.itemName || `New Item ${idx + 1}`,
-      barcode: partial.barcode || `899${String(now + idx).slice(-9)}`,
-      quantity: partial.quantity ?? 1,
-      unit: partial.unit || 'Pcs',
-      price: partial.price ?? 10000,
-    }));
-    setItems(nextItems);
-  };
-
-  const updateItemField = <K extends keyof BarcodeItem>(
-    id: string,
-    field: K,
-    value: BarcodeItem[K],
-  ): void => {
-    setItems((prev) =>
-      prev.map((it) => (it.id === id ? { ...it, [field]: value } : it)),
-    );
-  };
-
-  const deleteItem = (id: string): void => {
-    setItems((prev) => prev.filter((it) => it.id !== id));
-  };
-
-  const clearItems = (): void => {
-    setItems([]);
-  };
-
-  const toggleSelectAll = (checked: boolean): void => {
-    setItems((prev) => prev.map((it) => ({ ...it, selected: checked })));
-  };
+  const queue = createBarcodeQueue(auth);
 
   // Label layout
   const [labelLayout, setLabelLayout] = createSignal<LabelLayout>(
@@ -855,13 +786,7 @@ function createBarcodeWorkspaceState() {
   };
 
   return {
-    items,
-    addItem,
-    replaceItems,
-    updateItemField,
-    deleteItem,
-    clearItems,
-    toggleSelectAll,
+    ...queue,
     labelLayout,
     setLabelLayout,
     companyName,

@@ -1,4 +1,4 @@
-import { createEffect, createMemo, For, Show, type Component } from 'solid-js';
+import { createEffect, createMemo, createSignal, For, onCleanup, Show, type Component } from 'solid-js';
 import { DATAMatrix } from 'datamatrix-svg-ts';
 import JsBarcode from 'jsbarcode';
 import qrcode from 'qrcode-generator';
@@ -8,15 +8,13 @@ import {
   BARCODE_HEIGHT,
   BARCODE_SYMBOLOGY,
   FONT_SIZE,
+  QTY_MODE,
 } from '~/domain';
 import { useI18n } from '~/i18n';
-import { printCopyCount, resolvePrintGrid } from '~/lib/barcode-print-layout';
+import { resolvePrintGrid } from '~/lib/barcode-print-layout';
 import { useBarcodeWorkspace } from '~/stores/barcodeWorkspace';
 import type { BarcodeItem, LabelElement } from '~/types';
 
-function formatRupiah(num: number, loc = 'id-ID'): string {
-  return 'Rp ' + Number(num || 0).toLocaleString(loc);
-}
 
 const LabelContent: Component<{
   element: LabelElement;
@@ -25,7 +23,6 @@ const LabelContent: Component<{
   baseFontSize: string;
   barcodeHeight: number;
   barcodeWidth: number;
-  locale: string;
 }> = (props) => {
   const ws = useBarcodeWorkspace();
   const el = () => props.element;
@@ -80,11 +77,6 @@ const LabelContent: Component<{
           {props.item.itemNo}
         </span>
       </Show>
-      <Show when={el().type === 'price'}>
-        <span class="lbl-price text-black">
-          {formatRupiah(props.item.price, props.locale)}
-        </span>
-      </Show>
       <Show when={el().type === 'unit'}>
         <span class="text-gray-700">/ {props.item.unit || 'Pcs'}</span>
       </Show>
@@ -98,33 +90,71 @@ const LabelContent: Component<{
   );
 };
 
-export interface PrintPreviewProps {
-  items?: BarcodeItem[];
-}
-
-export const PrintPreview: Component<PrintPreviewProps> = (props) => {
-  const { t, intlLocale } = useI18n();
+export const PrintPreview: Component = () => {
+  const { t } = useI18n();
   const ws = useBarcodeWorkspace();
-
-  const sourceItems = () => props.items ?? ws.items();
-  const selectedItems = createMemo(() =>
-    sourceItems().filter((it) => it.selected),
-  );
-
-  const expandedItems = createMemo(() => {
-    const list: BarcodeItem[] = [];
-    const mode = ws.qtyMode();
-    for (const it of selectedItems()) {
-      const count = printCopyCount(it.quantity, mode);
-      for (let i = 0; i < count; i++) {
-        list.push(it);
-      }
-    }
-    return list;
-  });
-
+  const [copies, setCopies] = createSignal<BarcodeItem[]>([]);
+  const [failure, setFailure] = createSignal<{ key: string; message: string }>();
+  const [loadedKey, setLoadedKey] = createSignal('');
+  let requestId = 0;
   const config = () => ws.getEffectiveConfig();
   const grid = createMemo(() => resolvePrintGrid(config()));
+
+  const labelCount = () => ws.qtyMode() === QTY_MODE.MULTIPLY ? (ws.queueSummary()?.selectedCopies ?? 0) : (ws.queueSummary()?.selectedCount ?? 0);
+  const skip = () => grid().isAudit ? 0 : ws.skipCount();
+  const geometryValid = () => {
+    const g = grid();
+    return [g.sheetW, g.sheetH, g.lblW, g.lblH].every((value) => Number.isFinite(value) && value > 0)
+      && Number.isSafeInteger(g.labelsPerSheet) && g.labelsPerSheet > 0 && Number.isSafeInteger(skip()) && skip() >= 0;
+  };
+  const totalSlots = () => labelCount() ? skip() + labelCount() : 0;
+  const totalSheets = () => geometryValid() && Number.isSafeInteger(totalSlots()) && totalSlots() > 0 ? Math.ceil(totalSlots() / grid().labelsPerSheet) : 0;
+  const batchSize = () => geometryValid() && grid().labelsPerSheet <= 500 ? Math.floor(500 / grid().labelsPerSheet) : 0;
+  const [rangeInput, setRangeInput] = createSignal(() => {
+    ws.queueSummary()?.revision;
+    return { first: '1', last: String(Math.max(1, Math.min(totalSheets(), batchSize()))) };
+  });
+  const first = () => rangeInput().first;
+  const last = () => rangeInput().last;
+  const setFirst = (value: string) => setRangeInput((current) => ({ ...current, first: value }));
+  const setLast = (value: string) => setRangeInput((current) => ({ ...current, last: value }));
+  const range = createMemo(() => {
+    const a = first(), b = last();
+    if (!/^\d+$/.test(a) || !/^\d+$/.test(b)) return undefined;
+    const start = Number(a), end = Number(b);
+    if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start < 1 || end < start || end > totalSheets() || end - start + 1 > batchSize()) return undefined;
+    const physicalStart = (start - 1) * grid().labelsPerSheet;
+    const physicalEnd = end === totalSheets() ? totalSlots() : end * grid().labelsPerSheet;
+    return { first: start, last: end, physicalStart, physicalEnd, copyStart: Math.max(0, Math.min(labelCount(), physicalStart - skip())), copyEnd: Math.max(0, Math.min(labelCount(), physicalEnd - skip())) };
+  });
+  const requestKey = () => {
+    const selected = range();
+    return selected ? `${ws.queueOwner()}:${ws.queueSummary()?.revision}:${ws.qtyMode()}:${selected.first}:${selected.last}:${selected.copyStart}:${selected.copyEnd}` : '';
+  };
+  const readError = () => failure()?.key === requestKey() ? failure()?.message ?? '' : '';
+  const loading = () => !!range() && ws.queueReady() && !readError() && loadedKey() !== requestKey();
+  onCleanup(() => { requestId++; });
+
+  createEffect(
+    () => [ws.queueOwner(), ws.queueSummary()?.revision, ws.queueReady(), ws.qtyMode(), range(), requestKey()] as const,
+    ([owner, revision, ready, mode, selected, key]) => {
+      const id = ++requestId;
+      if (!owner || revision === undefined || !ready || !selected) return;
+      void ws.readSelectedCopies(selected.copyStart, selected.copyEnd, mode, revision).then((rows) => {
+        if (id === requestId) { setCopies(rows); setLoadedKey(key); setFailure(undefined); }
+      }).catch((error: unknown) => {
+        if (id === requestId) setFailure({ key, message: error instanceof Error ? error.message : 'Queue read failed' });
+      });
+    },
+  );
+  const changeBatch = (direction: -1 | 1) => {
+    const current = range();
+    if (!current) return;
+    const start = direction < 0 ? Math.max(1, current.first - batchSize()) : current.last + 1;
+    if (start > totalSheets()) return;
+    setRangeInput({ first: String(start), last: String(Math.min(totalSheets(), start + batchSize() - 1)) });
+  };
+
 
   createEffect(
     () => [grid().sheetW, grid().sheetH] as const,
@@ -153,39 +183,22 @@ export const PrintPreview: Component<PrintPreviewProps> = (props) => {
 
   const layout = createMemo(() => {
     const g = grid();
-    const allData = expandedItems();
-    const skip = g.isAudit ? 0 : ws.skipCount();
-    const totalSlots = skip + allData.length;
-    const totalSheets = Math.ceil(totalSlots / g.labelsPerSheet) || 1;
-
+    const selected = range();
     const sheets: Array<Array<{ isSkip: boolean; item?: BarcodeItem }>> = [];
-    let currentSlot = 0;
-    let dataIdx = 0;
-
-    for (let s = 0; s < totalSheets; s++) {
-      const sheetSlots: Array<{ isSkip: boolean; item?: BarcodeItem }> = [];
-      for (let i = 0; i < g.labelsPerSheet; i++) {
-        if (currentSlot >= totalSlots) break;
-        if (currentSlot < skip) {
-          sheetSlots.push({ isSkip: true });
-        } else {
-          sheetSlots.push({ isSkip: false, item: allData[dataIdx] });
-          dataIdx++;
-        }
-        currentSlot++;
+    if (!selected || loading() || readError() || !loadedKey() || loadedKey() !== requestKey()) return { ...g, sheets, totalSheets: totalSheets() };
+    let index = 0;
+    for (let page = selected.first; page <= selected.last; page++) {
+      const slots: Array<{ isSkip: boolean; item?: BarcodeItem }> = [];
+      const pageStart = (page - 1) * g.labelsPerSheet;
+      const pageEnd = selected.physicalEnd - pageStart <= g.labelsPerSheet ? selected.physicalEnd : pageStart + g.labelsPerSheet;
+      for (let slot = pageStart; slot < pageEnd; slot++) {
+        if (slot < skip()) slots.push({ isSkip: true });
+        else slots.push({ isSkip: false, item: copies()[index++] });
       }
-      sheets.push(sheetSlots);
+      sheets.push(slots);
     }
-
-    return {
-      ...g,
-      sheets,
-      totalSheets,
-    };
+    return { ...g, sheets, totalSheets: totalSheets() };
   });
-
-  const renderedPageCount = () =>
-    expandedItems().length === 0 ? 0 : layout().totalSheets;
 
   const fontSizeCss = () => {
     const fs = ws.fontSize();
@@ -221,39 +234,47 @@ export const PrintPreview: Component<PrintPreviewProps> = (props) => {
             </span>
             <span aria-hidden="true">·</span>
             <span class="bp-mono bp-preview-count">
-              {t('barcode.totalLabels', { count: expandedItems().length })}
+              {t('barcode.totalLabels', { count: labelCount() })}
             </span>
             <span aria-hidden="true">·</span>
             <span class="bp-mono">
-              {renderedPageCount()} {t('barcode.pages')}
+              {totalSheets()} {t('barcode.pages')}
             </span>
           </div>
         </div>
+        <div class="flex flex-wrap items-end gap-2">
+          <label class="text-xs">{t('barcode.firstSheet')}<input class="block h-9 w-24 rounded-md border border-input bg-background px-2 tabular-nums" inputmode="numeric" value={first()} onInput={(event) => setFirst(event.currentTarget.value)} /></label>
+          <label class="text-xs">{t('barcode.lastSheet')}<input class="block h-9 w-24 rounded-md border border-input bg-background px-2 tabular-nums" inputmode="numeric" value={last()} onInput={(event) => setLast(event.currentTarget.value)} /></label>
+          <Button type="button" variant="outline" size="sm" disabled={!range() || range()!.first <= 1} onClick={() => changeBatch(-1)}>{t('barcode.previousBatch')}</Button>
+          <Button type="button" variant="outline" size="sm" disabled={!range() || range()!.last >= totalSheets()} onClick={() => changeBatch(1)}>{t('barcode.nextBatch')}</Button>
+        </div>
+        <Show when={range()}>{(selected) => <p class="text-xs tabular-nums">{t('barcode.rangeCounts', { labels: selected().copyEnd - selected().copyStart, pages: selected().last - selected().first + 1 })}</p>}</Show>
+        <Show when={ws.queueError()}>{(error) => <p class="text-xs text-destructive" role="alert">{error()}</p>}</Show>
+        <Show when={readError()}>{(error) => <p class="text-xs text-destructive" role="alert">{error()}</p>}</Show>
+        <Show when={labelCount() > 0 && (!geometryValid() || !Number.isSafeInteger(totalSlots()))}><p class="text-xs text-destructive" role="alert">{t('barcode.invalidGeometry')}</p></Show>
+        <Show when={labelCount() > 0 && geometryValid() && grid().labelsPerSheet > 500}><p class="text-xs text-destructive" role="alert">{t('barcode.tooManySlots')}</p></Show>
+        <Show when={labelCount() > 0 && batchSize() > 0 && !range()}><p class="text-xs text-destructive" role="alert">{t('barcode.invalidRange')}</p></Show>
+        <Show when={range() && !loading() && loadedKey() === requestKey() && copies().length === 0}><p class="text-xs" role="status">{t('barcode.noLabelsInRange')}</p></Show>
         <div class="bp-preview-actions">
           <Button
             size="sm"
             onClick={() => window.print()}
-            disabled={expandedItems().length === 0}
+            disabled={!ws.queueReady() || !range() || loading() || !!readError() || loadedKey() !== requestKey() || copies().length === 0}
             class="h-9 px-3.5"
           >
             <IconPrinter class="size-4 mr-1.5" />
-            {t('barcode.printLabels', { count: expandedItems().length })}
+            {t('barcode.printLabels', { count: range() && loadedKey() === requestKey() ? copies().length : 0 })}
           </Button>
         </div>
       </div>
 
       <div class="preview-pane bp-preview-stage">
         <Show
-          when={expandedItems().length > 0}
+          when={labelCount() > 0 && !!range() && !loading() && loadedKey() === requestKey() && !readError()}
           fallback={
-            <div class="no-print bp-preview-empty">
-              <p class="bp-preview-empty-title">
-                {t('barcode.noItemsSelected')}
-              </p>
-              <p class="bp-preview-empty-desc">
-                {t('barcode.selectAtLeastOne')}
-              </p>
-            </div>
+            <Show when={labelCount() === 0 && ws.queueReady()}>
+              <div class="no-print bp-preview-empty"><p class="bp-preview-empty-title">{t('barcode.noItemsSelected')}</p><p class="bp-preview-empty-desc">{t('barcode.selectAtLeastOne')}</p></div>
+            </Show>
           }
         >
           <div
@@ -327,7 +348,6 @@ export const PrintPreview: Component<PrintPreviewProps> = (props) => {
                                     barcodeWidth={
                                       layout().lblW < 45 ? 1.0 : 1.3
                                     }
-                                    locale={intlLocale()}
                                   />
                                 )}
                               </For>

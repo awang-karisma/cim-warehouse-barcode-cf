@@ -129,8 +129,6 @@ export function LabelLayoutDesigner() {
         return t('barcode.elemBarcodeText');
       case 'itemCode':
         return t('barcode.elemItemCode');
-      case 'price':
-        return t('barcode.elemPrice');
       case 'unit':
         return t('barcode.elemUnit');
       case 'separator':

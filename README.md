@@ -1,3 +1,11 @@
+## Stock snapshot import
+
+On `/opname`, choose an `.xlsx` workbook, worksheet and header row, then review the column mappings and sample rows before importing. Item codes must be stored as Excel text to preserve leading zeros; mapped formulas must be replaced with values. The snapshot is sent to the server only after confirmation. A workbook can contain up to 20,000 nonblank stock rows and must fit the 8 MiB compressed and 64 MiB decompressed limits.
+
+## Barcode print queue
+
+The `/barcode` queue is stored in IndexedDB per signed-in account. Excel import supports reviewed append or replace, and selection and edits survive reloads. Print Preview renders only the chosen physical-sheet range (at most 500 slots per batch). Use **Cloud copy** to explicitly save or restore one account-scoped snapshot; it does not sync automatically. Cloud copies are limited to 32 MiB, while local queue storage depends on browser capacity. Applying `migrations/0002_barcode_queue_sync.sql` is required before using cloud copies.
+
 ## Solid `fullstack` template
 
 `basic` plus a server. Same structure, same conventions — the diff against `basic` is what a server adds:

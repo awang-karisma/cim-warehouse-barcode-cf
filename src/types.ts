@@ -115,14 +115,13 @@ export interface LabelLayoutPresetsResponse {
 }
 
 export interface BarcodeItem {
-  id: string;
+  id: number;
   selected: boolean;
   itemNo: string;
   itemName: string;
   barcode: string;
   quantity: number;
   unit: string;
-  price: number;
 }
 
 export interface PresetConfig {
@@ -147,7 +146,6 @@ export type LabelElementType =
   | 'barcode'
   | 'barcodeText'
   | 'itemCode'
-  | 'price'
   | 'unit'
   | 'separator'
   | 'customText';

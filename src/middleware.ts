@@ -1,6 +1,7 @@
 import type { StartMiddleware } from '@solidjs/vite-plugin';
 import type { WorkerBindings } from './server/env';
 import { handleStockImport } from './server/stock/import-http';
+import { handleBarcodeQueueSync } from './server/barcode-queue-sync';
 
 function hasPathPrefix(pathname: string, prefix: string): boolean {
   return pathname === prefix || pathname.startsWith(`${prefix}/`);
@@ -57,6 +58,11 @@ const warehouseMiddleware: StartMiddleware = async (event, next) => {
       );
     }
     return handleStockImport(event.request, bindings);
+  }
+
+  if (pathname === '/_warehouse/barcode-queue-sync') {
+    if (!bindings) return Response.json({ error: 'Worker bindings unavailable' }, { status: 500, headers: { 'Cache-Control': 'no-store' } });
+    return handleBarcodeQueueSync(event.request, bindings);
   }
 
   if (

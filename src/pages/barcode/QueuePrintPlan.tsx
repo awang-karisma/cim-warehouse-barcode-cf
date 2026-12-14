@@ -230,7 +230,7 @@ export const QueuePrintPlan: Component<QueuePrintPlanProps> = (props) => {
             variant="default"
             size="sm"
             onClick={props.onGoToPreview}
-            disabled={props.labelCount === 0}
+            disabled={props.labelCount === 0 || !ws.queueReady() || ws.queueBusy()}
             class="bp-plan-cta"
           >
             {t('barcode.openPrintPreview')}
