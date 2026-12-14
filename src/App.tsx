@@ -79,6 +79,7 @@ const AppShell: Component<ParentProps> = (props) => {
     const path = location.pathname;
     if (path.startsWith(ROUTES.barcode)) return t('nav.barcodePrinter');
     if (path.startsWith(ROUTES.opname)) return t('nav.opname');
+    if (path === ROUTES.manual) return t('nav.manual');
     if (path.startsWith(ROUTES.users)) return t('nav.userManagement');
     if (path.startsWith(ROUTES.roles)) return t('nav.roleManagement');
     if (path.startsWith(ROUTES.rbacTemplate)) return t('nav.rbacTemplate');

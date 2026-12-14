@@ -6,6 +6,7 @@ import {
   IconClipboardCheck,
   IconPackage,
   IconShieldCog,
+  IconTemplate,
   IconTestPipe,
   IconUserCog,
   type IconProps,
@@ -93,25 +94,29 @@ export const AppSidebar: Component = () => {
     })),
   );
 
-  const toolItems = createMemo<NavItem[]>(() =>
-    canViewOpname()
-      ? [
-          {
-            href: ROUTES.opname,
-            label: t('nav.opname'),
-            icon: IconClipboardCheck,
-          },
-        ]
-      : [],
-  );
+  const toolItems = createMemo<NavItem[]>(() => {
+    const items: NavItem[] = [];
+    if (canViewOpname()) {
+      items.push({
+        href: ROUTES.opname,
+        label: t('nav.opname'),
+        icon: IconClipboardCheck,
+      });
+    }
+    items.push({
+      href: ROUTES.manual,
+      label: t('nav.manual'),
+      icon: IconTemplate,
+      exact: true,
+    });
+    return items;
+  });
 
   const currentNavGroups = createMemo<NavGroup[]>(() => [
     ...(labelPrintItems().length > 0
       ? [{ label: t('navGroups.labelPrinting'), items: labelPrintItems() }]
       : []),
-    ...(toolItems().length > 0
-      ? [{ label: t('navGroups.tools'), items: toolItems() }]
-      : []),
+    { label: t('navGroups.tools'), items: toolItems() },
     ...(adminItems().length > 0
       ? [{ label: t('navGroups.administration'), items: adminItems() }]
       : []),
@@ -127,13 +132,20 @@ export const AppSidebar: Component = () => {
       <For each={props.items}>
         {(item) => {
           const Icon = item.icon;
+          const opensNewTab = () => item.href === ROUTES.manual && !isActive(item);
+          const linkLabel = () => opensNewTab()
+            ? `${item.label} (${t('manual.openNewTab')})`
+            : item.label;
           return (
             <SidebarMenuItem>
               <SidebarMenuButton
                 as="a"
                 href={item.href}
+                target={opensNewTab() ? '_blank' : undefined}
+                rel={opensNewTab() ? 'noopener' : undefined}
+                aria-label={opensNewTab() ? linkLabel() : undefined}
                 isActive={isActive(item)}
-                tooltip={item.label}
+                tooltip={linkLabel()}
                 onClick={handleNavClick}
               >
                 <Icon class="size-4 shrink-0" />

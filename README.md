@@ -1,3 +1,7 @@
+## Operator manual
+
+After signing in, open **Tools → User manual** (`/manual`) in the sidebar. Use the app's language menu to switch between English and Bahasa Indonesia. **Print manual / Save as PDF** prints the lessons and answer key available to your account. The examples are for observation; do not enter them in the live workspace.
+
 ## Stock snapshot import
 
 On `/opname`, choose an `.xlsx` workbook, worksheet and header row, then review the column mappings and sample rows before importing. Item codes must be stored as Excel text to preserve leading zeros; mapped formulas must be replaced with values. The snapshot is sent to the server only after confirmation. A workbook can contain up to 20,000 nonblank stock rows and must fit the 8 MiB compressed and 64 MiB decompressed limits.
