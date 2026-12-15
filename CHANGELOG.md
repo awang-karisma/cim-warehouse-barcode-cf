@@ -1,3 +1,9 @@
+## [0.1.1-dev.1](https://github.com/awang-karisma/cim-warehouse-barcode-cf/compare/v0.1.0...v0.1.1-dev.1) (2026-12-15)
+
+### Documentation
+
+* **manual:** rewrite guides in plain language and fix inaccuracies ([3bfcc78](https://github.com/awang-karisma/cim-warehouse-barcode-cf/commit/3bfcc78f61d45b55fe454c3329ac8054adb4f280))
+
 ## [0.1.0](https://github.com/awang-karisma/cim-warehouse-barcode-cf/compare/v0.0.0...v0.1.0) (2026-12-15)
 
 ### Features
