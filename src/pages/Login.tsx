@@ -18,7 +18,7 @@ import {
 } from '~/components/ui/card';
 import { useI18n } from '~/i18n';
 import { ROUTES } from '~/routes';
-import { APP_VERSION } from '~/lib/version';
+import { AppVersion } from '~/components/app-version';
 
 declare global {
   interface Window {
@@ -194,22 +194,23 @@ export const Login: Component = () => {
             </p>
           </Show>
         </CardContent>
-        <div class="p-4 sm:p-6 pt-0 sm:pt-0 pb-4 sm:pb-6 flex items-center justify-center gap-3 text-xs text-muted-foreground">
-          <a
-            href={ROUTES.privacy}
-            class="underline hover:text-foreground transition-colors"
-          >
-            {t('nav.privacyPolicy')}
-          </a>
-          <span>·</span>
-          <a
-            href={ROUTES.terms}
-            class="underline hover:text-foreground transition-colors"
-          >
-            {t('nav.termsOfService')}
-          </a>
-          <span>·</span>
-          <span class="font-mono">v{APP_VERSION}</span>
+        <div class="p-4 sm:p-6 pt-0 sm:pt-0 pb-4 sm:pb-6 flex flex-col items-center gap-2 text-xs text-muted-foreground">
+          <div class="flex items-center justify-center gap-3">
+            <a
+              href={ROUTES.privacy}
+              class="underline hover:text-foreground transition-colors"
+            >
+              {t('nav.privacyPolicy')}
+            </a>
+            <span>·</span>
+            <a
+              href={ROUTES.terms}
+              class="underline hover:text-foreground transition-colors"
+            >
+              {t('nav.termsOfService')}
+            </a>
+          </div>
+          <AppVersion class="text-[11px] opacity-75" />
         </div>
       </Card>
     </div>

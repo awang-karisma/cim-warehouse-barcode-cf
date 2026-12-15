@@ -2,7 +2,8 @@ import { crc32, deflateRawSync, inflateRawSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 import writeXlsxFile from 'write-excel-file/universal-single-thread';
 import { buildExportWorkbookBlob } from './warehouse-xlsx-export';
-import { parseWarehouseWorkbook } from './warehouse-xlsx-parse';
+import { discoverColumns, readExcelSheet, workbookSheetNames } from './excel-import';
+import { serializeStockRows } from './warehouse-xlsx-parse';
 
 const HEADERS = [
   'No.',
@@ -12,6 +13,12 @@ const HEADERS = [
   'Nilai Satuan',
   'Stok dapat dijual',
 ];
+
+async function parseWarehouseWorkbook(input: Blob | ArrayBuffer | Uint8Array) {
+  const names = await workbookSheetNames(input);
+  const sheet = await readExcelSheet(input, names.includes('Daftar Gudang') ? 'Daftar Gudang' : names[0]);
+  return serializeStockRows(sheet, 1, discoverColumns(sheet, 1, 'opname').suggestions);
+}
 
 async function makeWorkbookBytes(
   rows: Array<Array<string | number | null>>,
@@ -163,7 +170,7 @@ describe('parseWarehouseWorkbook & buildExportWorkbookBlob', () => {
       ['1', 'Barang Satu', 12345, 1, 'PCS', 9],
     ]);
     await expect(parseWarehouseWorkbook(bytes)).rejects.toThrow(
-      /row 2 column C: Kode Barang must be text/,
+      /row 2 column C.*text/,
     );
   });
 
@@ -185,27 +192,29 @@ describe('parseWarehouseWorkbook & buildExportWorkbookBlob', () => {
         );
       });
       await expect(parseWarehouseWorkbook(withFormula)).rejects.toThrow(
-        /row 2: formulas are not allowed in required cells/,
+        /row 2 column [BCEF].*Paste Values/,
       );
     }
   });
 
-  it('rejects wrong headers and case/trim duplicate item codes', async () => {
-    const wrongHdr = await makeWorkbookBytes([
-      ['No.', 'Nama Barang', 'Kode Barang', 'Kuantitas', 'Satuan', 'Stok'],
-      ['1', 'Barang', 'SKU-1', 1, 'PCS', 1],
+  it('imports explicitly mapped reordered headers on row 3', async () => {
+    const bytes = await makeWorkbookBytes([
+      ['Title'], [], ['My Unit', 'My Stock', 'SKU', 'Description'], [],
+      ['PCS', 9.125, '000123', 'Test SKU'],
     ]);
-    await expect(parseWarehouseWorkbook(wrongHdr)).rejects.toThrow(
-      /smallest-unit setting/,
-    );
+    const sheet = await readExcelSheet(bytes, 'Daftar Gudang');
+    const result = serializeStockRows(sheet, 3, { unit: 1, expected_qty: 2, item_code: 3, item_name: 4 });
+    expect(await result.rows.text()).toBe('{"item_code":"000123","item_name":"Test SKU","unit":"PCS","expected_qty":"9.125"}\n');
+  });
 
+  it('rejects case/trim duplicate item codes', async () => {
     const dup = await makeWorkbookBytes([
       HEADERS,
       ['1', 'Barang 1', ' sku-1 ', 1, 'PCS', 1],
       ['2', 'Barang 2', 'SKU-1', 1, 'PCS', 2],
     ]);
     await expect(parseWarehouseWorkbook(dup)).rejects.toThrow(
-      /row 3 column C: duplicate Kode Barang \(first appears on row 2\)/,
+      /row 3 column C.*first appears on row 2/,
     );
   });
 
@@ -223,6 +232,36 @@ describe('parseWarehouseWorkbook & buildExportWorkbookBlob', () => {
     expect(bigXml.byteLength).toBeLessThan(8 * 1024 * 1024);
     await expect(parseWarehouseWorkbook(bigXml)).rejects.toThrow(/64 MiB/);
   });
+
+  it('reports an uncached formula in a mapped trailing data column', async () => {
+    const bytes = await makeWorkbookBytes([
+      ['SKU', 'Item Name', 'Unit', 'Expected Quantity'],
+      ['000123', 'Widget', 'PCS', 2],
+    ]);
+    const patched = patchZipXml(bytes, (files) => {
+      const key = 'xl/worksheets/sheet1.xml';
+      const xml = new TextDecoder().decode(files[key]);
+      files[key] = new TextEncoder().encode(xml.replace(/<c r="D2"[^>]*>.*?<\/c>/, '<c r="D2"><f>1+1</f></c>'));
+    });
+    const sheet = await readExcelSheet(patched, 'Daftar Gudang');
+    expect(() => serializeStockRows(sheet, 1, { item_code: 1, item_name: 2, unit: 3, expected_qty: 4 })).toThrow(/row 2 column D.*Paste Values/);
+  });
+
+  it('retains an uncached formula in an otherwise empty trailing row', async () => {
+    const bytes = await makeWorkbookBytes([
+      ['SKU', 'Item Name', 'Unit', 'Expected Quantity'],
+      ['000123', 'Widget', 'PCS', 2],
+    ]);
+    const patched = patchZipXml(bytes, (files) => {
+      const key = 'xl/worksheets/sheet1.xml';
+      const xml = new TextDecoder().decode(files[key]);
+      files[key] = new TextEncoder().encode(xml.replace('</sheetData>', '<row r="3"><c r="D3"><f>1+1</f></c></row></sheetData>'));
+    });
+    const sheet = await readExcelSheet(patched, 'Daftar Gudang');
+    expect(sheet.rowExtent).toBe(3);
+    expect(() => serializeStockRows(sheet, 1, { item_code: 1, item_name: 2, unit: 3, expected_qty: 4 })).toThrow(/row 3 column A.*Required/);
+  });
+
 
   it('writes canonical decimal strings as exact numeric XML cells without float rounding', async () => {
     const blob = await buildExportWorkbookBlob([

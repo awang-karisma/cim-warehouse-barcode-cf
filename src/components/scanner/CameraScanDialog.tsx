@@ -1,3 +1,4 @@
+import { BrowserMultiFormatReader, type IScannerControls } from '@zxing/browser';
 import { createEffect, createSignal, Show } from 'solid-js';
 import { IconX } from '~/components/icons';
 import { Button } from '~/components/ui/button';
@@ -12,6 +13,7 @@ export function CameraScanDialog(props: CameraScanDialogProps) {
   const [error, setError] = createSignal('');
   let videoEl: HTMLVideoElement | undefined;
   let stream: MediaStream | undefined;
+  let scannerControls: IScannerControls | undefined;
   let rafId = 0;
   let lastCode = '';
   let lastTime = 0;
@@ -19,6 +21,8 @@ export function CameraScanDialog(props: CameraScanDialogProps) {
   const stopCamera = () => {
     if (rafId) cancelAnimationFrame(rafId);
     rafId = 0;
+    scannerControls?.stop();
+    scannerControls = undefined;
     stream?.getTracks().forEach((t) => t.stop());
     stream = undefined;
   };
@@ -30,6 +34,17 @@ export function CameraScanDialog(props: CameraScanDialogProps) {
         stopCamera();
         return;
       }
+      setError('');
+      if (!window.isSecureContext) {
+        setError(
+          'Camera access requires HTTPS. Open the HTTPS deployment instead of this LAN address.',
+        );
+        return;
+      }
+      if (typeof navigator.mediaDevices?.getUserMedia !== 'function') {
+        setError('Camera access is unavailable in this browser.');
+        return;
+      }
       const win = window as unknown as Record<string, unknown>;
       const Detector =
         'BarcodeDetector' in window && typeof win.BarcodeDetector === 'function'
@@ -39,12 +54,17 @@ export function CameraScanDialog(props: CameraScanDialogProps) {
               ) => Promise<Array<{ rawValue?: string }>>;
             })
           : undefined;
-      if (!Detector) {
-        setError(
-          'Camera barcode detection is not supported in this browser. Use a handheld HID scanner or Chrome/Android.',
-        );
-        return;
-      }
+
+      const reportDetected = (raw: string | undefined) => {
+        const code = raw?.trim();
+        if (!code) return;
+        const now = Date.now();
+        if (code !== lastCode || now - lastTime > 1200) {
+          lastCode = code;
+          lastTime = now;
+          props.onDetected(code);
+        }
+      };
 
       let cancelled = false;
       void (async () => {
@@ -56,10 +76,22 @@ export function CameraScanDialog(props: CameraScanDialogProps) {
             stopCamera();
             return;
           }
-          if (videoEl) {
-            videoEl.srcObject = stream;
-            await videoEl.play();
+          if (!videoEl) return;
+
+          if (!Detector) {
+            if (cancelled) return;
+            const reader = new BrowserMultiFormatReader();
+            scannerControls = await reader.decodeFromStream(
+              stream,
+              videoEl,
+              (result) => reportDetected(result?.getText()),
+            );
+            if (cancelled) scannerControls.stop();
+            return;
           }
+
+          videoEl.srcObject = stream;
+          await videoEl.play();
           const detector = new Detector({
             formats: [
               'ean_13',
@@ -78,15 +110,7 @@ export function CameraScanDialog(props: CameraScanDialogProps) {
             }
             try {
               const codes = await detector.detect(videoEl);
-              const raw = codes[0]?.rawValue?.trim();
-              if (raw) {
-                const now = Date.now();
-                if (raw !== lastCode || now - lastTime > 1200) {
-                  lastCode = raw;
-                  lastTime = now;
-                  props.onDetected(raw);
-                }
-              }
+              reportDetected(codes[0]?.rawValue);
             } catch {
               // ignore transient frame decode errors
             }

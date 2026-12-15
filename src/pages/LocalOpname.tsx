@@ -1,8 +1,10 @@
+import { useNavigate } from '@solidjs/router';
 import {
   affects,
   createMemo,
   createSignal,
   flush,
+  For,
   Match,
   refresh,
   Show,
@@ -10,6 +12,7 @@ import {
   type Component,
 } from 'solid-js';
 import { PermissionGuard, useAuth } from '~/auth';
+import type { ExcelImportReview } from '~/components/ExcelColumnImporter';
 import {
   IconCheck,
   IconDownload,
@@ -19,6 +22,7 @@ import {
   IconX,
 } from '~/components/icons';
 import { Alert, AlertDescription, AlertTitle } from '~/components/ui/alert';
+import { AlertDialog, AlertDialogContent, AlertDialogDescription, AlertDialogTitle } from '~/components/ui/alert-dialog';
 import { Badge } from '~/components/ui/badge';
 import { Button } from '~/components/ui/button';
 import { toast } from '~/components/ui/toast';
@@ -43,10 +47,7 @@ import {
   parseStockQuantity,
 } from '~/lib/stock-quantity';
 import { ApiError, unwrapWarehouseResult } from '~/lib/warehouse-result';
-import {
-  generateExportXlsxInWorker,
-  parseWarehouseXlsxInWorker,
-} from '~/lib/warehouse-xlsx-client';
+import { generateExportXlsxInWorker } from '~/lib/warehouse-xlsx-client';
 import type {
   StockCountImportResponse,
   StockCountLine,
@@ -55,6 +56,8 @@ import type {
   StockCountSessionHeader,
   TrackingType,
 } from '~/types';
+import { ROUTES } from '~/routes';
+import { useBarcodeWorkspace } from '~/stores/barcodeWorkspace';
 import { CountingStep } from './opname/CountingStep';
 import {
   getLineReadiness,
@@ -86,6 +89,8 @@ export const LocalOpname: Component = () => {
 const LocalOpnameWorkspace: Component = () => {
   const auth = useAuth();
   const { t } = useI18n();
+  const navigate = useNavigate();
+  const ws = useBarcodeWorkspace();
 
   const [page, setPage] = createSignal(1);
   const sessionsData = createMemo(async () =>
@@ -195,6 +200,7 @@ const LocalOpnameWorkspace: Component = () => {
   };
 
   const handleSelectSession = async (id: number) => {
+    if (isImporting()) return;
     try {
       await loadSession(id, { targetStep: 'count' });
     } catch (error) {
@@ -341,24 +347,23 @@ const LocalOpnameWorkspace: Component = () => {
   const handleImportSnapshot = async (payload: {
     warehouse: string;
     snapshotAt: string;
-    file: File | undefined;
+    review: ExcelImportReview;
   }) => {
-    if (isImporting()) return;
+    if (isImporting()) throw new Error('Import already in progress');
     if (scanQueue().length > 0) {
       toast.warning(
         t('localCount.resolveQueue'),
         t('localCount.toastWarningTitle'),
       );
-      return;
+      throw new Error(t('localCount.resolveQueue'));
     }
-    const selectedFile = payload.file;
     const warehouseName = payload.warehouse.trim();
-    if (!selectedFile || !warehouseName) {
+    if (!warehouseName) {
       toast.warning(
         t('localCount.required'),
         t('localCount.toastWarningTitle'),
       );
-      return;
+      throw new Error(t('localCount.required'));
     }
     const parsedSnapshot = new Date(payload.snapshotAt);
     if (Number.isNaN(parsedSnapshot.getTime())) {
@@ -366,16 +371,16 @@ const LocalOpnameWorkspace: Component = () => {
         t('localCount.requestFailed'),
         t('localCount.toastErrorTitle'),
       );
-      return;
+      throw new Error(t('localCount.requestFailed'));
     }
 
     setIsImporting(true);
     try {
-      const { rows } = await parseWarehouseXlsxInWorker(selectedFile);
+      const { rows } = await payload.review.commitStock();
       const metadata = {
         warehouse_name: warehouseName,
         snapshot_at: parsedSnapshot.toISOString(),
-        source_filename: selectedFile.name,
+        source_filename: payload.review.fileName,
       };
       const ndjson = new Blob([`${JSON.stringify(metadata)}\n`, rows], {
         type: 'application/x-ndjson',
@@ -390,13 +395,7 @@ const LocalOpnameWorkspace: Component = () => {
         | StockCountImportResponse
         | { error?: string };
       if (!response.ok || !('session' in body)) {
-        toast.error(
-          'error' in body && body.error
-            ? body.error
-            : t('localCount.requestFailed'),
-          t('localCount.toastErrorTitle'),
-        );
-        return;
+        throw new Error('error' in body && body.error ? body.error : t('localCount.requestFailed'));
       }
 
       saveToken(body.session.id, body.lock_token);
@@ -419,6 +418,7 @@ const LocalOpnameWorkspace: Component = () => {
       });
     } catch (error) {
       notifyError(error);
+      throw error;
     } finally {
       setIsImporting(false);
     }
@@ -672,6 +672,7 @@ const LocalOpnameWorkspace: Component = () => {
   };
 
   const navigateStep = (target: OpnameStep) => {
+    if (isImporting()) return;
     if (target !== 'sessions' && !active()) {
       toast.warning(
         t('localCount.stepSelectFirst'),
@@ -694,6 +695,30 @@ const LocalOpnameWorkspace: Component = () => {
       setSelectedTrackingLineId(lineId);
     }
     setStep('tracking');
+  };
+
+  // The barcode queue is persistent; never wipe existing rows without asking.
+  const [pendingPrint, setPendingPrint] = createSignal<{ lines: StockCountLine[]; hiddenIds: ReadonlySet<number> }>();
+  const [printing, setPrinting] = createSignal(false);
+  const sendLinesToQueue = async (linesToPrint: StockCountLine[], mode: 'append' | 'replace') => {
+    const rows = linesToPrint.map((line) => ({
+      itemNo: line.item_code, itemName: line.item_name, barcode: line.item_code,
+      unit: line.unit || 'Pcs', quantity: 1, selected: true,
+    }));
+    setPrinting(true);
+    try {
+      await (mode === 'replace' ? ws.replaceItems(rows) : ws.appendItems(rows));
+      setPendingPrint(undefined);
+      navigate(`${ROUTES.barcode}?tab=preview`);
+    } catch (error) { notifyError(error); } finally { setPrinting(false); }
+  };
+  const handlePrintLines = async (linesToPrint: StockCountLine[], hiddenIds: ReadonlySet<number>) => {
+    if (linesToPrint.length === 0) return;
+    if ((ws.queueSummary()?.rowCount ?? 0) > 0 || hiddenIds.size > 0) {
+      setPendingPrint({ lines: linesToPrint, hiddenIds });
+      return;
+    }
+    await sendLinesToQueue(linesToPrint, 'append');
   };
 
   const stepIndex = () => {
@@ -721,6 +746,7 @@ const LocalOpnameWorkspace: Component = () => {
             variant={showImport() ? 'secondary' : 'outline'}
             size="sm"
             class="h-9 shrink-0 gap-1.5 text-xs"
+            disabled={isImporting()}
             onClick={() => {
               setShowImport((prev) => !prev);
               setStep('sessions');
@@ -744,6 +770,7 @@ const LocalOpnameWorkspace: Component = () => {
       >
         <button
           type="button"
+          disabled={isImporting()}
           onClick={() => navigateStep('sessions')}
           aria-current={step() === 'sessions' ? 'step' : undefined}
           class={[
@@ -779,6 +806,7 @@ const LocalOpnameWorkspace: Component = () => {
 
         <button
           type="button"
+          disabled={isImporting()}
           onClick={() => navigateStep('count')}
           aria-current={step() === 'count' ? 'step' : undefined}
           aria-disabled={!active() ? 'true' : undefined}
@@ -817,6 +845,7 @@ const LocalOpnameWorkspace: Component = () => {
 
         <button
           type="button"
+          disabled={isImporting()}
           onClick={() => navigateStep('tracking')}
           aria-current={step() === 'tracking' ? 'step' : undefined}
           aria-disabled={!active() ? 'true' : undefined}
@@ -995,6 +1024,7 @@ const LocalOpnameWorkspace: Component = () => {
               lines={activeLines()}
               canWrite={auth.hasPermission('opname:write')}
               canReview={auth.hasPermission('opname:review')}
+              canPrint={auth.hasPermission('label_print_manual:read')}
               scanQueue={scanQueue()}
               scanStopped={scanStopped()}
               events={events()}
@@ -1006,6 +1036,7 @@ const LocalOpnameWorkspace: Component = () => {
               onLoadEvents={handleLoadEvents}
               onBackToSessions={() => navigateStep('sessions')}
               onGoToTracking={goToTrackingForLine}
+              onPrintLines={handlePrintLines}
             />
           )}
         </Match>
@@ -1036,6 +1067,35 @@ const LocalOpnameWorkspace: Component = () => {
           )}
         </Match>
       </Switch>
+
+      <AlertDialog open={!!pendingPrint()} onOpenChange={(open) => { if (!open && !printing()) setPendingPrint(undefined); }}>
+        <AlertDialogContent class="max-h-[calc(100dvh-2rem)] overflow-y-auto">
+          <AlertDialogTitle>{t('localCount.printReviewTitle')}</AlertDialogTitle>
+          <AlertDialogDescription>
+            {t('localCount.printReviewDescription', { queued: ws.queueSummary()?.rowCount ?? 0 })}
+          </AlertDialogDescription>
+          <Show when={pendingPrint()}>{(review) => (
+            <ul class="mt-3 max-h-48 min-w-0 overflow-y-auto divide-y divide-border border-y border-border text-sm" aria-label={t('localCount.printReviewTitle')}>
+              <For each={review().lines}>{(line) => (
+                <li class="flex flex-wrap items-baseline gap-x-2 gap-y-1 py-2">
+                  <span class="break-all font-mono text-xs font-semibold">{line.item_code}</span>
+                  <span class="min-w-0 break-words">{line.item_name}</span>
+                  <Show when={review().hiddenIds.has(line.id)}>
+                    <span class="text-xs text-muted-foreground">{t('localCount.printOutsideFilter')}</span>
+                  </Show>
+                </li>
+              )}</For>
+            </ul>
+          )}</Show>
+          <div class="mt-4 flex flex-col gap-2 sm:flex-row sm:justify-end">
+            <Button type="button" variant="outline" size="sm" disabled={printing()} onClick={() => setPendingPrint(undefined)}>{t('common.cancel')}</Button>
+            <Show when={(ws.queueSummary()?.rowCount ?? 0) > 0}>
+              <Button type="button" variant="outline" size="sm" disabled={printing()} onClick={() => { const review = pendingPrint(); if (review) void sendLinesToQueue(review.lines, 'replace'); }}>{t('localCount.printReplaceQueue')}</Button>
+            </Show>
+            <Button type="button" size="sm" disabled={printing()} onClick={() => { const review = pendingPrint(); if (review) void sendLinesToQueue(review.lines, 'append'); }}>{t('localCount.printAppendQueue')}</Button>
+          </div>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 };

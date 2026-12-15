@@ -9,11 +9,11 @@ import {
   type Component,
 } from 'solid-js';
 import { DataTable } from '~/components/DataTable';
+import { ExcelColumnImporter, type ExcelImportReview } from '~/components/ExcelColumnImporter';
 import {
   IconCheck,
   IconChevronLeft,
   IconChevronRight,
-  IconPlus,
   IconSearch,
   IconUpload,
   IconX,
@@ -52,7 +52,7 @@ export interface SessionStepProps {
   onImportSnapshot: (payload: {
     warehouse: string;
     snapshotAt: string;
-    file: File | undefined;
+    review: ExcelImportReview;
   }) => Promise<void>;
   onSelectSession: (id: number) => void;
 }
@@ -71,7 +71,6 @@ export const SessionStep: Component<SessionStepProps> = (props) => {
       .toISOString()
       .slice(0, 16),
   );
-  const [file, setFile] = createSignal<File | undefined>(undefined);
 
   const hasSessionFilters = createMemo(
     () =>
@@ -83,14 +82,6 @@ export const SessionStep: Component<SessionStepProps> = (props) => {
     setSessionStatusFilter('all');
   };
 
-  const handleImportSubmit = (e: Event) => {
-    e.preventDefault();
-    void props.onImportSnapshot({
-      warehouse: warehouse(),
-      snapshotAt: snapshotAt(),
-      file: file(),
-    });
-  };
 
   const renderStatusBadge = (session: StockCountSessionHeader) => (
     <Badge
@@ -122,14 +113,15 @@ export const SessionStep: Component<SessionStepProps> = (props) => {
               size="icon"
               class="size-8 shrink-0"
               aria-label={t('common.close')}
+              disabled={props.isImporting}
               onClick={() => props.onToggleImport(false)}
             >
               <IconX class="size-4" />
             </Button>
           </CardHeader>
           <CardContent class="p-4 pt-0">
-            <form onSubmit={handleImportSubmit} class="space-y-3">
-              <div class="grid gap-3 md:grid-cols-3">
+            <div class="space-y-3">
+              <div class="grid gap-3 md:grid-cols-2">
                 <div class="space-y-1">
                   <label
                     for="opname-import-warehouse"
@@ -141,6 +133,7 @@ export const SessionStep: Component<SessionStepProps> = (props) => {
                     id="opname-import-warehouse"
                     class="h-10 sm:h-9 w-full min-w-0 rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     list="warehouse-suggestions"
+                    disabled={props.isImporting}
                     placeholder={t('localCount.warehouse')}
                     value={warehouse()}
                     onInput={(e) => setWarehouse(e.currentTarget.value)}
@@ -157,23 +150,9 @@ export const SessionStep: Component<SessionStepProps> = (props) => {
                     id="opname-import-snapshot-at"
                     class="h-10 sm:h-9 w-full min-w-0 rounded-md border border-input bg-background px-3 text-sm tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     type="datetime-local"
+                    disabled={props.isImporting}
                     value={snapshotAt()}
                     onInput={(e) => setSnapshotAt(e.currentTarget.value)}
-                  />
-                </div>
-                <div class="space-y-1">
-                  <label
-                    for="opname-import-file"
-                    class="block text-xs font-medium text-muted-foreground"
-                  >
-                    {t('localCount.snapshotFile')}
-                  </label>
-                  <input
-                    id="opname-import-file"
-                    class="h-10 sm:h-9 w-full min-w-0 rounded-md border border-input bg-background px-2.5 py-1.5 text-sm file:mr-2 file:rounded file:border-0 file:bg-muted file:px-2 file:py-0.5 file:text-xs file:font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                    type="file"
-                    accept=".xlsx"
-                    onChange={(e) => setFile(e.currentTarget.files?.[0])}
                   />
                 </div>
               </div>
@@ -192,22 +171,13 @@ export const SessionStep: Component<SessionStepProps> = (props) => {
                   </For>
                 </datalist>
               </Loading>
-              <div class="flex flex-wrap items-center gap-2">
-                <Button
-                  type="submit"
-                  size="sm"
-                  class="h-9 gap-1.5 text-xs"
-                  disabled={props.isImporting}
-                >
-                  <IconPlus class="size-4" />
-                  <span>
-                    {props.isImporting
-                      ? t('common.loading')
-                      : t('localCount.import')}
-                  </span>
-                </Button>
-              </div>
-            </form>
+              <ExcelColumnImporter
+                destination="opname"
+                submitLabel={t('localCount.import')}
+                disabled={props.isImporting}
+                onCommit={(review) => props.onImportSnapshot({ warehouse: warehouse(), snapshotAt: snapshotAt(), review })}
+              />
+            </div>
           </CardContent>
         </Card>
       </Show>

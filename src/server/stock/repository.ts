@@ -357,13 +357,14 @@ export async function importStockCountSession(
   stmts.push(
     db
       .prepare(
-        `INSERT INTO stock_count_items (code_key, item_code, item_name, tracking_type)
-         SELECT l.code_key, l.item_code, l.item_name, 'unknown'
+        `INSERT INTO stock_count_items (code_key, item_code, item_name, unit, tracking_type)
+         SELECT l.code_key, l.item_code, l.item_name, l.unit, 'unknown'
          FROM stock_count_lines l
          WHERE l.session_id = (SELECT id FROM stock_count_sessions WHERE lock_token = ?)
          ON CONFLICT(code_key) DO UPDATE SET
            item_code = excluded.item_code,
            item_name = excluded.item_name,
+           unit = excluded.unit,
            updated_at = CURRENT_TIMESTAMP`,
       )
       .bind(lockToken),
@@ -512,7 +513,7 @@ export async function searchStockCountItems(
 
   const res = await db
     .prepare(
-      `SELECT item_code, item_name
+      `SELECT item_code, item_name, unit
        FROM stock_count_items
        WHERE code_key = ?
           OR instr(lower(item_code), ?) > 0

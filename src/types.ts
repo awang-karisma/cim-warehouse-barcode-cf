@@ -115,14 +115,13 @@ export interface LabelLayoutPresetsResponse {
 }
 
 export interface BarcodeItem {
-  id: string;
+  id: number;
   selected: boolean;
   itemNo: string;
   itemName: string;
   barcode: string;
   quantity: number;
   unit: string;
-  price: number;
 }
 
 export interface PresetConfig {
@@ -147,7 +146,6 @@ export type LabelElementType =
   | 'barcode'
   | 'barcodeText'
   | 'itemCode'
-  | 'price'
   | 'unit'
   | 'separator'
   | 'customText';
@@ -168,9 +166,11 @@ export interface LabelElement {
 export type LabelLayout = LabelElement[];
 
 export interface SystemResponse {
-  runtime: 'cloudflare-workers';
+  runtime: 'cloudflare-workers' | 'workerd-selfhosted';
   database: 'd1';
   version: string;
+  commit: string;
+  buildDate: string;
   tables: Record<string, number>;
 }
 
@@ -253,6 +253,7 @@ export interface StockCountScanEvent {
 export interface StockCountItem {
   item_code: string;
   item_name: string;
+  unit: string | null;
 }
 
 export type StockCountCatalogItem = StockCountItem;

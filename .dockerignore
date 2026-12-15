@@ -1,0 +1,17 @@
+node_modules
+dist
+docs/node_modules
+docs/.astro
+docs/dist
+public/docs
+.wrangler
+.git
+.github
+.claude
+.impeccable
+.env
+.env.*
+!.env.example
+.dev.vars
+.dev.vars.*
+*.log

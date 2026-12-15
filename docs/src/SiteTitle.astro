@@ -1,0 +1,35 @@
+---
+import SiteTitle from '@astrojs/starlight/components/SiteTitle.astro';
+
+const version = import.meta.env.PUBLIC_APP_VERSION;
+const back = Astro.locals.starlightRoute.lang === 'id' ? 'Kembali ke aplikasi' : 'Back to app';
+---
+
+<div class="title">
+  <SiteTitle />
+  <div class="details">
+    <a href="/">← {back}</a>
+    <span>v{version}</span>
+  </div>
+</div>
+
+<style>
+  .title {
+    min-width: 0;
+    line-height: 1.25;
+  }
+  .details {
+    display: flex;
+    gap: 0.75rem;
+    font-size: var(--sl-text-xs);
+    white-space: nowrap;
+    color: var(--sl-color-gray-2);
+  }
+  .details a {
+    color: inherit;
+  }
+  .details span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+</style>

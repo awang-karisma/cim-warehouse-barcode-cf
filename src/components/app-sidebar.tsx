@@ -1,9 +1,10 @@
-import { createMemo, For, type Component } from 'solid-js';
+import { createMemo, For, Show, type Component } from 'solid-js';
 import { useLocation } from '@solidjs/router';
 import { useAuth } from '~/auth';
 import { LABEL_PRINT_LINKS } from '~/components/barcode/labelPrintLinks';
 import {
   IconClipboardCheck,
+  IconExternalLink,
   IconPackage,
   IconShieldCog,
   IconTestPipe,
@@ -24,8 +25,10 @@ import {
   SidebarRail,
   useSidebar,
 } from '~/components/ui/sidebar';
+import { LOCALE } from '~/domain';
 import { useI18n } from '~/i18n';
-import { APP_VERSION } from '~/lib/version';
+import { AppVersion } from '~/components/app-version';
+import { APP_COMMIT } from '~/lib/version';
 import { ROUTES } from '~/routes';
 
 interface NavItem {
@@ -43,7 +46,8 @@ interface NavGroup {
 export const AppSidebar: Component = () => {
   const location = useLocation();
   const auth = useAuth();
-  const { t } = useI18n();
+  const { locale, t } = useI18n();
+  const docsLabel = () => `${t('nav.documentation')} (${t('nav.openNewTab')})`;
   const sidebar = useSidebar();
   const { isMobile, setOpenMobile } = sidebar;
 
@@ -92,24 +96,15 @@ export const AppSidebar: Component = () => {
     })),
   );
 
-  const toolItems = createMemo<NavItem[]>(() =>
-    canViewOpname()
-      ? [
-          {
-            href: ROUTES.opname,
-            label: t('nav.opname'),
-            icon: IconClipboardCheck,
-          },
-        ]
-      : [],
-  );
-
   const currentNavGroups = createMemo<NavGroup[]>(() => [
     ...(labelPrintItems().length > 0
       ? [{ label: t('navGroups.labelPrinting'), items: labelPrintItems() }]
       : []),
-    ...(toolItems().length > 0
-      ? [{ label: t('navGroups.tools'), items: toolItems() }]
+    ...(canViewOpname()
+      ? [{
+          label: t('navGroups.tools'),
+          items: [{ href: ROUTES.opname, label: t('nav.opname'), icon: IconClipboardCheck }],
+        }]
       : []),
     ...(adminItems().length > 0
       ? [{ label: t('navGroups.administration'), items: adminItems() }]
@@ -180,9 +175,28 @@ export const AppSidebar: Component = () => {
           )}
         </For>
       </SidebarContent>
-      <SidebarFooter class="border-t border-sidebar-border px-3 py-2 group-data-[collapsible=icon]:hidden">
-        <div class="flex items-center justify-between text-[11px] font-mono text-muted-foreground">
-          <span>v{APP_VERSION}</span>
+      <SidebarFooter class="border-t border-sidebar-border">
+        <SidebarMenu>
+          <SidebarMenuItem>
+            <SidebarMenuButton
+              as="a"
+              href={locale() === LOCALE.INDONESIAN ? '/docs/id/' : '/docs/'}
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label={docsLabel()}
+              tooltip={docsLabel()}
+              onClick={handleNavClick}
+            >
+              <IconExternalLink class="size-4 shrink-0" />
+              <span>{t('nav.documentation')}</span>
+            </SidebarMenuButton>
+          </SidebarMenuItem>
+        </SidebarMenu>
+        <div class="flex items-center justify-between px-1 text-[11px] font-mono text-muted-foreground group-data-[collapsible=icon]:hidden">
+          <AppVersion />
+          <Show when={APP_COMMIT}>
+            <span class="opacity-70">{APP_COMMIT}</span>
+          </Show>
         </div>
       </SidebarFooter>
 

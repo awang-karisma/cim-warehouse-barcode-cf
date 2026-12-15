@@ -11,6 +11,7 @@ import {
   CardTitle,
 } from '~/components/ui/card';
 import { useI18n } from '~/i18n';
+import { AppVersion } from '~/components/app-version';
 
 export const PendingApproval: Component = () => {
   const { t } = useI18n();
@@ -78,6 +79,9 @@ export const PendingApproval: Component = () => {
             </Button>
           </div>
         </CardContent>
+        <div class="pb-4 sm:pb-6 flex justify-center text-xs text-muted-foreground">
+          <AppVersion />
+        </div>
       </Card>
     </div>
   );

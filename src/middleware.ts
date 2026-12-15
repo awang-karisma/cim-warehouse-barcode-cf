@@ -1,6 +1,8 @@
 import type { StartMiddleware } from '@solidjs/vite-plugin';
 import type { WorkerBindings } from './server/env';
 import { handleStockImport } from './server/stock/import-http';
+import { handleBarcodeQueueSync } from './server/barcode-queue-sync';
+import { BUILD_INFO } from './lib/version';
 
 function hasPathPrefix(pathname: string, prefix: string): boolean {
   return pathname === prefix || pathname.startsWith(`${prefix}/`);
@@ -37,7 +39,16 @@ const warehouseMiddleware: StartMiddleware = async (event, next) => {
         { status: 405, headers: { Allow: 'GET' } },
       );
     }
-    return Response.json({ status: 'ok' });
+    return Response.json(
+      {
+        status: 'ok',
+        version: BUILD_INFO.version,
+        commit: BUILD_INFO.commit,
+        buildDate: BUILD_INFO.buildDate,
+        mode: BUILD_INFO.buildMode,
+      },
+      { headers: { 'Cache-Control': 'no-store' } },
+    );
   }
 
   if (pathname === '/_warehouse/stock-import') {
@@ -59,11 +70,28 @@ const warehouseMiddleware: StartMiddleware = async (event, next) => {
     return handleStockImport(event.request, bindings);
   }
 
+  if (pathname === '/_warehouse/barcode-queue-sync') {
+    if (!bindings) return Response.json({ error: 'Worker bindings unavailable' }, { status: 500, headers: { 'Cache-Control': 'no-store' } });
+    return handleBarcodeQueueSync(event.request, bindings);
+  }
+
+  // Cloudflare serves matching documentation assets before invoking the Worker.
+  // Keep missing pages out of the Solid router as well.
+  if (hasPathPrefix(pathname, '/docs')) {
+    if (bindings?.ASSETS && (method === 'GET' || method === 'HEAD')) {
+      const page = await bindings.ASSETS.fetch(new URL('/docs/404', url));
+      return new Response(method === 'HEAD' ? null : page.body, {
+        status: 404,
+        headers: { 'Content-Type': 'text/html; charset=utf-8' },
+      });
+    }
+    return new Response(null, { status: 404 });
+  }
+
   if (
     hasPathPrefix(pathname, '/api') ||
     hasPathPrefix(pathname, '/auth') ||
     hasPathPrefix(pathname, '/_warehouse') ||
-    pathname === '/docs' ||
     pathname === '/openapi' ||
     pathname === '/openapi.json'
   ) {

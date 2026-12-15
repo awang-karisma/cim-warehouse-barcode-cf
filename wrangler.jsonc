@@ -17,11 +17,6 @@
 			"database_name": "warehouse-barcode",
 			"database_id": "16bd46c6-fbb7-42a1-a5a7-e4bf7deae148",
 			"migrations_dir": "migrations"
-		},
-		{
-			"binding": "warehouse_barcode_dev",
-			"database_name": "warehouse-barcode-dev",
-			"database_id": "6b88bfd3-f567-4fcc-a853-4e7e4da57115"
 		}
 	],
 	"env": {
