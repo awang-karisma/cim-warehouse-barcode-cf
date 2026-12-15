@@ -1,17 +1,17 @@
 ---
 title: "Docker self-hosting"
-description: "Run the published image with persistent storage, a secure reverse proxy and backups."
+description: "Run the published Docker image on your own server, with saved data, HTTPS and backups."
 ---
 
-The image runs the Worker through Wrangler's local server. D1 uses SQLite on the `warehouse-data` volume at `/data`. Cloudflare does not support this server as a production host. Use [Cloudflare Workers](../cloudflare/) for a managed deployment.
+The Docker image runs the app in Cloudflare's open-source Worker runtime (workerd), started through Wrangler. The database is a SQLite file stored in the `warehouse-data` volume at `/data`. Cloudflare doesn't support this runtime for production use. For a hosted setup with Cloudflare's support, use [Cloudflare Workers](../cloudflare/).
 
-Each image includes its own guides and search index. Open `/docs/` on the app's host, for example [localhost:8787/docs/](http://localhost:8787/docs/). No extra container or internet connection is needed to read the guides.
+Each image includes its own copy of these guides and their search index at `/docs/` on the app's address, for example [localhost:8787/docs/](http://localhost:8787/docs/). You don't need another container or an internet connection to read them.
 
-## Start an internal instance
+## Start the app
 
-1. Install Docker with Compose. In the repository root, copy `.env.example` to `.env` and set the [three authentication values](../local/). Docker does not read `.dev.vars`.
-2. With a reverse proxy on the same host, set `HOST_PORT=127.0.0.1:8787`. Set `WAREHOUSE_IMAGE` to a tested release tag. Sign in with `docker login ghcr.io` if the package is private.
-3. Start the app and check that the health response shows `status` as `ok` and the expected version.
+1. Install Docker with Compose. In the repository root folder, copy `.env.example` to `.env` and fill in the [three sign-in values](../local/). Docker doesn't read `.dev.vars`.
+2. If a reverse proxy runs on the same server, set `HOST_PORT=127.0.0.1:8787` so the app is only reachable through the proxy. Set `WAREHOUSE_IMAGE` to a release tag you have tested. If the image is private, sign in first with `docker login ghcr.io`.
+3. Start the app. Check that `/health` returns `"status": "ok"` and the version you expect.
 
 ```sh
 docker compose pull
@@ -19,17 +19,17 @@ docker compose up -d
 curl http://localhost:8787/health
 ```
 
-## Enable browser access
+## Make it available to users
 
-Terminate HTTPS at the reverse proxy and block `/cdn-cgi/*` before proxying traffic to the app. Register the public HTTPS origin with Google OAuth. Camera scanning requires a secure browser context.
+Put a reverse proxy in front of the app to handle HTTPS. Block all requests to `/cdn-cgi/*` at the proxy. Add the public HTTPS address to your Google OAuth client. The camera scanner only works over HTTPS.
 
-## Back up before upgrades
+## Back up before you upgrade
 
 ```sh
 docker compose exec app node docker/backup.mjs
 docker compose cp app:/data/backups ./backups
 ```
 
-Keep a copy off the host. Set the new image tag, then repeat the startup commands. Migrations run automatically on startup. Do not remove the data volume during upgrades.
+Keep a copy of the backup on another machine. Then set the new image tag and run the start commands again. Migrations run automatically when the app starts. Don't delete the data volume when you upgrade.
 
-See the [self-hosting runbook](https://github.com/awang-karisma/cim-warehouse-barcode-cf/blob/main/SELF_HOSTING.md) for a Caddy configuration, restore instructions and importing a Cloudflare D1 export.
+The [self-hosting guide](https://github.com/awang-karisma/cim-warehouse-barcode-cf/blob/main/SELF_HOSTING.md) has an example Caddy setup, restore steps and how to import data from Cloudflare D1.

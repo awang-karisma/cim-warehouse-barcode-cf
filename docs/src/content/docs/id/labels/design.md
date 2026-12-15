@@ -1,24 +1,29 @@
 ---
 title: "Desain label dan preset"
-description: "Pilih lembar atau rol, atur posisi elemen, dan simpan desain untuk dipakai kembali."
+description: "Sesuaikan desain dengan lembar stiker atau rol label, atur isi label, dan simpan untuk dipakai lagi."
 ---
 
-Buka **Preset** di Cetak Barcode. Untuk stiker A4, cocokkan jumlah baris dan kolom. Untuk rol termal, cocokkan lebar dan tinggi label. Tabel audit A4 menghasilkan daftar inventaris, bukan stiker.
+Buka **Preset** di Cetak Barcode, lalu pilih preset yang sesuai dengan label Anda:
 
-## Sesuaikan desain dengan media
+- **Lembar stiker A4:** samakan jumlah baris dan kolom dengan lembar stiker.
+- **Rol label termal:** samakan lebar dan tinggi satu label.
+- **Tabel audit:** mencetak daftar periksa stok di kertas A4 biasa, bukan stiker.
 
-1. Pilih **Gunakan** untuk menerapkan preset tanpa perubahan. Untuk mengubah preset bawaan, pilih **Salin** dan buka **Desainer Label**.
-2. Periksa **Jenis barcode**, lalu atur posisi elemen pada kanvas atau masukkan ukuran dalam milimeter.
-3. Periksa contoh di **Label** serta posisi di **Lembar** atau **Rol**. Mengganti media atau mengimpor tata letak tidak mengubah ukuran elemen. Perbaiki elemen yang melewati batas.
+## Sesuaikan desain dengan label
 
-## Pilih cara menyimpan
+1. Pilih **Gunakan** untuk mencetak dengan preset apa adanya. Untuk mengubah preset bawaan, pilih **Salin**, lalu buka **Desainer Label**.
+2. Periksa **Jenis barcode**. Geser bagian-bagian label di kanvas, atau ketik posisi dan ukurannya dalam milimeter.
+3. Periksa satu label di **Label**, dan seluruh halaman di **Lembar** atau **Rol**. Mengganti ukuran label atau mengimpor tata letak tidak mengubah ukuran bagian-bagian label. Jadi, perbaiki bagian yang tidak muat sebelum melanjutkan.
 
-| Tindakan | Hasil |
+## Pilih cara menyimpan perubahan
+
+| Tindakan | Fungsinya |
 | --- | --- |
-| Gunakan untuk pekerjaan ini | Menerapkan desain tanpa menyimpan ke pustaka. |
-| Simpan sebagai preset | Menyimpan ukuran media, elemen label, barcode, pengaturan cetak, dan pratinjau. Preset baru tidak mengubah pekerjaan saat ini. |
-| Simpan templat tata letak | Hanya menyimpan susunan elemen agar bisa dipakai pada media lain. |
+| Gunakan untuk pekerjaan ini | Memakai desain hanya untuk pekerjaan cetak saat ini. Tidak ada yang disimpan ke pustaka preset. |
+| Simpan sebagai preset | Menyimpan semuanya ke pustaka: ukuran label, tata letak, barcode, pengaturan cetak, dan pengaturan pratinjau. Pekerjaan saat ini tidak berubah. Pilih **Gunakan** pada preset baru untuk mencetak dengannya. |
+| Simpan Preset | Muncul saat Anda mengubah preset yang sudah tersimpan. Menyimpan perubahan Anda. Jika preset itu sedang dipakai untuk pekerjaan saat ini, pekerjaannya ikut diperbarui. |
+| Simpan templat tata letak | Hanya menyimpan susunan bagian label, agar bisa dipakai lagi pada ukuran label lain. |
 
-Menyimpan perubahan pada preset yang sedang aktif juga memperbarui pekerjaan saat ini. Desainer menyimpan satu draf saat berpindah tab. Simpan sebelum keluar atau memuat ulang halaman.
+Desainer menyimpan satu draf saat Anda berpindah tab. Draf akan hilang jika Anda meninggalkan atau memuat ulang halaman, dan browser akan memperingatkan Anda lebih dulu. Simpan atau terapkan perubahan sebelum keluar.
 
-Selanjutnya, [atur jumlah salinan dan periksa posisi cetak](../printing/).
+Selanjutnya, [atur jumlah label dan uji posisi cetak](../printing/).

@@ -1,30 +1,44 @@
 ---
 title: "Tracking & export"
-description: "Allocate lots and serials, record approved dispatches, then complete or reopen the count."
+description: "Add lot and serial numbers, record approved outgoing stock, then complete the session or reopen it."
 ---
 
-After [counting](../counting/), open **Track & Dispatch**. Select an item and choose its tracking method.
+After [counting](../counting/), open **Track & Dispatch**. Select an item and choose how it is tracked.
 
-| Method | What to record |
+| Tracking | What to enter |
 | --- | --- |
-| None | No identifiers or outgoing dispatches. |
-| LOT | A unique ID and quantity for each lot. Quantities must add up to the physical count. |
-| Serial | One unique serial per physical unit. Use whole numbers. |
+| None | Nothing. The item is exported without lot or serial numbers, or outgoing stock. |
+| LOT | A unique lot number and quantity for each lot. The lot quantities must add up to the physical count. |
+| Serial | One unique serial number for each unit you counted. |
 
-## Reconcile outgoing stock
+Choose **Save identifiers** to save the lot or serial numbers.
 
-Choose **Save identifiers**. For counted LOT or Serial items, record approved outbound quantities separately under **Approved Outbound Dispatches**. Use a unique reference from the paperwork for each dispatch, then choose **Save approved pending**.
+## Record approved outgoing stock
 
-**Export total = physical count + approved pending quantity.** If 8 units remain on the shelf and 3 are pending, allocate identifiers to the 8 physical units. The export shows 11. A dash in the pending row is not a lot or serial number.
+Sometimes stock is already approved to leave the warehouse but is still on paper, not on the shelf. You can record this for LOT and Serial items that have a count. Use **Approved Outbound Dispatches**:
+
+1. Enter a unique reference from the paperwork, such as a delivery order number, and the quantity. Serial items need whole numbers.
+2. Choose **Save approved pending**.
+
+**Export total = physical count + approved pending quantity.**
+
+For example, 8 units are on the shelf and 3 more are approved to go out. Enter lot or serial numbers for the 8 units on the shelf only. The export shows 11. In the downloaded file, the pending units appear as a dash (-) in the lot or serial number column. The dash is only a placeholder, not a real lot or serial number.
 
 ## Complete the session
 
-1. Resolve every row under **Needs attention** and clear the scan queue. Confirm all items are counted and ready.
-2. As the lock owner with **Write** access, choose **Complete**. With **Export** access, choose **Download Excel result** and check totals against the source records.
-3. For corrections, a reviewer can select **Reopen**. Check the revision and lock owner, correct the count, complete it again and download a new file.
+1. Use the **Needs attention** filter and fix every item it shows. Make sure no scans are waiting and every item has a count.
+2. Choose **Complete**. You must hold the session lock and have **Write** permission.
+3. If you have **Export** permission, choose **Download Excel result**. Compare the totals with your source records.
 
-## Send items to the printer
+To make a correction after completing, someone with **Review** permission can choose **Reopen**. Reopening gives them the session lock and increases the revision number. Fix the count, complete the session again, and download a new file.
 
-Choose **Back to Counting**. Use **Print Selected** for checked rows, or **Print Items** for the current filter when nothing is checked. Review selections outside the filter before transferring.
+## Print labels for counted items
 
-Each item adds **one copy**, not the stock quantity. Check existing selections in the [print queue](../../labels/queue/). The transfer opens a preview without printing.
+Choose **Back to Counting**. Then:
+
+- Tick the items you want and choose **Print Selected**, or
+- Tick nothing and choose **Print Items** to print everything in the current filter.
+
+If the print queue already has rows, or you ticked items that the filter now hides, the app asks you to review the list first. Choose **Add to queue** to keep the existing rows, or **Replace queue** to clear them.
+
+Each item gets **one label**, not one label per unit in stock. The app then opens the print preview. Nothing prints until you choose to print. See the [print queue](../../labels/queue/) to change quantities.

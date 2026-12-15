@@ -1,30 +1,30 @@
 ---
 title: "Pengguna dan peran"
-description: "Setujui akun yang sudah diverifikasi dan berikan izin sesuai tugasnya."
+description: "Setujui pengguna baru dan berikan akses yang benar-benar dibutuhkan untuk pekerjaannya."
 ---
 
-Persetujuan memungkinkan pengguna masuk. Peran menentukan menu dan tindakan yang tersedia bagi pengguna tersebut.
+Pengguna baru belum bisa melakukan apa pun sampai disetujui administrator. Setelah disetujui, peran pengguna menentukan ruang kerja yang bisa dibuka dan tindakan yang bisa dilakukan.
 
-## Setujui akun
+## Setujui pengguna baru
 
-1. Buka **Manajemen Pengguna** (`/admin/users`). Konfirmasikan email yang menunggu persetujuan dan tugas pengguna kepada penanggung jawab akses.
-2. Pilih **Setujui**. Segarkan daftar dan pastikan perannya `user`. Jika perlu peran lain, periksa izinnya sebelum memilih. Perubahan langsung berlaku.
-3. Minta pengguna memilih **Periksa Status Lagi** dan memastikan menu yang diperlukan sudah bisa dibuka.
+1. Buka **Manajemen Pengguna** (`/admin/users`). Sebelum menyetujui, pastikan kepada penanggung jawab akses bahwa alamat email tersebut benar dan orangnya memang memerlukan akses.
+2. Pilih **Setujui**. Pengguna akan mendapat peran `user`. Muat ulang halaman untuk memastikannya. Jika orang tersebut memerlukan peran lain, periksa dulu izin peran itu, lalu pilih dari daftar peran. Perubahan langsung berlaku.
+3. Minta pengguna memilih **Periksa Status Lagi** dan memastikan ruang kerja yang diperlukan sudah bisa dibuka.
 
-Persetujuan memerlukan izin **Create** atau **Update** di Manajemen Pengguna. Penggantian peran membutuhkan **Update** serta **Read** di Manajemen Peran untuk melihat pilihan. Anda tidak dapat mengubah peran sendiri atau akun superadmin yang dilindungi di sini.
+Untuk menyetujui pengguna, Anda memerlukan izin **Create** atau **Update** pada Manajemen Pengguna. Untuk mengganti peran pengguna, Anda memerlukan **Update** pada Manajemen Pengguna dan **Read** pada Manajemen Peran agar daftar peran bisa tampil. Anda tidak bisa mengubah peran Anda sendiri atau peran akun superadmin.
 
 ## Atur peran
 
-Di **Manajemen Peran** (`/admin/roles`), pilih peran atau pilih **Buat Peran**, isi nama dan deskripsi, lalu simpan. Gunakan matriks izin untuk memberikan akses sesuai kebutuhan.
+Di **Manajemen Peran** (`/admin/roles`), pilih peran yang ada atau pilih **Buat Peran**. Isi nama dan deskripsi, lalu simpan. Di tabel izin, aktifkan hanya izin yang dibutuhkan peran tersebut.
 
-| Tugas | Izin |
+| Agar pengguna bisa… | Aktifkan |
 | --- | --- |
-| Buka menu cetak | Cetak Barcode → Read |
-| Lihat sesi stok | Stok Opname → Read |
-| Impor, hitung, dan selesaikan sesi | Tambahkan Write |
-| Buka kembali sesi selesai | Tambahkan Review |
-| Unduh hasil stok | Tambahkan Export |
+| Membuka ruang kerja cetak label | Barcode Printer → Read |
+| Melihat sesi stok opname | Stok Opname → Read |
+| Mengimpor berkas, menghitung stok, dan menyelesaikan sesi | Tambahkan Stok Opname → Write |
+| Membuka kembali sesi yang sudah selesai | Tambahkan Stok Opname → Review |
+| Mengunduh hasil stok opname | Tambahkan Stok Opname → Ekspor |
 
-Desain halaman dan preset label memiliki izin tersendiri. **Template RBAC** (`/admin/rbac-template`) adalah referensi, bukan tempat mengubah izin.
+Desain label yang disimpan punya izin sendiri di baris **Page Designs** dan **Label Presets**. **Template RBAC** (`/admin/rbac-template`) adalah halaman contoh untuk pengembang. Izin tidak bisa diubah di sana.
 
-Pilih **Simpan Izin**, segarkan halaman, lalu periksa matriks. Perubahan berlaku bagi semua pengguna dengan peran tersebut. Izin guest dan superadmin dilindungi. Pindahkan pengguna ke peran lain sebelum menghapus peran lama.
+Pilih **Simpan Izin**, muat ulang halaman, lalu periksa tabelnya. Perubahan berlaku untuk semua pengguna dengan peran tersebut. Izin peran guest dan superadmin tidak bisa diubah. Sebelum menghapus peran, pindahkan penggunanya ke peran lain.
