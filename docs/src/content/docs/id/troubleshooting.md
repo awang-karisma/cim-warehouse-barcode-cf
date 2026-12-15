@@ -1,32 +1,32 @@
 ---
 title: "Pemecahan masalah"
-description: "Atasi menu yang hilang, gangguan kamera, kesalahan jumlah, antrean kosong, dan posisi cetak."
+description: "Atasi masalah umum: menu tidak muncul, kamera tidak terbuka, jumlah salah, antrean cetak kosong, dan label tidak pas."
 ---
 
-## Menu tidak muncul
+## Ruang kerja tidak muncul di menu
 
-Periksa email yang digunakan. Jika akun sudah disetujui, minta administrator memeriksa izin **Read** untuk menu tersebut di [Pengguna dan peran](../access/). Mengganti bahasa tidak mengubah izin.
+Pastikan Anda masuk dengan alamat email yang benar. Jika akun sudah disetujui, minta administrator memeriksa apakah peran Anda punya izin **Read** untuk ruang kerja tersebut. Lihat [Pengguna dan peran](../access/). Mengganti bahasa tidak mengubah akses Anda.
 
-## Kamera tidak terbuka
+## Kamera tidak mau terbuka
 
-Gunakan alamat aplikasi HTTPS atau localhost. Izinkan akses kamera untuk situs tersebut di browser. Jika kamera tidak bisa dipakai, ketik kode lengkap atau gunakan pemindai yang berfungsi seperti papan ketik.
+Kamera hanya berfungsi jika aplikasi dibuka lewat HTTPS atau localhost. Izinkan akses kamera untuk aplikasi di pengaturan browser. Jika perangkat tidak punya kamera yang berfungsi, ketik kodenya secara manual atau gunakan pemindai barcode yang mengetik ke kolom seperti papan ketik.
 
 ## Pemindaian hilang atau terhitung dua kali
 
-Periksa sesi, pemegang kunci, riwayat, dan antrean pemindaian sebelum memindai ulang. Cocokkan jumlah tersimpan dengan stok fisik. Gunakan [Ubah](../stock/counting/) untuk koreksi.
+Sebelum memindai ulang, periksa sesi, siapa yang memegang kunci, riwayat pemindaian, dan pemindaian yang masih menunggu di antrean. Bandingkan jumlah tersimpan dengan barang di rak. Jika salah, gunakan [Ubah](../stock/counting/) untuk mengisi jumlah yang benar.
 
 ## Pindai Cepat tidak menemukan barang
 
-Periksa angka nol di depan kode. Katalog berasal dari [snapshot yang diimpor](../stock/sessions/). Jika barang belum ada, masukkan baris secara manual dan periksa nilai barcode di pratinjau.
+Periksa apakah angka nol di depan kode hilang. Katalog hanya berisi barang dari [snapshot yang sudah diimpor](../stock/sessions/). Jika barangnya tidak ada, tambahkan baris secara manual dan periksa barcode-nya di pratinjau cetak.
 
 ## Antrean cetak kosong
 
-Gunakan kembali profil browser dan akun asal. Di perangkat lain, [pulihkan salinan cloud](../labels/queue/) hanya setelah memeriksa pekerjaan lokal. Baris yang belum disimpan ke cloud tidak tersedia di server.
+Antrean hanya tersimpan di satu browser. Kembali ke browser dan akun yang Anda pakai sebelumnya. Di perangkat lain, Anda bisa [memulihkan salinan cloud](../labels/queue/), tetapi periksa dulu apakah perangkat ini masih punya baris antrean yang Anda perlukan. Baris yang belum pernah disimpan ke cloud tidak bisa dipulihkan dari server.
 
-## Posisi stiker bergeser
+## Label tidak pas dengan stiker
 
-Periksa ukuran kertas, skala 100%, margin, serta kepala dan kaki halaman. Jika pratinjau sudah salah, periksa [preset dan tata letak](../labels/design/) serta posisi yang dilewati. Uji satu lembar setelah setiap perubahan.
+Di jendela cetak browser, periksa ukuran kertas, skala 100%, margin, serta header dan footer. Jika pratinjau cetaknya sudah salah, periksa [preset dan tata letak](../labels/design/) serta jumlah posisi yang dilewati. Cetak satu lembar uji setiap kali ada perubahan.
 
-## Perubahan muncul di lingkungan yang salah
+## Perubahan tidak muncul di server yang dimaksud
 
-Periksa versi dan commit di `/health`. Untuk perubahan skema, [lihat migrasi yang tertunda](../setup/migrations/) di lingkungan tujuan sebelum menerapkannya.
+Buka `/health` di server tersebut untuk melihat versi dan commit yang sedang berjalan. Untuk perubahan database, [lihat daftar migrasi yang tertunda](../setup/migrations/) di lingkungan yang benar sebelum menerapkan apa pun.

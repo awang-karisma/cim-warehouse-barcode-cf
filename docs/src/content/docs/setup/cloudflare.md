@@ -1,13 +1,13 @@
 ---
 title: "Cloudflare Workers"
-description: "Configure D1 bindings, sign-in and branch-based deployments for development and production."
+description: "Set up the databases, sign-in and automatic deployments for the development and production sites."
 ---
 
-The app runs on Cloudflare Workers with a D1 binding named `DB`. Cloudflare serves `/docs/` and its search index as public static assets from the same deployment. No separate site or sign-in is required.
+The app runs on Cloudflare Workers and stores its data in a D1 database connected as `DB`. The same deployment also serves these docs and their search index at `/docs/`. The docs are public and don't need sign-in.
 
 ## Connect the databases
 
-After [installing dependencies](../local/), sign in to the intended Cloudflare account. For a new installation, create separate databases. For existing deployments, use the existing IDs instead.
+After you [install the dependencies](../local/), sign in to the correct Cloudflare account. For a new installation, create one database for development and one for production. If the databases already exist, use their IDs instead.
 
 ```sh
 pnpm exec wrangler login
@@ -15,24 +15,36 @@ pnpm exec wrangler d1 create warehouse-barcode-dev
 pnpm exec wrangler d1 create warehouse-barcode
 ```
 
-In `wrangler.jsonc`, set `database_id` for `env.dev` to the development ID. Set both `env.prod` and the top-level binding to the production ID. Do not reuse another installation's IDs.
+In `wrangler.jsonc`:
 
-## Configure GitHub Actions
+- Set `database_id` under `env.dev` to the development database ID.
+- Set `database_id` under `env.prod` and in the top-level `d1_databases` to the production database ID.
 
-Create GitHub environments `dev` and `prod`. Set the following for each environment:
+Never copy database IDs from another installation.
 
-- **Deployment secrets:** `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` with access to deploy the Worker and migrate D1.
-- **Worker secrets:** `GOOGLE_CLIENT_ID`, `JWT_SECRET` and `SUPERADMIN_EMAILS`. Follow the [authentication settings](../local/) and register the deployed HTTPS origin in Google OAuth.
-- **Optional variables:** `D1_DATABASE_ID` overrides the database ID for that workflow run. `CUSTOM_DOMAIN` sets the Worker domain.
+## Set up GitHub Actions
+
+In GitHub, create two environments named `dev` and `prod`. Add these to each one:
+
+- **Secrets for deploying:** `CLOUDFLARE_ACCOUNT_ID`, and a `CLOUDFLARE_API_TOKEN` that can deploy Workers and change D1 databases.
+- **Secrets for the app:** `GOOGLE_CLIENT_ID`, `JWT_SECRET` and `SUPERADMIN_EMAILS`. See [Set up sign-in](../local/) for the values. In Google OAuth, add the site's HTTPS address as an authorized origin.
+- **Optional variables:** `D1_DATABASE_ID` replaces the database ID from `wrangler.jsonc` for that environment. `CUSTOM_DOMAIN` sets a custom domain for the Worker.
 
 :::caution
-A missing or blank Google client ID bypasses sign-in. Set the Worker secrets before making the app available. Local `.dev.vars` values do not deploy.
+If the Google client ID is missing or empty, anyone can use the app without signing in. Add the app secrets before you share the address. Values in your local `.dev.vars` file are not deployed.
 :::
 
-## Release and verify
+## Release and check
 
-Complete the [one-time release setup](https://github.com/awang-karisma/cim-warehouse-barcode-cf/blob/main/README.md#prepare-github-releases). Push a releasable change to `dev` for a prerelease. Merge the automatic pull request into `main` with **Create a merge commit** for production. The [workflow](https://github.com/awang-karisma/cim-warehouse-barcode-cf/blob/main/.github/workflows/ci-deploy.yml) runs checks, stages the image, applies [pending migrations](../migrations/), syncs supplied secrets and deploys the Worker before publishing the release.
+First, complete the [one-time release setup](https://github.com/awang-karisma/cim-warehouse-barcode-cf/blob/main/README.md#prepare-github-releases).
 
-For a manual run, open **Actions → CI, Deploy & Docker Image → Run workflow**. Choose `dev` for development or `main` for production. With no version bump, this deploys a commit-specific build without a new release. Check `/health` for the build commit and open the app in a signed-out browser to confirm it requires sign-in.
+- **Development:** push a change that triggers a release (such as a `feat:` or `fix:` commit) to `dev`. This publishes a prerelease.
+- **Production:** merge the automatic pull request into `main` with **Create a merge commit**.
 
-`pnpm deploy` uses the default Worker configuration. It does not select `dev` or run migrations.
+The [workflow](https://github.com/awang-karisma/cim-warehouse-barcode-cf/blob/main/.github/workflows/ci-deploy.yml) runs the checks, prepares the Docker image, applies [pending migrations](../migrations/), uploads the app secrets you provided and deploys the Worker. It publishes the release last.
+
+To run it by hand, open **Actions → CI, Deploy & Docker Image → Run workflow**. Choose the `dev` branch for development or `main` for production. If there is nothing new to release, it deploys the current commit without creating a release.
+
+After deploying, open `/health` to check the commit. Then open the app in a private browser window to make sure it asks you to sign in.
+
+`pnpm deploy` uses the default Worker settings. It doesn't deploy to `dev` and doesn't run migrations.

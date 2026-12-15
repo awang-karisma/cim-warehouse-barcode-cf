@@ -1,24 +1,28 @@
 ---
 title: "Physical counts"
-description: "Scan item codes, correct a saved total and hand over the session safely."
+description: "Scan items, fix a wrong total and hand a session over to someone else."
 ---
 
-Open an active [stock session](../sessions/) with **Write** access. Only the browser holding the session lock can edit. If someone else holds it, agree on a handover before choosing **Take over**.
+Open an active [stock session](../sessions/). You need **Write** permission. To prevent double counting, only one browser can edit a session at a time. That browser holds the session lock. If someone else holds the lock, agree on a handover with them before you choose **Take over**.
 
-## Scan an item
+## Scan items
 
-1. Verify the warehouse and enter the number of units in **Qty**. The default is one.
-2. Scan or type the exact snapshot code and press Enter or choose **Count**. For **Camera scan**, allow camera access and scan once.
-3. Check the saved quantity and **Scan history** before moving to the next bin.
+1. Check that you are in the right warehouse session. Enter the number of units in **Qty**. It starts at 1.
+2. Scan or type the item code exactly as it appears in the snapshot. Press Enter or choose **Count**. To use your device camera, choose **Camera scan**, allow camera access, and scan one barcode. The camera closes after each scan.
+3. Check the saved quantity and **Scan history** before you move on to the next shelf or bin.
 
-## Correct a total
+## Fix a total
 
-Each scan **adds** to the saved total. If you saved 6 and then found 2 more, scan 2. If a recount shows only 5 in total, choose **Adjust**, enter 5 and save with the check mark.
+Each scan **adds** to the saved total. For example, if you saved 6 and then find 2 more, scan 2.
 
-A blank count means nobody has recorded a value. For an empty bin, verify the item and explicitly save **0** with **Adjust**.
+If a recount shows a different total, replace it. For example, if you saved 6 but there are only 5, choose **Adjust**, enter 5, and select the check mark to save.
+
+An empty count means nobody has counted the item yet. If a bin is really empty, check that you have the right item. Then use **Adjust** to save **0**.
 
 ## Finish counting
 
-Check **Uncounted** and resolve queued scans. For a failed scan, compare its details with the saved total before trying again. If you lose the lock, stop and check with the current operator.
+Use the **Uncounted** filter to find items that still need a count. Make sure no scans are waiting in the queue. If a scan failed, compare it with the saved total before you scan again, so you don't count it twice.
 
-When all rows have a physical count, [reconcile tracked items and export](../results/).
+If the app says this browser no longer holds the session, stop counting. Check with the person who now holds the lock.
+
+When every item has a count, go to [tracking and export](../results/).
