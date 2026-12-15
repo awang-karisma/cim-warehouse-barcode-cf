@@ -2,7 +2,9 @@
 
 Warehouse Barcode is a web app for stock counts (stock opname) and barcode label printing. Import an Excel inventory snapshot, scan items against it, then send selected rows to a print queue for sticker sheets or thermal rolls.
 
-The app uses Solid 2, Vite, Cloudflare Workers and D1. The interface and operator manual are available in English and Bahasa Indonesia.
+The app uses Solid 2, Vite, Cloudflare Workers and D1. The interface and documentation are available in English and Bahasa Indonesia.
+
+[English guides](docs/src/content/docs/index.md) · [Panduan Bahasa Indonesia](docs/src/content/docs/id/index.md) · [Self-hosting](SELF_HOSTING.md)
 
 ## Run locally
 
@@ -30,57 +32,23 @@ SUPERADMIN_EMAILS=admin@example.com
 
 Generate `JWT_SECRET` with `openssl rand -base64 48`. Use a separate secret for each environment. `SUPERADMIN_EMAILS` accepts a comma-separated list of Google account emails. Include your own account for initial setup, then manage users and roles at `/admin/users` and `/admin/roles`.
 
-## Count stock and print labels
+## Operator guides
 
-1. **Import stock at `/opname`.** Choose an `.xlsx` file, worksheet and header row. Check the column mappings and sample rows before confirming. The app sends the snapshot to the server only after confirmation.
-2. **Scan and select items.** Quick Scan uses the unit from the most recently imported snapshot for each catalog item. If selected rows fall outside the current filter, review the full selection before sending it to the print queue.
-3. **Prepare the queue at `/barcode`.** Review items and quantities. To print directly from Excel instead, import a workbook here and choose whether to append to or replace the queue.
-4. **Choose stock and preview.** Open **Presets** to select a sheet or roll. Check placement in **Print Preview** before printing. Preview renders only the selected physical-sheet range, up to 500 slots per batch.
+- [Import a stock snapshot](docs/src/content/docs/stock/sessions.md) and [record physical counts](docs/src/content/docs/stock/counting.md).
+- [Prepare the print queue](docs/src/content/docs/labels/queue.md) and [print a test sheet](docs/src/content/docs/labels/printing.md).
+- Choose **Documentation** at the bottom of the app sidebar to open the guides in a new tab in your current language.
 
-For illustrated workflows, open **Tools → User manual** (`/manual`). **Print manual / Save as PDF** includes the lessons and answer key available to your account. Don't enter the training examples in a live workspace.
+## Deploy the app
 
-### Stock workbook requirements
+Follow the [Cloudflare deployment guide](docs/src/content/docs/setup/cloudflare.md) or the [Docker runbook](SELF_HOSTING.md). The application workflow migrates D1 before deployment. For a manual migration, [check the target environment](docs/src/content/docs/setup/migrations.md) first. `pnpm db:migrate:remote` targets production, **not dev**.
 
-- Store item codes as Excel text to preserve leading zeros. Replace formulas in mapped columns with their values.
-- Keep each workbook within 20,000 nonblank stock rows, 8 MiB compressed and 64 MiB decompressed.
+## Bundled documentation
 
-### Where the queue lives
+Open `/docs/` (English) or `/docs/id/` (Bahasa Indonesia) on the app's own host. Both `pnpm dev` and `pnpm build` generate the Starlight site and Pagefind index in `public/docs/`. Vite includes them in `dist/client/docs/` for Cloudflare Workers and the self-hosted Docker image. No separate deployment is required.
 
-Queue edits and selections survive reloads in the current browser's IndexedDB, scoped to the signed-in account. They **do not sync automatically**. Before changing devices or clearing browser data, use **Cloud copy** to save the queue. Sign in with the same account on the destination device and restore it there.
+Edit [English pages](docs/src/content/docs/) and their [Indonesian translations](docs/src/content/docs/id/) together. Register new pages in [the sidebar](docs/astro.config.mjs). Use `pnpm --dir docs dev` for live editing, then `pnpm --dir docs build` to refresh the app's copy and test search.
 
-Cloud copy stores one snapshot per account, up to 32 MiB. Local capacity depends on the browser.
-
-### Customize a label
-
-Open a built-in preset in **Label Designer** to edit a copy. The **Label** tab uses the same renderer as Print Preview. Position elements on the canvas or enter measurements in millimeters. Check placement on **Sheet** or **Roll**: changing stock or importing a layout does not rescale elements.
-
-- **Use for this job** applies the draft without saving it.
-- **Save as preset** adds a reusable preset without changing the current job. Editing and saving the preset already in use also updates that job.
-- **Layout templates** store only label elements. A full preset also includes media geometry, barcode, print and preview settings.
-
-The designer keeps one draft across tabs. Save it before leaving or reloading the page.
-
-## Deploy
-
-### Cloudflare Workers
-
-The package scripts target the **default** binding in [wrangler.jsonc](wrangler.jsonc), not the named `dev` environment. For a new installation, sign in with `pnpm exec wrangler login`, create a database with `pnpm exec wrangler d1 create warehouse-barcode`, and set the top-level `d1_databases[0].database_id` to the returned ID. Keep the binding name `DB`. Verify the account, Worker name and database ID before running remote commands.
-
-Add the deployed HTTPS origin to the Google OAuth client. Set the Worker secrets before serving traffic; `.dev.vars` is local only. Enter each value when prompted:
-
-```sh
-pnpm exec wrangler secret put GOOGLE_CLIENT_ID
-pnpm exec wrangler secret put JWT_SECRET
-pnpm exec wrangler secret put SUPERADMIN_EMAILS
-pnpm db:migrate:remote
-pnpm deploy
-```
-
-`pnpm deploy` builds and publishes the Worker but does not run migrations. On upgrades, apply pending migrations first. Migration `0002` enables cloud queue copies; `0003` backfills catalog units from existing stock snapshots.
-
-### Docker
-
-Follow the [self-hosting guide](SELF_HOSTING.md) for Compose configuration, persistent storage, backups and upgrades. Docker uses `.env` rather than `.dev.vars` and applies migrations on startup. It runs Wrangler's local development server, which Cloudflare does not support as a production host.
+The guides are static assets available without app sign-in. Keep credentials, real inventory and restricted material out of the documentation.
 
 ## Development checks
 

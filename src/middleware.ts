@@ -75,11 +75,23 @@ const warehouseMiddleware: StartMiddleware = async (event, next) => {
     return handleBarcodeQueueSync(event.request, bindings);
   }
 
+  // Cloudflare serves matching documentation assets before invoking the Worker.
+  // Keep missing pages out of the Solid router as well.
+  if (hasPathPrefix(pathname, '/docs')) {
+    if (bindings?.ASSETS && (method === 'GET' || method === 'HEAD')) {
+      const page = await bindings.ASSETS.fetch(new URL('/docs/404', url));
+      return new Response(method === 'HEAD' ? null : page.body, {
+        status: 404,
+        headers: { 'Content-Type': 'text/html; charset=utf-8' },
+      });
+    }
+    return new Response(null, { status: 404 });
+  }
+
   if (
     hasPathPrefix(pathname, '/api') ||
     hasPathPrefix(pathname, '/auth') ||
     hasPathPrefix(pathname, '/_warehouse') ||
-    pathname === '/docs' ||
     pathname === '/openapi' ||
     pathname === '/openapi.json'
   ) {

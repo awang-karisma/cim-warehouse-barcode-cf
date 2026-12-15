@@ -10,6 +10,7 @@ WORKDIR /app
 RUN npm install -g pnpm@12 && npm cache clean --force
 
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+COPY docs/package.json ./docs/
 COPY patches ./patches
 RUN pnpm install --frozen-lockfile
 
@@ -26,7 +27,7 @@ ENV APP_VERSION=${APP_VERSION} \
 # build (reactivity diagnostics in the console) and sourcemaps.
 ARG BUILD_MODE=production
 RUN case "$BUILD_MODE" in production|development) ;; *) echo "BUILD_MODE must be production or development" >&2; exit 1 ;; esac \
- && NODE_ENV="$BUILD_MODE" pnpm exec vite build --mode "$BUILD_MODE" \
+ && NODE_ENV="$BUILD_MODE" pnpm build --mode "$BUILD_MODE" \
  && node -p "require('./node_modules/wrangler/package.json').version" > /wrangler-version
 
 # ---- wrangler (target platform: pulls the matching workerd binary) -----------

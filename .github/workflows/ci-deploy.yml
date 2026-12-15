@@ -5,6 +5,9 @@ on:
     branches: [dev, main]
   push:
     branches: [dev, main]
+    paths-ignore:
+      - 'README.md'
+      - 'SELF_HOSTING.md'
   workflow_dispatch:
     inputs:
       environment:

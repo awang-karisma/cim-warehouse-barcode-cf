@@ -1,4 +1,5 @@
 dist
+/public/docs/
 .wrangler
 .output
 .vercel

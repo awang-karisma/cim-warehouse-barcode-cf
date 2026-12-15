@@ -291,6 +291,10 @@ export const IconSun = makeIcon(() => (
   </>
 ));
 
+export const IconExternalLink = makeIcon(() => (
+  <path d="M14 4h6v6M20 4l-10 10M10 5H6a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-4" />
+));
+
 export const IconTemplate = makeIcon(() => (
   <>
     <path d="M4 4m0 1a1 1 0 0 1 1 -1h14a1 1 0 0 1 1 1v2a1 1 0 0 1 -1 1h-14a1 1 0 0 1 -1 -1z" />

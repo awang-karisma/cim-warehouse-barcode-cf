@@ -4,6 +4,10 @@ The image runs the built Worker in Cloudflare's open-source runtime (workerd,
 via `wrangler dev --local`) with no code changes. D1 is a SQLite file on the
 `/data` volume; migrations in `migrations/` are applied on every start.
 
+The same port serves the versioned documentation at `/docs/` and `/docs/id/`,
+including local search. No separate server or volume is needed. The guides
+are public to anyone who can reach the app, even before sign-in.
+
 > This uses Wrangler's local dev server, which Cloudflare does not support as a
 > production host. It is fine for a small internal deployment. Expect ~600 MB
 > of RAM, and pin/test Wrangler upgrades (it comes from `pnpm-lock.yaml`).

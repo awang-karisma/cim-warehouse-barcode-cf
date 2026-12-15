@@ -4,9 +4,9 @@ import { useAuth } from '~/auth';
 import { LABEL_PRINT_LINKS } from '~/components/barcode/labelPrintLinks';
 import {
   IconClipboardCheck,
+  IconExternalLink,
   IconPackage,
   IconShieldCog,
-  IconTemplate,
   IconTestPipe,
   IconUserCog,
   type IconProps,
@@ -25,6 +25,7 @@ import {
   SidebarRail,
   useSidebar,
 } from '~/components/ui/sidebar';
+import { LOCALE } from '~/domain';
 import { useI18n } from '~/i18n';
 import { AppVersion } from '~/components/app-version';
 import { APP_COMMIT } from '~/lib/version';
@@ -45,7 +46,8 @@ interface NavGroup {
 export const AppSidebar: Component = () => {
   const location = useLocation();
   const auth = useAuth();
-  const { t } = useI18n();
+  const { locale, t } = useI18n();
+  const docsLabel = () => `${t('nav.documentation')} (${t('nav.openNewTab')})`;
   const sidebar = useSidebar();
   const { isMobile, setOpenMobile } = sidebar;
 
@@ -94,29 +96,16 @@ export const AppSidebar: Component = () => {
     })),
   );
 
-  const toolItems = createMemo<NavItem[]>(() => {
-    const items: NavItem[] = [];
-    if (canViewOpname()) {
-      items.push({
-        href: ROUTES.opname,
-        label: t('nav.opname'),
-        icon: IconClipboardCheck,
-      });
-    }
-    items.push({
-      href: ROUTES.manual,
-      label: t('nav.manual'),
-      icon: IconTemplate,
-      exact: true,
-    });
-    return items;
-  });
-
   const currentNavGroups = createMemo<NavGroup[]>(() => [
     ...(labelPrintItems().length > 0
       ? [{ label: t('navGroups.labelPrinting'), items: labelPrintItems() }]
       : []),
-    { label: t('navGroups.tools'), items: toolItems() },
+    ...(canViewOpname()
+      ? [{
+          label: t('navGroups.tools'),
+          items: [{ href: ROUTES.opname, label: t('nav.opname'), icon: IconClipboardCheck }],
+        }]
+      : []),
     ...(adminItems().length > 0
       ? [{ label: t('navGroups.administration'), items: adminItems() }]
       : []),
@@ -132,20 +121,13 @@ export const AppSidebar: Component = () => {
       <For each={props.items}>
         {(item) => {
           const Icon = item.icon;
-          const opensNewTab = () => item.href === ROUTES.manual && !isActive(item);
-          const linkLabel = () => opensNewTab()
-            ? `${item.label} (${t('manual.openNewTab')})`
-            : item.label;
           return (
             <SidebarMenuItem>
               <SidebarMenuButton
                 as="a"
                 href={item.href}
-                target={opensNewTab() ? '_blank' : undefined}
-                rel={opensNewTab() ? 'noopener' : undefined}
-                aria-label={opensNewTab() ? linkLabel() : undefined}
                 isActive={isActive(item)}
-                tooltip={linkLabel()}
+                tooltip={item.label}
                 onClick={handleNavClick}
               >
                 <Icon class="size-4 shrink-0" />
@@ -193,8 +175,24 @@ export const AppSidebar: Component = () => {
           )}
         </For>
       </SidebarContent>
-      <SidebarFooter class="border-t border-sidebar-border px-3 py-2 group-data-[collapsible=icon]:hidden">
-        <div class="flex items-center justify-between text-[11px] font-mono text-muted-foreground">
+      <SidebarFooter class="border-t border-sidebar-border">
+        <SidebarMenu>
+          <SidebarMenuItem>
+            <SidebarMenuButton
+              as="a"
+              href={locale() === LOCALE.INDONESIAN ? '/docs/id/' : '/docs/'}
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label={docsLabel()}
+              tooltip={docsLabel()}
+              onClick={handleNavClick}
+            >
+              <IconExternalLink class="size-4 shrink-0" />
+              <span>{t('nav.documentation')}</span>
+            </SidebarMenuButton>
+          </SidebarMenuItem>
+        </SidebarMenu>
+        <div class="flex items-center justify-between px-1 text-[11px] font-mono text-muted-foreground group-data-[collapsible=icon]:hidden">
           <AppVersion />
           <Show when={APP_COMMIT}>
             <span class="opacity-70">{APP_COMMIT}</span>
