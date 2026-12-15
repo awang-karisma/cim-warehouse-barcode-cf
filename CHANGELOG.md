@@ -1,3 +1,26 @@
+## [0.1.0](https://github.com/awang-karisma/cim-warehouse-barcode-cf/compare/v0.0.0...v0.1.0) (2026-12-15)
+
+### Features
+
+* add bilingual warehouse operator manual ([aba6b1d](https://github.com/awang-karisma/cim-warehouse-barcode-cf/commit/aba6b1d377937b91aef1c09afcd29b0f013bc8e8))
+* add durable reviewed barcode queues ([01124c2](https://github.com/awang-karisma/cim-warehouse-barcode-cf/commit/01124c2c5c0975129dd5a296c6d9fbc082c2e4a5))
+* **auth:** update google auth, request handling, and server env ([065308a](https://github.com/awang-karisma/cim-warehouse-barcode-cf/commit/065308a15b63c95b2c89a6115faf8cadd3a01e43))
+* **barcode:** redesign label designer and preset library ([19cc51c](https://github.com/awang-karisma/cim-warehouse-barcode-cf/commit/19cc51caec1e32777ff0c3a250058af521de5438))
+* **barcode:** redesign print workspace ([5aeb63e](https://github.com/awang-karisma/cim-warehouse-barcode-cf/commit/5aeb63ead47ec8eb3739305936ce78dc45fad73b))
+* bundle bilingual Starlight guides at /docs with each app release ([ceceef9](https://github.com/awang-karisma/cim-warehouse-barcode-cf/commit/ceceef95cb66c2c141a87e822255a2557b5e470b))
+* **docker:** add self-hosted image and compose setup ([4d0910a](https://github.com/awang-karisma/cim-warehouse-barcode-cf/commit/4d0910a606449b79dd8cbcf8707af6a0374747b4))
+* **opname:** add print items action to counting step ([2db73a1](https://github.com/awang-karisma/cim-warehouse-barcode-cf/commit/2db73a18b6ee34050cffd9ce0602e5386a073bef))
+* **opname:** align UI with stock-opname-orders, add scan qty input, and include pending issues in variance ([6dfee84](https://github.com/awang-karisma/cim-warehouse-barcode-cf/commit/6dfee845001ed3f72bdab20b21f71cfe0ec5b6b1))
+* **opname:** redesign stock opname workflow with 3-step stepper and toast feedback ([8f70910](https://github.com/awang-karisma/cim-warehouse-barcode-cf/commit/8f7091002eac44cb668ddddffcde7f2400041f3e))
+* rewrite warehouse-barcode on Cloudflare Workers with Solid 2.0 ([3c15311](https://github.com/awang-karisma/cim-warehouse-barcode-cf/commit/3c153119b2775c40b8156e92f1c8ec87a16665f2))
+* **version:** show build version, commit, date and mode ([f1b082c](https://github.com/awang-karisma/cim-warehouse-barcode-cf/commit/f1b082c97481b2d6efc54afe53faff144b827340))
+
+### Bug Fixes
+
+* align barcode queue and stock opname workflows ([11f315b](https://github.com/awang-karisma/cim-warehouse-barcode-cf/commit/11f315b0333d8d3d85b2010885e7bce0e6fdc283))
+* **login:** move version text below privacy policy links ([00e8221](https://github.com/awang-karisma/cim-warehouse-barcode-cf/commit/00e82215eb6e7abfe73ee3598026e18df6c896e7))
+* **scanner:** support Firefox Android camera scanning ([67a0628](https://github.com/awang-karisma/cim-warehouse-barcode-cf/commit/67a06289e71a13d5a1c31bd75bafe0d0e42d642e))
+
 ## [0.1.0-dev.1](https://github.com/awang-karisma/cim-warehouse-barcode-cf/compare/v0.0.0...v0.1.0-dev.1) (2026-12-15)
 
 ### Features
