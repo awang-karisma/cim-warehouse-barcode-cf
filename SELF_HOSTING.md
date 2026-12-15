@@ -20,7 +20,7 @@ CI publishes images to GitHub Container Registry
 | Branch | Tags | Platforms | Build mode |
 |---|---|---|---|
 | `main` | `X.Y.Z`, `X.Y`, `latest` | amd64, arm64 | production |
-| `dev`  | `X.Y.Z-dev.N.gSHA`, `dev` | amd64 | development |
+| `dev`  | `X.Y.Z-dev.N`, `dev` | amd64 | development |
 
 Development builds ship Solid's dev runtime (reactivity diagnostics such as
 `STRICT_READ_UNTRACKED` in the browser console) and sourcemaps, which are
@@ -29,9 +29,9 @@ mode shows in the version tooltip and as `mode` in `/health`. The Vite dev
 server features (`/__solid/diagnostics`, Solid devtools) only exist under
 `pnpm dev`, not in any image.
 
-Versions come from `scripts/resolve-semver.mjs` (conventional commits since
-the last `vX.Y.Z` tag), the same version the Cloudflare deploy and the git tag
-use. The running version, commit and build date show on the login page,
+The [release workflow](README.md#publish-a-release) uses semantic-release to
+version the image, Cloudflare Worker and Git tag together. Manual builds without
+a release use only `0.0.0-build.g<sha>`. The version, commit and build date show on the login page,
 sidebar and pending-approval page (hover the version), and in `/health`.
 
 ```sh

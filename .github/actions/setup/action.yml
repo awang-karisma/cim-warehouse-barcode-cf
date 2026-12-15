@@ -1,0 +1,14 @@
+name: Install workspace
+description: Install the app, guides and release tools from the shared lockfile
+runs:
+  using: composite
+  steps:
+    - uses: pnpm/action-setup@v4
+      with:
+        version: 12
+    - uses: actions/setup-node@v4
+      with:
+        node-version: '24'
+        cache: pnpm
+    - run: pnpm install --frozen-lockfile
+      shell: bash

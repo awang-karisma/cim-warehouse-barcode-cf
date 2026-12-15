@@ -31,8 +31,8 @@ Jika ID klien Google kosong atau tidak tersedia, aplikasi melewati proses masuk.
 
 ## Rilis dan verifikasi
 
-Kirim perubahan aplikasi ke cabang `dev` untuk pengembangan atau `main` untuk produksi. [Alur kerja aplikasi](https://github.com/awang-karisma/cim-warehouse-barcode-cf/blob/main/.github/workflows/ci-deploy.yml) menjalankan pemeriksaan, membuat build sesuai lingkungan, menerapkan [migrasi tertunda](../migrations/), menyinkronkan rahasia yang diberikan, lalu menerapkan Worker.
+Selesaikan [pengaturan awal rilis](https://github.com/awang-karisma/cim-warehouse-barcode-cf/blob/main/README.md#prepare-github-releases). Kirim perubahan yang memicu rilis ke `dev` untuk membuat prarilis. Untuk produksi, gabungkan pull request otomatis ke `main` dengan **Create a merge commit**. [Alur kerja](https://github.com/awang-karisma/cim-warehouse-barcode-cf/blob/main/.github/workflows/ci-deploy.yml) menjalankan pemeriksaan, menyiapkan image, menerapkan [migrasi tertunda](../migrations/), menyinkronkan rahasia yang diberikan, dan menerapkan Worker sebelum menerbitkan rilis.
 
-Untuk menjalankannya secara manual, buka **Actions → CI, Deploy & Docker Image → Run workflow**. Periksa cabang dan lingkungan tujuan. Setelah selesai, periksa commit di `/health` dan buka aplikasi di browser tanpa sesi aktif untuk memastikan pengguna harus masuk.
+Untuk menjalankannya secara manual, buka **Actions → CI, Deploy & Docker Image → Run workflow**. Pilih `dev` untuk pengembangan atau `main` untuk produksi. Jika versi tidak naik, alur kerja menerapkan build khusus commit tersebut tanpa membuat rilis baru. Periksa commit build di `/health` dan buka aplikasi di browser tanpa sesi aktif untuk memastikan pengguna harus masuk.
 
 `pnpm deploy` menggunakan konfigurasi Worker bawaan. Perintah ini tidak memilih `dev` atau menjalankan migrasi.

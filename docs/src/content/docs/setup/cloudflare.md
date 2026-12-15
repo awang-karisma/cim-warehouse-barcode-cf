@@ -31,8 +31,8 @@ A missing or blank Google client ID bypasses sign-in. Set the Worker secrets bef
 
 ## Release and verify
 
-Push application changes to `dev` for development or `main` for production. The [application workflow](https://github.com/awang-karisma/cim-warehouse-barcode-cf/blob/main/.github/workflows/ci-deploy.yml) runs checks, builds for the selected environment, applies [pending migrations](../migrations/), syncs supplied secrets and deploys the Worker.
+Complete the [one-time release setup](https://github.com/awang-karisma/cim-warehouse-barcode-cf/blob/main/README.md#prepare-github-releases). Push a releasable change to `dev` for a prerelease. Merge the automatic pull request into `main` with **Create a merge commit** for production. The [workflow](https://github.com/awang-karisma/cim-warehouse-barcode-cf/blob/main/.github/workflows/ci-deploy.yml) runs checks, stages the image, applies [pending migrations](../migrations/), syncs supplied secrets and deploys the Worker before publishing the release.
 
-For a manual run, open **Actions → CI, Deploy & Docker Image → Run workflow** and verify both the branch and target environment. After deployment, check `/health` for the expected commit and open the app in a signed-out browser to confirm it requires sign-in.
+For a manual run, open **Actions → CI, Deploy & Docker Image → Run workflow**. Choose `dev` for development or `main` for production. With no version bump, this deploys a commit-specific build without a new release. Check `/health` for the build commit and open the app in a signed-out browser to confirm it requires sign-in.
 
 `pnpm deploy` uses the default Worker configuration. It does not select `dev` or run migrations.
