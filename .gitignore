@@ -31,3 +31,6 @@ gitignore
 # System Files
 .DS_Store
 Thumbs.db
+
+# Internal documentation (not committed)
+.docs/
