@@ -1,0 +1,73 @@
+{
+  "Stock Opname": {
+    "definition": "A physical count of the goods in a warehouse, compared against the quantities the books say should be there.",
+    "aliases": ["stock opname"]
+  },
+  "Opname Session": {
+    "definition": "One Stock Opname of exactly one warehouse, taken against a single Snapshot.",
+    "aliases": ["opname session", "session"]
+  },
+  "Snapshot": "The expected quantity of every item in a warehouse at a point in time, imported from a file to start an Opname Session.",
+  "Opname Line": {
+    "definition": "One item within an Opname Session, holding its expected quantity from the Snapshot and the quantity counted so far.",
+    "aliases": ["opname line"]
+  },
+  "Scan Event": {
+    "definition": "A single scan that adds to an Opname Line's counted quantity.",
+    "aliases": ["scan event"]
+  },
+  "Blind Mode": {
+    "definition": "An Opname Session setting that hides each Opname Line's expected quantity from the people counting, so the count is not influenced by what the books say.",
+    "aliases": ["blind mode"]
+  },
+  "Pending Dispatch": {
+    "definition": "A quantity of an item that has physically left the warehouse on an approved delivery order the books have not yet posted, so it still counts as stock in the Opname Session.",
+    "aliases": ["pending dispatch"]
+  },
+  "Tracking Type": {
+    "definition": "How an item's units are told apart physically: None, Lot, or Serial, or Unclassified until someone chooses. It belongs to the item, not to its category, so a medical device may be Lot-tracked.",
+    "aliases": ["tracking type"]
+  },
+  "Lot Number": {
+    "definition": "The number of a production batch, shared by every unit made in it; typical for consumables.",
+    "aliases": ["lot number", "LOT number", "LOT"]
+  },
+  "Serial Number": {
+    "definition": "A number that identifies exactly one unit; typical for medical devices.",
+    "aliases": ["serial number"]
+  },
+  "Tracking Entry": {
+    "definition": "One Lot Number or Serial Number recorded on an Opname Line with the quantity counted under it; a Serial Number's quantity is always one.",
+    "aliases": ["tracking entry", "tracking entries"]
+  },
+  "Media": "The physical sheet or roll labels are printed on, such as an A4 sticker sheet or a thermal roll.",
+  "Label Layout": {
+    "definition": "The arrangement of elements (barcode, item name, price and so on) inside a single label.",
+    "aliases": ["label layout"]
+  },
+  "Print Preset": {
+    "definition": "A saved combination of Media, the grid of labels on it, and a Label Layout, chosen before printing; built-in or saved by staff.",
+    "aliases": ["print preset", "preset"]
+  },
+  "Label Layout Template": {
+    "definition": "A saved Label Layout that can be reused across Print Presets.",
+    "aliases": ["label layout template", "layout template"]
+  },
+  "Print Queue": {
+    "definition": "The list of items, each with a number of labels, waiting to be printed.",
+    "aliases": ["print queue"]
+  },
+  "Print Job": {
+    "definition": "The Print Queue printed with one chosen Print Preset; changes made for this job only leave the saved Print Preset untouched.",
+    "aliases": ["print job"]
+  },
+  "Print Batch": {
+    "definition": "A range of whole sheets of a Print Job sent to the printer at once, kept small enough for the browser to print reliably.",
+    "aliases": ["print batch", "batch"]
+  },
+  "Slot": "One label position on a sheet of Media.",
+  "Skipped Slots": {
+    "definition": "The Slots at the start of the first sheet left empty because that sheet was partly used before.",
+    "aliases": ["skipped slot"]
+  }
+}

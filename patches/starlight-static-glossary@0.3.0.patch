@@ -1,0 +1,198 @@
+diff --git a/dist/client/definitions.js b/dist/client/definitions.js
+index a77af9c95eec41d674c1da497ef4257707eaad60..7f3639a4e1edaa25fb62ff8c2606e1219bad0ef8 100644
+--- a/dist/client/definitions.js
++++ b/dist/client/definitions.js
+@@ -1,7 +1,10 @@
+-import config from "virtual:starlight-static-glossary/client-config";
+ // src/client/definitions.ts
+-let definitions;
+-/** Fetches all definitions on the first call (not on page load) and reuses them afterwards. */
+-const loadDefinitions = () => definitions ??= fetch(config.definitionsUrl).then((response) => response.json());
+-const getDefinition = async (anchor) => (await loadDefinitions())[anchor];
++const definitionsByPage = /* @__PURE__ */ new Map();
++/** Fetches a glossary page's definitions on the first call (not on page load) and reuses them afterwards. */
++const loadDefinitions = (glossaryPage) => {
++	const url = `${glossaryPage.replace(/\/?$/, "/")}definitions.json`;
++	if (!definitionsByPage.has(url)) definitionsByPage.set(url, fetch(url).then((response) => response.json()));
++	return definitionsByPage.get(url);
++};
++const getDefinition = async (anchor, glossaryPage) => (await loadDefinitions(glossaryPage))[anchor];
+ export { getDefinition };
+diff --git a/dist/client/glossary-popover.js b/dist/client/glossary-popover.js
+index 412b321e194c4a038c745eaa9840f5201ebd0ab8..e26879d40f65891c14dda68160fea7c0840053c8 100644
+--- a/dist/client/glossary-popover.js
++++ b/dist/client/glossary-popover.js
+@@ -31,7 +31,7 @@ const createGlossaryPopover = () => {
+ 	};
+ 	const show = async (link) => {
+ 		const { hash, pathname } = new URL(link.href);
+-		const definition = await getDefinition(hash.slice(1));
++		const definition = await getDefinition(hash.slice(1), pathname);
+ 		if (!definition || currentLink !== link) return;
+ 		element.replaceChildren(...createPopoverContent(definition, pathname));
+ 		if (!element.isConnected) document.body.append(element);
+diff --git a/dist/index.d.ts b/dist/index.d.ts
+index 1a59656b71468e85141144db3669b94916d9172e..594f6822f631b81ca76aacafae92f7b24b42ed6d 100644
+--- a/dist/index.d.ts
++++ b/dist/index.d.ts
+@@ -1,7 +1,7 @@
+ import { StarlightPlugin } from "@astrojs/starlight/types";
+ export type StarlightStaticGlossaryOptions = {
+   /** Path of the glossary JSON file, relative to the project root, e.g. `"./src/data/glossary.json"`. */
+-  data: string;
++  data: string | ({ root: string } & Record<string, string>);
+   /** Path of the generated glossary page (per locale). Default: `"glossary"`. */
+   page?: string;
+   /** Show each entry's aliases on the glossary page. Default: `true`. */
+diff --git a/dist/index.js b/dist/index.js
+index 1523c845bbbcd315a1775caadc97ba614165df5e..4d4d82386e3917fb0c285bfd37b5c2b4ae1e7fe0 100644
+--- a/dist/index.js
++++ b/dist/index.js
+@@ -31,27 +31,36 @@ function starlightStaticGlossary(options) {
+ 							logger.warn(`Glossary terms won't be linked: the "${processor.name}" Markdown processor is not supported.`);
+ 							return;
+ 						}
+-						const dataFile = new URL(options.data, config.root);
+-						const entries = loadGlossaryFile(dataFile);
+-						const findTerms = createTermFinder(entries);
+ 						const locales = getLocales(starlightConfig);
+ 						const urls = createGlossaryUrls(config, options.page);
+ 						const localePathByLang = new Map(locales.map(({ lang, path }) => [lang, path]));
++						// Patched: `data` may map Starlight locale keys ("root", "id", ...) to their own glossary file.
++						const dataByLocale = typeof options.data === "string" ? { root: options.data } : options.data;
++						if (!dataByLocale.root) throw new Error(`starlight-static-glossary: "data" needs a "root" entry for the default locale.`);
++						const dataFiles = [];
++						const glossaryByPath = new Map(locales.map(({ path }) => {
++							const dataFile = new URL(dataByLocale[path || "root"] ?? dataByLocale.root, config.root);
++							dataFiles.push(dataFile);
++							const entries = loadGlossaryFile(dataFile);
++							return [path, { entries, findTerms: createTermFinder(entries) }];
++						}));
++						const localePathOf = (fileURL) => fileURL ? localePathByLang.get(absolutePathToLang(fileURLToPath(fileURL))) ?? "" : "";
+ 						processor.options.hastPlugins.push(createLinkTermsPlugin({
+-							entries,
+-							findTerms,
+-							glossaryPageFor: (fileURL) => urls.page(fileURL ? localePathByLang.get(absolutePathToLang(fileURLToPath(fileURL))) ?? "" : "")
++							entries: [...glossaryByPath.values()].flatMap(({ entries }) => entries),
++							glossaryFor: (fileURL) => {
++								const path = localePathOf(fileURL);
++								return { findTerms: (glossaryByPath.get(path) ?? glossaryByPath.get("")).findTerms, glossaryPage: urls.page(path) };
++							}
+ 						}));
+ 						const pageData = {
+-							entries: entries.map((entry) => ({
++							entriesByLocale: Object.fromEntries([...glossaryByPath].map(([path, { entries, findTerms }]) => [path, entries.map((entry) => ({
+ 								...entry,
+ 								definition: splitDefinition(entry, findTerms)
+-							})),
++							}))])),
+ 							localeParams: locales.map(({ path }) => path || null),
+ 							showAliases: options.showAliases ?? true
+ 						};
+ 						const clientConfig = {
+-							definitionsUrl: urls.definitions,
+ 							learnMoreLabels: Object.fromEntries(locales.map(({ lang }) => [lang, useTranslations(lang)("starlightStaticGlossary.learnMore")]))
+ 						};
+ 						const virtualModules = {
+@@ -65,7 +74,7 @@ function starlightStaticGlossary(options) {
+ 						});
+ 						injectRoute({
+ 							entrypoint: `${NAME}/routes/definitions.json`,
+-							pattern: `/${urls.pagePath}/definitions.json`,
++							pattern: `/[...locale]/${urls.pagePath}/definitions.json`,
+ 							prerender: true
+ 						});
+ 						injectRoute({
+@@ -74,8 +83,8 @@ function starlightStaticGlossary(options) {
+ 							prerender: true
+ 						});
+ 						injectScript("page", `import '${NAME}/client';`);
+-						const dataPath = fileURLToPath(dataFile);
+-						addWatchFile(dataFile);
++						const dataPaths = new Set(dataFiles.map((file) => fileURLToPath(file)));
++						for (const file of dataFiles) addWatchFile(file);
+ 						updateConfig({ vite: {
+ 							optimizeDeps: { exclude: [NAME] },
+ 							plugins: [{
+@@ -87,7 +96,7 @@ function starlightStaticGlossary(options) {
+ 								resolveId: (id) => id in virtualModules ? `\0${id}` : void 0
+ 							}, {
+ 								enforce: "pre",
+-								hotUpdate: ({ file }) => file === dataPath ? [] : void 0,
++								hotUpdate: ({ file }) => dataPaths.has(file) ? [] : void 0,
+ 								name: `${NAME}:skip-reload-before-restart`
+ 							}],
+ 							ssr: { noExternal: [NAME] }
+diff --git a/dist/lib/link-terms.js b/dist/lib/link-terms.js
+index ac0353fecb007ed440e8be9331f02e05644c7aeb..53fab28c6ea6df0eb3f5d30a52047d4babff7456 100644
+--- a/dist/lib/link-terms.js
++++ b/dist/lib/link-terms.js
+@@ -43,13 +43,13 @@ const createLink = (href, label) => ({
+ * Sätteri hast plugin that links every glossary term in Markdown/MDX content to its glossary entry,
+ * e.g. "a content collection" becomes `a <a class="static-glossary-term" href="/glossary/#term-content-collection">content collection</a>`.
+ */
+-const createLinkTermsPlugin = ({ entries, findTerms, glossaryPageFor }) => defineHastPlugin({
++const createLinkTermsPlugin = ({ entries, glossaryFor }) => defineHastPlugin({
+ 	glossary: entries,
+ 	name: "starlight-static-glossary",
+ 	text(node, ctx) {
++		const { findTerms, glossaryPage } = glossaryFor(ctx.fileURL);
+ 		const matches = findTerms(node.value);
+ 		if (matches.length === 0 || isOptedOut(ctx) || isInsideIgnoredElement(node, ctx)) return;
+-		const glossaryPage = glossaryPageFor(ctx.fileURL);
+ 		const replacementNodes = [];
+ 		let cursor = 0;
+ 		for (const { end, entry, start } of matches) {
+diff --git a/dist/routes/Glossary.astro b/dist/routes/Glossary.astro
+index c72475d0f9a8f5131a6174845d03fd5bd969604e..96df78dda1d40615f92e59c4483aad988ddb811c 100644
+--- a/dist/routes/Glossary.astro
++++ b/dist/routes/Glossary.astro
+@@ -10,11 +10,12 @@ export const getStaticPaths = () =>
+   }));
+ 
+ const { t } = Astro.locals;
++const entries = pageData.entriesByLocale[Astro.params.locale ?? ""] ?? pageData.entriesByLocale[""];
+ ---
+ 
+ <StarlightPage frontmatter={{ title: t("starlightStaticGlossary.title") }}>
+   <dl class="static-glossary">
+-    {pageData.entries.map((entry) => (
++    {entries.map((entry) => (
+       <>
+         <dt id={entry.anchor}>{entry.term}</dt>
+ 
+diff --git a/dist/routes/definitions.json.js b/dist/routes/definitions.json.js
+index d75835274dead8fbebfff048d1d77d5ac87a91bf..3f939f388ebae50e9d9af531f05bfac595756319 100644
+--- a/dist/routes/definitions.json.js
++++ b/dist/routes/definitions.json.js
+@@ -1,12 +1,14 @@
+ import pageData from "virtual:starlight-static-glossary/page-data";
+ // src/routes/definitions.json.ts
+ /** Definitions by anchor, fetched by the popover script on the first hover. */
+-const GET = () => {
+-	const definitions = Object.fromEntries(pageData.entries.map(({ anchor, definition, moreHref, term }) => [anchor, {
++const getStaticPaths = () => pageData.localeParams.map((locale) => ({ params: { locale: locale ?? undefined } }));
++const GET = ({ params }) => {
++	const entries = pageData.entriesByLocale[params.locale ?? ""] ?? pageData.entriesByLocale[""];
++	const definitions = Object.fromEntries(entries.map(({ anchor, definition, moreHref, term }) => [anchor, {
+ 		definition,
+ 		moreHref,
+ 		term
+ 	}]));
+ 	return Response.json(definitions);
+ };
+-export { GET };
++export { GET, getStaticPaths };
+diff --git a/dist/routes/glossary.md.js b/dist/routes/glossary.md.js
+index 18271d9305ddb0878161b3dff1f78e629ad17c09..5b11a35aead0f6f6c5d57d7cb6c9a9a6671c3795 100644
+--- a/dist/routes/glossary.md.js
++++ b/dist/routes/glossary.md.js
+@@ -2,7 +2,7 @@ import pageData from "virtual:starlight-static-glossary/page-data";
+ import { toGlossaryMarkdown } from "../lib/markdown.js";
+ // src/routes/glossary.md.ts
+ /** The glossary as Markdown for LLMs, in the default locale's language. */
+-const GET = ({ locals: { t } }) => new Response(toGlossaryMarkdown(pageData.entries, {
++const GET = ({ locals: { t } }) => new Response(toGlossaryMarkdown(pageData.entriesByLocale[""], {
+ 	aliases: t("starlightStaticGlossary.aliases"),
+ 	learnMore: t("starlightStaticGlossary.learnMore"),
+ 	title: t("starlightStaticGlossary.title")

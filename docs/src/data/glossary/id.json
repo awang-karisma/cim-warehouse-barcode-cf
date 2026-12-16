@@ -1,0 +1,73 @@
+{
+  "Stok Opname": {
+    "definition": "Penghitungan fisik barang di gudang, dibandingkan dengan jumlah yang tercatat di pembukuan.",
+    "aliases": ["stok opname", "Stock Opname"]
+  },
+  "Sesi Opname": {
+    "definition": "Satu Stok Opname untuk tepat satu gudang, berdasarkan satu Snapshot.",
+    "aliases": ["sesi opname", "sesi"]
+  },
+  "Snapshot": "Jumlah yang seharusnya ada untuk setiap barang di satu gudang pada satu waktu, diimpor dari file untuk memulai Sesi Opname.",
+  "Baris Opname": {
+    "definition": "Satu barang dalam Sesi Opname, berisi jumlah acuan dari Snapshot dan jumlah yang sudah dihitung.",
+    "aliases": ["baris opname"]
+  },
+  "Pemindaian": {
+    "definition": "Satu kali pindai yang menambah jumlah terhitung pada Baris Opname.",
+    "aliases": ["pemindaian"]
+  },
+  "Mode Buta": {
+    "definition": "Pengaturan Sesi Opname yang menyembunyikan jumlah acuan setiap Baris Opname dari penghitung, agar hasil hitung tidak terpengaruh catatan pembukuan.",
+    "aliases": ["mode buta"]
+  },
+  "Pengeluaran Tertunda": {
+    "definition": "Jumlah barang yang sudah keluar dari gudang dengan surat jalan yang disetujui tetapi belum dibukukan, sehingga masih dihitung sebagai stok dalam Sesi Opname.",
+    "aliases": ["pengeluaran tertunda"]
+  },
+  "Tipe Pelacakan": {
+    "definition": "Cara membedakan unit barang secara fisik: Tidak Ada, Lot, atau Seri, atau Belum Dipilih sampai ada yang memilih. Tipe ini milik barangnya, bukan kategorinya, jadi alat kesehatan bisa saja memakai Lot.",
+    "aliases": ["tipe pelacakan"]
+  },
+  "Nomor Lot": {
+    "definition": "Nomor batch produksi yang sama untuk semua unit yang dibuat bersamaan; umum untuk barang habis pakai.",
+    "aliases": ["nomor lot", "LOT"]
+  },
+  "Nomor Seri": {
+    "definition": "Nomor yang menandai tepat satu unit; umum untuk alat kesehatan.",
+    "aliases": ["nomor seri"]
+  },
+  "Entri Pelacakan": {
+    "definition": "Satu Nomor Lot atau Nomor Seri yang dicatat pada Baris Opname beserta jumlah yang dihitung untuknya; jumlah untuk Nomor Seri selalu satu.",
+    "aliases": ["entri pelacakan"]
+  },
+  "Media": "Lembar atau gulungan fisik tempat label dicetak, misalnya lembar stiker A4 atau gulungan thermal.",
+  "Tata Letak Label": {
+    "definition": "Susunan elemen (barcode, nama barang, harga, dan lainnya) di dalam satu label.",
+    "aliases": ["tata letak label"]
+  },
+  "Preset Cetak": {
+    "definition": "Gabungan Media, susunan label di atasnya, dan Tata Letak Label yang disimpan dan dipilih sebelum mencetak; bawaan atau dibuat staf.",
+    "aliases": ["preset cetak", "preset"]
+  },
+  "Templat Tata Letak Label": {
+    "definition": "Tata Letak Label tersimpan yang bisa dipakai ulang di berbagai Preset Cetak.",
+    "aliases": ["templat tata letak label", "templat tata letak"]
+  },
+  "Antrean Cetak": {
+    "definition": "Daftar barang, masing-masing dengan jumlah label, yang menunggu dicetak.",
+    "aliases": ["antrean cetak"]
+  },
+  "Pekerjaan Cetak": {
+    "definition": "Antrean Cetak yang dicetak dengan satu Preset Cetak pilihan; perubahan khusus untuk pekerjaan ini tidak mengubah Preset Cetak yang tersimpan.",
+    "aliases": ["pekerjaan cetak"]
+  },
+  "Batch Cetak": {
+    "definition": "Rentang lembar utuh dari satu Pekerjaan Cetak yang dikirim ke printer sekaligus, dijaga cukup kecil agar browser dapat mencetak dengan andal.",
+    "aliases": ["batch cetak", "batch"]
+  },
+  "Slot": "Satu posisi label pada lembar Media.",
+  "Slot Dilewati": {
+    "definition": "Slot di awal lembar pertama yang dibiarkan kosong karena lembar itu sudah pernah terpakai sebagian.",
+    "aliases": ["slot dilewati", "slot yang dilewati"]
+  }
+}

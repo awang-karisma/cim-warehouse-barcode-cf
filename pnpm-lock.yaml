@@ -9,6 +9,7 @@ overrides:
 
 patchedDependencies:
   read-excel-file@9.3.25: 4d19216040ddbe852196f95cf085ddf9ea8db156977da7ba6b21277459638ce3
+  starlight-static-glossary@0.3.0: caa2a0b0b8be1ea7da9d6ee2dbeef6ea9dc1536ba7bfb5ea416185d951fe752e
   write-excel-file@4.1.8: 76f02818eb02ba11926d2ddde240517efdee10d6af66f058a5c3d1dd872ae39f
 
 importers:
@@ -154,6 +155,9 @@ importers:
       astro:
         specifier: ^7.5.1
         version: 7.5.1(@astrojs/markdown-remark@7.4.0(supports-color@10.2.2))(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)
+      starlight-static-glossary:
+        specifier: 0.3.0
+        version: 0.3.0(patch_hash=caa2a0b0b8be1ea7da9d6ee2dbeef6ea9dc1536ba7bfb5ea416185d951fe752e)(@astrojs/starlight@0.43.3(@astrojs/markdown-remark@7.4.0(supports-color@10.2.2))(astro@7.5.1(@astrojs/markdown-remark@7.4.0(supports-color@10.2.2))(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))(supports-color@10.2.2)(typescript@7.0.2))(astro@7.5.1(@astrojs/markdown-remark@7.4.0(supports-color@10.2.2))(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
 
 packages:
 
@@ -4502,6 +4506,13 @@ packages:
 
   split2@1.0.0:
     resolution: {integrity: sha512-NKywug4u4pX/AZBB1FCPzZ6/7O+Xhz1qMVbzTvvKvikjO99oPN87SkK08mEY9P63/5lWjK+wgOOgApnTg5r6qg==}
+
+  starlight-static-glossary@0.3.0:
+    resolution: {integrity: sha512-yUZ+kto0RnW/1tLGlGbaXp+iSwTEZqbHyvxZqEJjjLHLRBYhhNROFlhXSpBGX4lR2pDv2N7XIQyEAGuse7cLiA==}
+    engines: {node: '>=24.0.0'}
+    peerDependencies:
+      '@astrojs/starlight': '>=0.43.2'
+      astro: '>=7.4.13'
 
   std-env@4.3.0:
     resolution: {integrity: sha512-OtU/EgQ1kIm5KwqQpBC6ZEMXrZRui11w8zgfTWp8cdO9B8OaPsbA8bTHO2P+HNo1VlUTGMVBwPhydu6poeXiag==}
@@ -9894,6 +9905,13 @@ snapshots:
   split2@1.0.0:
     dependencies:
       through2: 2.0.5
+
+  starlight-static-glossary@0.3.0(patch_hash=caa2a0b0b8be1ea7da9d6ee2dbeef6ea9dc1536ba7bfb5ea416185d951fe752e)(@astrojs/starlight@0.43.3(@astrojs/markdown-remark@7.4.0(supports-color@10.2.2))(astro@7.5.1(@astrojs/markdown-remark@7.4.0(supports-color@10.2.2))(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))(supports-color@10.2.2)(typescript@7.0.2))(astro@7.5.1(@astrojs/markdown-remark@7.4.0(supports-color@10.2.2))(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)):
+    dependencies:
+      '@astrojs/markdown-satteri': 0.4.10
+      '@astrojs/starlight': 0.43.3(@astrojs/markdown-remark@7.4.0(supports-color@10.2.2))(astro@7.5.1(@astrojs/markdown-remark@7.4.0(supports-color@10.2.2))(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))(supports-color@10.2.2)(typescript@7.0.2)
+      astro: 7.5.1(@astrojs/markdown-remark@7.4.0(supports-color@10.2.2))(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)
+      satteri: 0.11.7
 
   std-env@4.3.0: {}
 

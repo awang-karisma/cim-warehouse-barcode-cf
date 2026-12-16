@@ -2,6 +2,8 @@
 
 An internal warehouse workstation for printing barcode labels and running Stock Opname against an imported Snapshot.
 
+The user docs carry an English and an Indonesian copy of these terms in `docs/src/data/glossary/` (`en.json`, `id.json`); keep them in step with this file.
+
 ## Language
 
 ### Stock Opname
@@ -28,7 +30,7 @@ _Avoid_: Count, tap
 
 **Blind Mode**:
 An Opname Session setting that hides each Opname Line's expected quantity from the people counting, so the count is not influenced by what the books say.
-_Avoid_: Hidden mode, mode buta
+_Avoid_: Hidden mode
 
 **Pending Dispatch**:
 A quantity of an item that has physically left the warehouse on an approved delivery order the books have not yet posted, so it still counts as stock in the Opname Session.
