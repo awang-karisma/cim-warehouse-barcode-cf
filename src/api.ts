@@ -1,4 +1,5 @@
 import * as v from 'valibot';
+import { BARCODE_PAGE_GRANT } from './domain';
 import { BUILD_INFO } from './lib/version';
 import {
   createRole as repoCreateRole,
@@ -429,7 +430,7 @@ export async function getPageDesigns(): Promise<
   'use server';
   return executeAuthorizedCall(
     'getPageDesigns',
-    { mutation: false, permission: 'design:read' },
+    { mutation: false, permission: 'design:read', pagePermission: BARCODE_PAGE_GRANT },
     async ({ bindings }) => {
       const designs = await listDesigns(bindings.DB);
       return { designs };
@@ -443,7 +444,7 @@ export async function createPageDesign(
   'use server';
   return executeAuthorizedCall(
     'createPageDesign',
-    { mutation: true, permission: 'design:create' },
+    { mutation: true, permission: 'design:create', pagePermission: BARCODE_PAGE_GRANT },
     async ({ bindings }) => {
       const parsed = v.safeParse(PageDesignSchema, design);
       if (!parsed.success) {
@@ -465,7 +466,7 @@ export async function updatePageDesign(
   'use server';
   return executeAuthorizedCall(
     'updatePageDesign',
-    { mutation: true, permission: 'design:update' },
+    { mutation: true, permission: 'design:update', pagePermission: BARCODE_PAGE_GRANT },
     async ({ bindings }) => {
       const designId = requirePositiveInt(id, 'id');
       const parsed = v.safeParse(PageDesignSchema, design);
@@ -488,7 +489,7 @@ export async function deletePageDesign(
   'use server';
   return executeAuthorizedCall(
     'deletePageDesign',
-    { mutation: true, permission: 'design:delete' },
+    { mutation: true, permission: 'design:delete', pagePermission: BARCODE_PAGE_GRANT },
     async ({ bindings }) => {
       const designId = requirePositiveInt(id, 'id');
       await deleteDesign(bindings.DB, designId);
@@ -503,7 +504,7 @@ export async function getLabelLayoutPresets(): Promise<
   'use server';
   return executeAuthorizedCall(
     'getLabelLayoutPresets',
-    { mutation: false, permission: 'preset:read' },
+    { mutation: false, permission: 'preset:read', pagePermission: BARCODE_PAGE_GRANT },
     async ({ bindings }) => {
       const presets = await listPresets(bindings.DB);
       return { presets };
@@ -517,7 +518,7 @@ export async function createLabelLayoutPreset(
   'use server';
   return executeAuthorizedCall(
     'createLabelLayoutPreset',
-    { mutation: true, permission: 'preset:create' },
+    { mutation: true, permission: 'preset:create', pagePermission: BARCODE_PAGE_GRANT },
     async ({ bindings }) => {
       const parsed = v.safeParse(PresetSchema, preset);
       if (!parsed.success) {
@@ -536,7 +537,7 @@ export async function updateLabelLayoutPreset(
   'use server';
   return executeAuthorizedCall(
     'updateLabelLayoutPreset',
-    { mutation: true, permission: 'preset:update' },
+    { mutation: true, permission: 'preset:update', pagePermission: BARCODE_PAGE_GRANT },
     async ({ bindings }) => {
       const presetId = requirePositiveInt(id, 'id');
       const parsed = v.safeParse(PresetSchema, preset);
@@ -555,7 +556,7 @@ export async function deleteLabelLayoutPreset(
   'use server';
   return executeAuthorizedCall(
     'deleteLabelLayoutPreset',
-    { mutation: true, permission: 'preset:delete' },
+    { mutation: true, permission: 'preset:delete', pagePermission: BARCODE_PAGE_GRANT },
     async ({ bindings }) => {
       const presetId = requirePositiveInt(id, 'id');
       await deletePreset(bindings.DB, presetId);

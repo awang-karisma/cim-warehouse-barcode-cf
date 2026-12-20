@@ -17,6 +17,7 @@ import {
 import { useAuth } from '~/auth';
 import {
   BARCODE_HEIGHT,
+  BARCODE_PAGE_GRANT,
   BARCODE_SYMBOLOGY,
   FONT_SIZE,
   QTY_MODE,
@@ -346,7 +347,7 @@ function createBarcodeWorkspaceState() {
   let deleting = false;
 
   const serverDesignsResult = createMemo(async () => {
-    if (!auth.hasPermission('design:read')) return { designs: [] as PageDesign[], error: null };
+    if (!auth.hasPermission(BARCODE_PAGE_GRANT) || !auth.hasPermission('design:read')) return { designs: [] as PageDesign[], error: null };
     const res = await getPageDesigns();
     return res.ok ? { designs: res.data.designs, error: null } : { designs: [] as PageDesign[], error: res.message };
   });

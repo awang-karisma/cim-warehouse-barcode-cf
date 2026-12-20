@@ -1,4 +1,5 @@
 import 'server-only';
+import { BARCODE_PAGE_GRANT } from '../domain';
 import { isBarcodeQueueRow } from '../lib/barcode-queue-row';
 import { DomainError } from './auth-repository';
 import type { WorkerBindings } from './env';
@@ -68,7 +69,7 @@ export async function handleBarcodeQueueSync(request: Request, bindings: WorkerB
     const method = request.method.toUpperCase();
     if (method !== 'GET' && method !== 'POST') return respond({ error: 'Method not allowed' }, 405);
     if (method === 'POST') assertSameOriginMutation(request);
-    const user = await authorizeWarehouse(request, bindings, headers, 'label_print_manual:read');
+    const user = await authorizeWarehouse(request, bindings, headers, BARCODE_PAGE_GRANT);
     if (isAuthBypassEnabled(bindings) && !['localhost', '127.0.0.1', '[::1]'].includes(new URL(request.url).hostname)) throw new DomainError(403, 'Cloud copy requires authenticated access');
     const owner = user.email.trim().toLowerCase();
     if (!owner) throw new DomainError(401, 'Not authenticated');

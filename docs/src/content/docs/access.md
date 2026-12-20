@@ -15,16 +15,24 @@ To approve users, you need **Create** or **Update** permission for User Manageme
 
 ## Set up a role
 
-In **Role Management** (`/admin/roles`), select a role or choose **Create Role**. Enter a name and description, then save. Use the permission table to turn on only what the role needs.
+In **Role Management** (`/admin/roles`), select a role or choose **Create Role**. Enter a name and description, then save. The permission matrix has **Create**, **Read**, **Update**, **Delete**, and **Active** columns. Turn on only the available permissions the role needs; unavailable cells have no toggle.
 
 | To let users… | Turn on |
 | --- | --- |
-| Open the label printing workspace | Barcode Printer → Read |
-| See stock sessions | Stock Opname → Read |
-| Import files, count stock and complete sessions | Stock Opname → Write as well |
-| Reopen a completed session | Stock Opname → Review as well |
-| Download the stock results | Stock Opname → Export as well |
+| Open the label printing workspace | Barcode Printer → Active (page access) |
+| See sessions you created | Stock Opname → Own Runs → Read |
+| See all sessions, including your own | Stock Opname → All Runs → Read |
+| Import files, count stock and complete sessions | Stock Opname → Import & Count → Active, plus visibility |
+| Take over an active counting lock | Stock Opname → Override Lock → Active, plus Import & Count → Active and visibility |
+| Reopen a completed session | Stock Opname → Review → Active, plus visibility |
+| Download the stock results | Stock Opname → Export → Active, plus visibility |
+| Delete your own visible session | No additional permission |
+| Delete another user's visible session | Stock Opname → All Runs → Delete, plus All Runs → Read |
 
-Saved label designs have their own permissions under **Page Designs** and **Label Presets**. **RBAC Template** (`/admin/rbac-template`) is an example page for developers. You can't change permissions there.
+These permissions are independent: All Runs → Read alone opens Stock Opname and includes your own sessions. All Runs → Delete does not grant visibility. Deleting your own visible session is implicit and has no separate toggle. Review alone does not allow taking over an active lock; Override Lock also requires Import & Count and visibility. The built-in user can delete their own visible sessions; the built-in admin has All Runs → Read and Override Lock → Active. On upgrade, existing Delete grants become All Runs → Delete, but existing read grants are not widened.
 
-Choose **Save Permissions**, then refresh the page and check the table. A change applies to everyone who has that role. You can't change the permissions of the guest and superadmin roles. Before you delete a role, move its users to another role.
+**Barcode Printer → Active** controls access to the workspace. **Page Designs** and **Label Presets** have separate permissions for saved designs and presets. Turning off page access does not change those permissions; they remain saved and are effective only while the page is active. You can edit them while page access is inactive.
+
+**RBAC Template** (`/admin/rbac-template`) is an example page for developers. You can't change permissions there.
+
+Choose **Save Permissions**, then refresh the page and check the permissions. A change applies to everyone who has that role. You can't change the permissions of the guest and superadmin roles. Before you delete a role, move its users to another role.

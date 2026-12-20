@@ -1,6 +1,7 @@
 import { type ParentComponent, Show } from 'solid-js';
 import { useAuth } from '~/auth';
 import { Alert, AlertDescription, AlertTitle } from '~/components/ui/alert';
+import { BARCODE_PAGE_GRANT } from '~/domain';
 import { useI18n } from '~/i18n';
 
 export const LabelPrintRouteGuard: ParentComponent = (props) => {
@@ -9,7 +10,7 @@ export const LabelPrintRouteGuard: ParentComponent = (props) => {
 
   return (
     <Show
-      when={auth.hasPermission('label_print_manual:read')}
+      when={auth.hasPermission(BARCODE_PAGE_GRANT)}
       fallback={
         <Alert variant="destructive" class="m-6">
           <AlertTitle>{t('labelPrinting.accessDeniedTitle')}</AlertTitle>
