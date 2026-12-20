@@ -97,3 +97,18 @@ _Avoid_: Cell, sticker, position
 **Skipped Slots**:
 The Slots at the start of the first sheet left empty because that sheet was partly used before.
 _Avoid_: Offset, used slots
+
+**Helper**:
+A program on a Print Station that passes a finished Print Batch from the web app to the Label Printer unchanged.
+
+**Print Station**:
+The computer running the web app with a Label Printer connected to it.
+
+**Label Printer**:
+A USB printer at a Print Station that prints labels from a Label Roll.
+
+**Label Roll**:
+Roll media with one or more labels side by side; A4 sticker sheets and audit sheets are not Label Rolls.
+
+**Media Tracking**:
+How the Label Printer finds the start of each label row on a Label Roll: continuous, gap or black mark. It is part of a Print Preset.

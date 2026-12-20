@@ -71,5 +71,10 @@
   "Slot Dilewati": {
     "definition": "Slot di awal lembar pertama yang dibiarkan kosong karena lembar itu sudah pernah terpakai sebagian.",
     "aliases": ["slot dilewati", "slot yang dilewati"]
-  }
+  },
+  "Helper": "Program pendamping di Stasiun Cetak yang meneruskan Batch Cetak dari aplikasi web ke Printer Label tanpa mengubahnya.",
+  "Stasiun Cetak": "Komputer yang membuka aplikasi web dan terhubung ke satu Printer Label.",
+  "Printer Label": "Printer USB di Stasiun Cetak yang mencetak label dari Rol Label.",
+  "Rol Label": "Media berbentuk gulungan, dengan satu label atau lebih berdampingan. Lembar stiker A4 dan lembar audit bukan Rol Label.",
+  "Deteksi Media": "Cara Printer Label menemukan awal setiap baris label pada Rol Label: kontinu, celah, atau tanda hitam. Bagian dari Preset Cetak."
 }

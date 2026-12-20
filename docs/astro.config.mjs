@@ -41,12 +41,12 @@ export default defineConfig({
         {
           label: 'Administration',
           translations: { id: 'Administrasi' },
-          items: ['access', 'troubleshooting'],
+          items: ['access', 'setup/install-helper', 'troubleshooting'],
         },
         {
           label: 'Development & deployment',
           translations: { id: 'Pengembangan & penerapan' },
-          items: ['setup/local', 'setup/cloudflare', 'setup/migrations', 'setup/docker'],
+          items: ['setup/local', 'setup/cloudflare', 'setup/migrations', 'setup/docker', 'setup/connect-helper'],
         },
       ],
     }),
