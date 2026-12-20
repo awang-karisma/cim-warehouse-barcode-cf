@@ -3,7 +3,7 @@ title: "Physical counts"
 description: "Scan items, fix a wrong total and hand a session over to someone else."
 ---
 
-Open an active [stock session](../sessions/). You need **Write** permission. To prevent double counting, only one browser can edit a session at a time. That browser holds the session lock. If someone else holds the lock, agree on a handover with them before you choose **Take over**.
+Open a visible active [Opname Session](../sessions/). You need **Write** permission. To prevent double counting, only one operator and browser hold the Counting Lock and can edit at a time. The holder need not be the Session Creator. Taking over an active lock, even in another tab of the same account, requires **Write** and **Override Lock**; **Review** alone is not enough. Agree on a handover before choosing **Take over**.
 
 ## Scan items
 

@@ -47,6 +47,7 @@ export interface CountingStepProps {
   session: StockCountSessionDetail | StockCountSessionHeader;
   lines: StockCountLine[];
   canWrite: boolean;
+  canTakeOver: boolean;
   canReview: boolean;
   canPrint: boolean;
   scanQueue: Array<{ code: string; qty: string }>;
@@ -234,7 +235,7 @@ export const CountingStep: Component<CountingStepProps> = (props) => {
               })}
             </span>
           </span>
-          <Show when={props.canWrite}>
+          <Show when={props.canTakeOver}>
             <Button
               type="button"
               variant="outline"

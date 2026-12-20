@@ -48,39 +48,37 @@ export type LabelPrintPage = keyof typeof LABEL_PRINT_RESOURCES;
 export const PERMISSION_RESOURCES = {
   design: { label: 'Page Designs', verbs: ['read', 'create', 'update', 'delete'] },
   preset: { label: 'Label Presets', verbs: ['read', 'create', 'update', 'delete'] },
-  opname: { label: 'Stock Opname', verbs: ['read', 'write', 'review', 'export'] },
+  opname: { label: 'Stock Opname', verbs: ['read', 'read-all', 'write', 'delete-all', 'override-lock', 'review', 'export'] },
   [LABEL_PRINT_RESOURCES.manual]: { label: 'Barcode Printer', verbs: ['read'] },
   user: { label: 'User Management', verbs: ['read', 'create', 'update', 'delete'] },
   role: { label: 'Role Management', verbs: ['read', 'create', 'update', 'delete'] },
   system: { label: 'System', verbs: ['read'] },
 } as const;
 
-export const ALL_PERMISSIONS = [
-  'design:read',
-  'design:create',
-  'design:update',
-  'design:delete',
-  'preset:read',
-  'preset:create',
-  'preset:update',
-  'preset:delete',
-  'opname:read',
-  'opname:write',
-  'opname:review',
-  'opname:export',
-  'label_print_manual:read',
-  'user:read',
-  'user:create',
-  'user:update',
-  'user:delete',
-  'role:read',
-  'role:create',
-  'role:update',
-  'role:delete',
-  'system:read',
-] as const;
+export type Permission = {
+  [Resource in keyof typeof PERMISSION_RESOURCES]: `${Resource}:${(typeof PERMISSION_RESOURCES)[Resource]['verbs'][number]}`;
+}[keyof typeof PERMISSION_RESOURCES];
 
-export type Permission = (typeof ALL_PERMISSIONS)[number];
+export const BARCODE_PAGE_GRANT = 'label_print_manual:read' satisfies Permission;
+
+// Page ordering and resource ownership for the permission matrix. Resources not
+// listed here (such as system) remain standalone permissions.
+export const PERMISSION_PAGES = [
+  { id: 'barcode', labelKey: 'nav.barcodePrinter', activation: BARCODE_PAGE_GRANT, resources: ['label_print_manual', 'design', 'preset'] },
+  { id: 'opname', labelKey: 'nav.opname', resources: ['opname'] },
+  { id: 'user', labelKey: 'nav.userManagement', resources: ['user'] },
+  { id: 'role', labelKey: 'nav.roleManagement', resources: ['role'] },
+] as const satisfies readonly {
+  id: string;
+  labelKey: string;
+  activation?: Permission;
+  resources: readonly (keyof typeof PERMISSION_RESOURCES)[];
+}[];
+
+// Object.entries loses the relationship between each resource and its verbs.
+export const ALL_PERMISSIONS: readonly Permission[] = Object.entries(PERMISSION_RESOURCES).flatMap(
+  ([resource, { verbs }]) => verbs.map((verb) => `${resource}:${verb}`),
+) as Permission[];
 
 const PERMISSION_SET = new Set<string>(ALL_PERMISSIONS);
 

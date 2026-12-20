@@ -7,6 +7,7 @@ import {
   stockCodeKey,
 } from '../../lib/stock-quantity';
 import type {
+  SessionStatus,
   StockCountExportRowsResponse,
   StockCountImportResponse,
   StockCountItem,
@@ -86,6 +87,7 @@ function generateLockToken(): string {
 function toSessionHeader(
   row: SessionRow,
   suppliedToken?: string,
+  actor?: string,
 ): StockCountSessionHeader {
   return {
     id: row.id,
@@ -96,7 +98,12 @@ function toSessionHeader(
     revision: row.revision,
     blind_mode: row.blind_mode !== 0,
     locked_by: row.locked_by,
-    is_lock_owner: Boolean(suppliedToken && suppliedToken === row.lock_token),
+    is_lock_owner: Boolean(
+      suppliedToken &&
+      suppliedToken === row.lock_token &&
+      actor &&
+      row.locked_by.toLowerCase() === actor.toLowerCase(),
+    ),
     created_by: row.created_by,
     created_at: toUtcRfc3339(row.created_at),
     updated_at: toUtcRfc3339(row.updated_at),
@@ -189,6 +196,10 @@ const SESSION_SELECT_SQL = `SELECT id, warehouse_name, snapshot_at, source_filen
 FROM stock_count_sessions
 WHERE id = ?
 LIMIT 1`;
+const SCOPED_SESSION_SELECT_SQL = SESSION_SELECT_SQL.replace(
+  'WHERE id = ?',
+  'WHERE id = ? AND (? = 1 OR (? = 1 AND created_by COLLATE NOCASE = ?))',
+);
 
 function sessionDetailReadStmts(
   db: D1Database,
@@ -277,6 +288,7 @@ function assembleDetailFromBatch(
   startIndex: number,
   suppliedToken?: string,
   unredact?: boolean,
+  actor?: string,
 ): StockCountSessionDetail {
   const sessionRow = (results[startIndex].results?.[0] ?? null) as SessionRow | null;
   if (!sessionRow) {
@@ -290,7 +302,7 @@ function assembleDetailFromBatch(
     blindMode,
   );
   return {
-    ...toSessionHeader(sessionRow, suppliedToken),
+    ...toSessionHeader(sessionRow, suppliedToken, actor),
     lines,
   };
 }
@@ -388,36 +400,55 @@ export async function importStockCountSession(
   }
 
   return {
-    session: toSessionHeader(row, lockToken),
+    session: toSessionHeader(row, lockToken, metadata.actor),
     lock_token: lockToken,
   };
+}
+
+export async function assertStockSessionVisible(
+  db: D1Database,
+  sessionId: number,
+  actor: string,
+  canReadOwn: boolean,
+  canReadAll: boolean,
+): Promise<void> {
+  const row = await db
+    .prepare(
+      `SELECT id FROM stock_count_sessions
+       WHERE id = ? AND (? = 1 OR (? = 1 AND created_by COLLATE NOCASE = ?))`,
+    )
+    .bind(sessionId, canReadAll ? 1 : 0, canReadOwn ? 1 : 0, actor)
+    .first();
+  if (!row) {
+    throw new DomainError(404, 'stock count session or line not found');
+  }
 }
 
 export async function listStockCountSessions(
   db: D1Database,
   page: number,
-  lockToken?: string,
+  lockToken: string | undefined,
+  scope: { actor: string; readAll: boolean },
 ): Promise<StockCountSessionListResponse> {
   const safePage = Number.isInteger(page) && page >= 1 ? page : 1;
   const offset = (safePage - 1) * PAGE_SIZE;
 
-  const res = await db
-    .prepare(
-      `SELECT id, warehouse_name, snapshot_at, source_filename, status, blind_mode,
+  const sql = `SELECT id, warehouse_name, snapshot_at, source_filename, status, blind_mode,
               revision, locked_by, lock_token, mutation_nonce, locked_at, created_by,
               created_at, updated_at
        FROM stock_count_sessions
-       ORDER BY id DESC
-       LIMIT ? OFFSET ?`,
-    )
-    .bind(PAGE_SIZE + 1, offset)
-    .all<SessionRow>();
+       ${!scope.readAll ? 'WHERE created_by COLLATE NOCASE = ?' : ''}
+       ORDER BY id DESC LIMIT ? OFFSET ?`;
+  const stmt = db.prepare(sql);
+  const res = await (scope.readAll
+    ? stmt.bind(PAGE_SIZE + 1, offset)
+    : stmt.bind(scope.actor, PAGE_SIZE + 1, offset)).all<SessionRow>();
 
   const rows = res.results ?? [];
   const hasMore = rows.length > PAGE_SIZE;
   const slice = hasMore ? rows.slice(0, PAGE_SIZE) : rows;
   return {
-    items: slice.map((r) => toSessionHeader(r, lockToken)),
+    items: slice.map((r) => toSessionHeader(r, lockToken, scope.actor)),
     has_more: hasMore,
   };
 }
@@ -426,10 +457,12 @@ export async function getStockCountSessionDetail(
   db: D1Database,
   sessionId: number,
   lockToken?: string,
-  options?: { unredact?: boolean },
+  options?: { unredact?: boolean; actor?: string },
 ): Promise<StockCountSessionDetail> {
   const results = await db.batch(sessionDetailReadStmts(db, sessionId));
-  return assembleDetailFromBatch(results, 0, lockToken, options?.unredact);
+  return assembleDetailFromBatch(
+    results, 0, lockToken, options?.unredact, options?.actor,
+  );
 }
 
 export async function getStockCountExportRows(
@@ -572,7 +605,8 @@ export async function scanStockCount(
   scannedCode: string,
   actor: string,
   lockToken: string | undefined,
-  quantityText?: string,
+  quantityText: string | undefined,
+  scope: { readOwn: boolean; readAll: boolean; canWrite: boolean },
 ): Promise<StockCountLine> {
   const code = scannedCode.trim();
   if (!code) {
@@ -593,7 +627,9 @@ export async function scanStockCount(
 
   for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
     const [sessionRes, lineRes] = await db.batch([
-      db.prepare(SESSION_SELECT_SQL).bind(sessionId),
+      db
+        .prepare(SCOPED_SESSION_SELECT_SQL)
+        .bind(sessionId, scope.readAll ? 1 : 0, scope.readOwn ? 1 : 0, actor),
       db
         .prepare(
           `SELECT id, session_id, line_order, code_key, item_code, item_name, unit,
@@ -610,6 +646,9 @@ export async function scanStockCount(
     const session = (sessionRes.results?.[0] ?? null) as SessionRow | null;
     if (!session) {
       throw new DomainError(404, 'stock count session or line not found');
+    }
+    if (!scope.canWrite) {
+      throw new DomainError(403, 'Insufficient permissions');
     }
     assertActiveLease(session, actor, lockToken);
 
@@ -1082,7 +1121,6 @@ export async function takeoverStockCountSession(
   db: D1Database,
   sessionId: number,
   actor: string,
-  isReviewer: boolean,
 ): Promise<StockCountSessionMutationResponse> {
   for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
     const session = await db
@@ -1096,16 +1134,6 @@ export async function takeoverStockCountSession(
     if (session.status === 'completed') {
       throw new DomainError(409, 'stock count session is completed');
     }
-    if (
-      session.locked_by !== '' &&
-      session.locked_by.toLowerCase() !== actor.toLowerCase() &&
-      !isReviewer
-    ) {
-      throw new DomainError(
-        409,
-        'stock count session is locked by another operator',
-      );
-    }
 
     const newToken = generateLockToken();
     const newNonce = crypto.randomUUID();
@@ -1115,7 +1143,7 @@ export async function takeoverStockCountSession(
           `UPDATE stock_count_sessions
            SET locked_by = ?, lock_token = ?, mutation_nonce = ?,
                locked_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
-           WHERE id = ? AND mutation_nonce = ?`,
+           WHERE id = ? AND status = 'active' AND mutation_nonce = ?`,
         )
         .bind(actor, newToken, newNonce, sessionId, session.mutation_nonce),
       ...sessionDetailReadStmts(db, sessionId),
@@ -1126,7 +1154,7 @@ export async function takeoverStockCountSession(
     }
 
     return {
-      session: assembleDetailFromBatch(results, 1, newToken),
+      session: assembleDetailFromBatch(results, 1, newToken, false, actor),
       lock_token: newToken,
     };
   }
@@ -1167,7 +1195,7 @@ export async function setStockCountBlindMode(
       continue;
     }
 
-    return assembleDetailFromBatch(results, 1, lockToken);
+    return assembleDetailFromBatch(results, 1, lockToken, false, actor);
   }
 
   throw new DomainError(409, 'stock count session conflict');
@@ -1211,10 +1239,43 @@ export async function completeStockCountSession(
       continue;
     }
 
-    return assembleDetailFromBatch(results, 1, lockToken);
+    return assembleDetailFromBatch(results, 1, lockToken, false, actor);
   }
 
   throw new DomainError(409, 'stock count session conflict');
+}
+
+export async function deleteStockCountSession(
+  db: D1Database,
+  sessionId: number,
+  expectedStatus: SessionStatus,
+  scope: { actor: string; deleteAll: boolean },
+): Promise<void> {
+  const [deleted, remaining] = await db.batch([
+    db
+      .prepare(
+        `DELETE FROM stock_count_sessions
+         WHERE id = ? AND status = ? AND (? = 1 OR created_by COLLATE NOCASE = ?)`,
+      )
+      .bind(sessionId, expectedStatus, scope.deleteAll ? 1 : 0, scope.actor),
+    db
+      .prepare(
+        `SELECT created_by COLLATE NOCASE = ? AS is_creator
+         FROM stock_count_sessions WHERE id = ?`,
+      )
+      .bind(scope.actor, sessionId),
+  ]);
+
+  if ((deleted.meta?.changes ?? 0) === 0) {
+    if (remaining.results?.length) {
+      const row = remaining.results[0] as { is_creator: number };
+      if (!scope.deleteAll && !row.is_creator) {
+        throw new DomainError(403, 'Insufficient permissions');
+      }
+      throw new DomainError(409, 'stock count session conflict');
+    }
+    throw new DomainError(404, 'stock count session or line not found');
+  }
 }
 
 export async function reopenStockCountSession(
@@ -1248,7 +1309,7 @@ export async function reopenStockCountSession(
                mutation_nonce = ?,
                locked_at = CURRENT_TIMESTAMP,
                updated_at = CURRENT_TIMESTAMP
-           WHERE id = ? AND mutation_nonce = ?`,
+           WHERE id = ? AND status = 'completed' AND mutation_nonce = ?`,
         )
         .bind(actor, newToken, newNonce, sessionId, session.mutation_nonce),
       ...sessionDetailReadStmts(db, sessionId),
@@ -1259,7 +1320,7 @@ export async function reopenStockCountSession(
     }
 
     return {
-      session: assembleDetailFromBatch(results, 1, newToken),
+      session: assembleDetailFromBatch(results, 1, newToken, false, actor),
       lock_token: newToken,
     };
   }

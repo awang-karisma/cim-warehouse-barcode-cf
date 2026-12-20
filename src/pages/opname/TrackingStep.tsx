@@ -48,6 +48,7 @@ export interface TrackingStepProps {
   selectedLineId: number | null;
   onSelectLine: (id: number | null) => void;
   canWrite: boolean;
+  canTakeOver: boolean;
   canReview: boolean;
   canExport: boolean;
   isExporting: boolean;
@@ -929,7 +930,7 @@ export const TrackingStep: Component<TrackingStepProps> = (props) => {
               })}
             </span>
           </span>
-          <Show when={props.canWrite}>
+          <Show when={props.canTakeOver}>
             <Button
               type="button"
               variant="outline"

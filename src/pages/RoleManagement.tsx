@@ -47,7 +47,7 @@ import {
   CardHeader,
   CardTitle,
 } from '~/components/ui/card';
-import { Checkbox, CheckboxControl } from '~/components/ui/checkbox';
+import { Checkbox, CheckboxControl, CheckboxLabel } from '~/components/ui/checkbox';
 import {
   Dialog,
   DialogContent,
@@ -69,28 +69,67 @@ import {
   TextFieldInput,
   TextFieldLabel,
 } from '~/components/ui/text-field';
-import { PERMISSION_RESOURCES } from '~/domain';
+import { ALL_PERMISSIONS, PERMISSION_PAGES, PERMISSION_RESOURCES, type Permission } from '~/domain';
 import { useI18n } from '~/i18n';
 import { ApiError, unwrapWarehouseResult } from '~/lib/warehouse-result';
 import type { Role } from '~/types';
 
-type Verb =
-  | 'read'
-  | 'create'
-  | 'update'
-  | 'delete'
-  | 'write'
-  | 'review'
-  | 'export';
-const ALL_VERBS: Verb[] = [
-  'read',
-  'create',
-  'update',
-  'delete',
-  'write',
-  'review',
-  'export',
-];
+type MatrixColumn = 'create' | 'read' | 'update' | 'delete' | 'active';
+const MATRIX_COLUMNS: MatrixColumn[] = ['create', 'read', 'update', 'delete', 'active'];
+type MatrixRow = {
+  labelKey?: 'ownRuns' | 'allRuns' | 'importCount' | 'review' | 'export' | 'overrideLock';
+  fallbackLabel?: string;
+  grants: Partial<Record<MatrixColumn, Permission>>;
+};
+type MatrixGroup = { labelKey?: (typeof PERMISSION_PAGES)[number]['labelKey']; fallbackLabel: string; rows: MatrixRow[]; grouped: boolean; activation?: Permission };
+type ScopedRows = { [K in keyof typeof PERMISSION_RESOURCES]?: { labelKey: NonNullable<MatrixRow['labelKey']>; grants: Partial<Record<MatrixColumn, Extract<Permission, `${K}:${string}`>>> }[] };
+
+// Scoped permissions have domain-specific meanings that do not fit generic CRUD columns.
+const RESOURCE_ROWS: Record<string, MatrixRow[]> = {
+  opname: [
+    { labelKey: 'ownRuns', grants: { read: 'opname:read' } },
+    { labelKey: 'allRuns', grants: { read: 'opname:read-all', delete: 'opname:delete-all' } },
+    { labelKey: 'importCount', grants: { active: 'opname:write' } },
+    { labelKey: 'review', grants: { active: 'opname:review' } },
+    { labelKey: 'export', grants: { active: 'opname:export' } },
+    { labelKey: 'overrideLock', grants: { active: 'opname:override-lock' } },
+  ],
+} satisfies ScopedRows;
+
+function buildMatrixGroups(): MatrixGroup[] {
+  const represented = new Set<string>(PERMISSION_PAGES.flatMap((page) => 'activation' in page ? [page.activation] : []));
+  function resourceRows(key: string, resource: { label: string; verbs: readonly string[] }): MatrixRow[] {
+    const rows = RESOURCE_ROWS[key] ?? [];
+    for (const row of rows) for (const grant of Object.values(row.grants)) represented.add(grant);
+    const grants: MatrixRow['grants'] = {};
+    const extraRows: MatrixRow[] = [];
+    for (const verb of resource.verbs) {
+      // Entries come from the catalog; TypeScript cannot preserve the key/verb relationship here.
+      const permission = `${key}:${verb}` as Permission;
+      if (represented.has(permission)) continue;
+      represented.add(permission);
+      if (verb === 'create' || verb === 'read' || verb === 'update' || verb === 'delete') {
+        grants[verb] = permission;
+      } else {
+        extraRows.push({ fallbackLabel: verb, grants: { active: permission } });
+      }
+    }
+    return [...rows, ...(Object.keys(grants).length ? [{ fallbackLabel: resource.label, grants }] : []), ...extraRows];
+  }
+
+  const groups: MatrixGroup[] = PERMISSION_PAGES.map((page) => {
+    const activation = 'activation' in page ? page.activation : undefined;
+    const rows = page.resources.flatMap((key) => resourceRows(key, PERMISSION_RESOURCES[key]));
+    return { labelKey: page.labelKey, fallbackLabel: '', rows, activation, grouped: !!activation || rows.length !== 1 || page.resources.length !== 1 || !!rows[0]?.grants.active };
+  });
+  for (const [key, resource] of Object.entries(PERMISSION_RESOURCES)) {
+    if (resource.verbs.every((verb) => represented.has(`${key}:${verb}`))) continue;
+    const rows = resourceRows(key, resource);
+    groups.push({ fallbackLabel: resource.label, rows, grouped: rows.length !== 1 || !!rows[0]?.grants.active });
+  }
+  return groups;
+}
+const MATRIX_GROUPS = buildMatrixGroups();
 
 function getErrorMessage(err: unknown): string {
   if (err instanceof Error) return err.message;
@@ -105,25 +144,6 @@ function getErrorStatus(err: unknown): number | undefined {
 export const RoleManagement: Component = () => {
   const { t } = useI18n();
   const auth = useAuth();
-
-  const getVerbLabel = (verb: Verb): string => {
-    switch (verb) {
-      case 'read':
-        return t('roleManagement.read');
-      case 'create':
-        return t('roleManagement.create');
-      case 'update':
-        return t('roleManagement.update');
-      case 'delete':
-        return t('roleManagement.delete');
-      case 'write':
-        return 'Write';
-      case 'review':
-        return 'Review';
-      case 'export':
-        return t('roleManagement.export');
-    }
-  };
 
   const rolesData = createMemo(async () =>
     unwrapWarehouseResult(await getRoles()),
@@ -220,6 +240,10 @@ export const RoleManagement: Component = () => {
     return r.name === 'superadmin' || r.name === 'guest';
   });
 
+  const hasWildcardPermissions = createMemo(() =>
+    localPermissions().includes('*'),
+  );
+
   const canEditPermissions = createMemo(() => {
     if (isRoleProtected()) return false;
     return auth.hasPermission('role:update');
@@ -234,13 +258,7 @@ export const RoleManagement: Component = () => {
 
   const handleSelectAll = () => {
     if (!canEditPermissions()) return;
-    const all: string[] = [];
-    for (const [resKey, resVal] of Object.entries(PERMISSION_RESOURCES)) {
-      for (const v of resVal.verbs) {
-        all.push(`${resKey}:${v}`);
-      }
-    }
-    setLocalPermissions(all);
+    setLocalPermissions([...ALL_PERMISSIONS]);
   };
 
   const handleDeselectAll = () => {
@@ -602,7 +620,7 @@ export const RoleManagement: Component = () => {
             </Card>
           </div>
 
-          <div class="lg:col-span-7">
+          <div class="min-w-0 lg:col-span-7">
             <Loading
               fallback={
                 <Card class="border-border shadow-sm p-8 text-center text-muted-foreground">
@@ -707,86 +725,98 @@ export const RoleManagement: Component = () => {
                           </AlertDescription>
                         </Alert>
                       </Show>
-
-                      <div class="rounded-md border border-border overflow-x-auto">
-                        <Table>
-                          <TableHeader class="bg-muted/40">
-                            <TableRow class="hover:bg-transparent">
-                              <TableHead class="w-[180px] font-semibold">
-                                {t('roleManagement.resource')}
-                              </TableHead>
-                              <For each={ALL_VERBS}>
-                                {(verb) => (
-                                  <TableHead class="text-center font-semibold capitalize w-[80px]">
-                                    {getVerbLabel(verb)}
-                                  </TableHead>
-                                )}
+                      <div class="min-w-0 overflow-x-auto">
+                        <table class="w-full min-w-[300px] table-fixed text-sm">
+                          <caption class="sr-only">{t('roleManagement.permissionMatrix')}</caption>
+                          <colgroup>
+                            <col class="w-[29%]" />
+                            <For each={MATRIX_COLUMNS}>{() => <col class="w-[14.2%]" />}</For>
+                          </colgroup>
+                          <thead>
+                            <tr class="border-b border-border text-muted-foreground">
+                              <th scope="col" class="px-1 py-2 text-left text-xs font-medium">{t('roleManagement.resource')}</th>
+                              <For each={MATRIX_COLUMNS}>
+                                {(column) => <th scope="col" class="px-0 py-2 text-center text-[11px] font-medium leading-tight break-words">{t(`roleManagement.${column}`)}</th>}
                               </For>
-                            </TableRow>
-                          </TableHeader>
-                          <TableBody>
-                            <For each={Object.entries(PERMISSION_RESOURCES)}>
-                              {([resKey, resVal]) => {
-                                const allowedVerbs =
-                                  resVal.verbs as readonly string[];
-                                return (
-                                  <TableRow class="hover:bg-muted/30">
-                                    <TableCell class="font-medium text-xs text-foreground py-2.5">
-                                      <div>
-                                        {resKey === 'opname'
-                                          ? t('nav.opname')
-                                          : resVal.label}
-                                      </div>
-                                      <div class="text-[10px] text-muted-foreground font-mono">
-                                        {resKey}
-                                      </div>
-                                    </TableCell>
-                                    <For each={ALL_VERBS}>
-                                      {(verb) => {
-                                        const permString = `${resKey}:${verb}`;
-                                        const isSupported =
-                                          allowedVerbs.includes(verb);
-                                        const isChecked = () =>
-                                          localPermissions().includes(
-                                            permString,
-                                          );
-
-                                        return (
-                                          <TableCell class="text-center py-2.5">
-                                            <Show
-                                              when={isSupported}
-                                              fallback={
-                                                <span class="text-xs text-muted-foreground/40">
-                                                  —
-                                                </span>
-                                              }
-                                            >
-                                              <div class="flex justify-center">
-                                                <Checkbox
-                                                  checked={isChecked()}
-                                                  onChange={() =>
-                                                    togglePermission(permString)
-                                                  }
-                                                  disabled={
-                                                    !canEditPermissions()
-                                                  }
-                                                  class="cursor-pointer disabled:cursor-not-allowed"
-                                                >
-                                                  <CheckboxControl class="data-[checked]:bg-primary data-[checked]:border-primary" />
-                                                </Checkbox>
-                                              </div>
-                                            </Show>
-                                          </TableCell>
-                                        );
-                                      }}
-                                    </For>
-                                  </TableRow>
-                                );
-                              }}
-                            </For>
-                          </TableBody>
-                        </Table>
+                            </tr>
+                          </thead>
+                          <For each={MATRIX_GROUPS}>
+                            {(resource) => {
+                              const resourceLabel = () => resource.labelKey ? t(resource.labelKey) : resource.fallbackLabel;
+                              return (
+                                <tbody>
+                                  <Show when={resource.grouped}>
+                                    <tr class="border-b border-border/60">
+                                      <th scope="rowgroup" colspan={resource.activation ? undefined : 6} class="px-1 pt-3 pb-1 text-left font-semibold">
+                                        {resourceLabel()}
+                                      </th>
+                                      <Show when={resource.activation}>
+                                        {(activation) => (
+                                          <For each={MATRIX_COLUMNS}>
+                                            {(column) => (
+                                              <td class="p-0 text-center">
+                                                <Show when={column === 'active'}>
+                                                  <Checkbox checked={hasWildcardPermissions() || localPermissions().includes(activation())} onChange={() => togglePermission(activation())} disabled={!canEditPermissions()} class="relative min-h-11 justify-center items-center space-x-0">
+                                                    <CheckboxControl />
+                                                    <CheckboxLabel class="absolute inset-0 cursor-pointer data-[disabled]:cursor-not-allowed">
+                                                      <span class="sr-only">{resourceLabel()} — {t('roleManagement.pageAccess')} — {t('roleManagement.active')}</span>
+                                                    </CheckboxLabel>
+                                                  </Checkbox>
+                                                </Show>
+                                              </td>
+                                            )}
+                                          </For>
+                                        )}
+                                      </Show>
+                                    </tr>
+                                  </Show>
+                                  <For each={resource.rows}>
+                                    {(row) => {
+                                      const rowLabel = () => row.labelKey
+                                        ? t(`roleManagement.${row.labelKey}`)
+                                        : resource.grouped ? row.fallbackLabel || resourceLabel() : resourceLabel();
+                                      return (
+                                        <tr class="border-b border-border/60">
+                                          <th scope="row" class={['px-1 py-2 text-left text-xs font-medium leading-snug break-words', { 'pl-3': resource.grouped }]}>
+                                            {rowLabel()}
+                                          </th>
+                                          <For each={MATRIX_COLUMNS}>
+                                            {(column) => {
+                                              const permission = row.grants[column];
+                                              return (
+                                                <td class="p-0 text-center">
+                                                  {permission && (
+                                                    <Checkbox
+                                                      checked={hasWildcardPermissions() || localPermissions().includes(permission)}
+                                                      onChange={() => togglePermission(permission)}
+                                                      disabled={!canEditPermissions()}
+                                                      class="relative min-h-11 justify-center items-center space-x-0"
+                                                    >
+                                                      <CheckboxControl />
+                                                      <CheckboxLabel class="absolute inset-0 cursor-pointer data-[disabled]:cursor-not-allowed">
+                                                        <span class="sr-only">
+                                                          {resource.grouped ? `${resourceLabel()} — ${rowLabel()} — ` : `${rowLabel()} — `}
+                                                          {t(`roleManagement.${column}`)}
+                                                        </span>
+                                                      </CheckboxLabel>
+                                                    </Checkbox>
+                                                  )}
+                                                </td>
+                                              );
+                                            }}
+                                          </For>
+                                        </tr>
+                                      );
+                                    }}
+                                  </For>
+                                </tbody>
+                              );
+                            }}
+                          </For>
+                        </table>
                       </div>
+                      <p class="text-xs leading-relaxed text-muted-foreground">{t('roleManagement.pageAccessDescription')}</p>
+                      <p class="text-xs leading-relaxed text-muted-foreground">{t('roleManagement.opnamePermissionsDescription')}</p>
                     </CardContent>
 
                     <Show when={canEditPermissions()}>

@@ -1,4 +1,5 @@
 import * as v from 'valibot';
+import type { Permission } from '../domain';
 import { DomainError } from '../server/auth-repository';
 import {
   executeAuthorizedCall,
@@ -10,6 +11,8 @@ import {
 } from '../server/request';
 import {
   completeStockCountSession,
+  assertStockSessionVisible,
+  deleteStockCountSession,
   getStockCountExportRows,
   getStockCountSessionDetail,
   listStockCountScanEvents,
@@ -24,6 +27,8 @@ import {
   correctStockCountLine,
 } from '../server/stock/repository';
 import type {
+  AuthUser,
+  SessionStatus,
   StockCountEventsResponse,
   StockCountExportRowsResponse,
   StockCountLine,
@@ -33,6 +38,24 @@ import type {
   TrackingType,
   WarehouseResult,
 } from '../types';
+
+async function requireVisibleSession(
+  db: D1Database,
+  id: number,
+  user: AuthUser,
+  permission?: Permission,
+): Promise<void> {
+  await assertStockSessionVisible(
+    db,
+    id,
+    user.email,
+    hasPermission(user, 'opname:read'),
+    hasPermission(user, 'opname:read-all'),
+  );
+  if (permission && !hasPermission(user, permission)) {
+    throw new DomainError(403, 'Insufficient permissions');
+  }
+}
 
 const TrackingEntriesSchema = v.array(
   v.strictObject({
@@ -55,11 +78,14 @@ export async function listStockSessions(
   'use server';
   return executeAuthorizedCall(
     'listStockSessions',
-    { mutation: false, permission: 'opname:read' },
-    async ({ bindings }) => {
+    { mutation: false, permission: ['opname:read', 'opname:read-all'] },
+    async ({ bindings, user }) => {
       const safePage = requirePositiveInt(page, 'page');
       const safeToken = optionalString(token, 'token');
-      return listStockCountSessions(bindings.DB, safePage, safeToken);
+      return listStockCountSessions(bindings.DB, safePage, safeToken, {
+        actor: user.email,
+        readAll: hasPermission(user, 'opname:read-all'),
+      });
     },
   );
 }
@@ -71,11 +97,14 @@ export async function getStockSession(
   'use server';
   return executeAuthorizedCall(
     'getStockSession',
-    { mutation: false, permission: 'opname:read' },
-    async ({ bindings }) => {
+    { mutation: false },
+    async ({ bindings, user }) => {
       const sessionId = requirePositiveInt(id, 'id');
+      await requireVisibleSession(bindings.DB, sessionId, user);
       const safeToken = optionalString(token, 'token');
-      return getStockCountSessionDetail(bindings.DB, sessionId, safeToken);
+      return getStockCountSessionDetail(bindings.DB, sessionId, safeToken, {
+        actor: user.email,
+      });
     },
   );
 }
@@ -87,9 +116,10 @@ export async function listStockEvents(
   'use server';
   return executeAuthorizedCall(
     'listStockEvents',
-    { mutation: false, permission: 'opname:read' },
-    async ({ bindings }) => {
+    { mutation: false },
+    async ({ bindings, user }) => {
       const sessionId = requirePositiveInt(id, 'id');
+      await requireVisibleSession(bindings.DB, sessionId, user);
       if (typeof limit !== 'number' || !Number.isSafeInteger(limit)) {
         throw new DomainError(400, 'limit must be an integer');
       }
@@ -112,7 +142,7 @@ export async function scanStockSession(
   'use server';
   return executeAuthorizedCall(
     'scanStockSession',
-    { mutation: true, permission: 'opname:write' },
+    { mutation: true },
     async ({ bindings, user }) => {
       const sessionId = requirePositiveInt(id, 'id');
       const lockToken = requireString(token, 'token', 409);
@@ -125,6 +155,11 @@ export async function scanStockSession(
         user.email,
         lockToken,
         safeQty,
+        {
+          readOwn: hasPermission(user, 'opname:read'),
+          readAll: hasPermission(user, 'opname:read-all'),
+          canWrite: hasPermission(user, 'opname:write'),
+        },
       );
     },
   );
@@ -139,9 +174,10 @@ export async function correctStockLine(
   'use server';
   return executeAuthorizedCall(
     'correctStockLine',
-    { mutation: true, permission: 'opname:write' },
+    { mutation: true },
     async ({ bindings, user }) => {
       const sessionId = requirePositiveInt(id, 'id');
+      await requireVisibleSession(bindings.DB, sessionId, user, 'opname:write');
       const targetLineId = requirePositiveInt(lineId, 'lineId');
       const lockToken = requireString(token, 'token', 409);
       const qty = requireString(countedQty, 'countedQty', 422);
@@ -166,9 +202,10 @@ export async function setStockTracking(
   'use server';
   return executeAuthorizedCall(
     'setStockTracking',
-    { mutation: true, permission: 'opname:write' },
+    { mutation: true },
     async ({ bindings, user }) => {
       const sessionId = requirePositiveInt(id, 'id');
+      await requireVisibleSession(bindings.DB, sessionId, user, 'opname:write');
       const targetLineId = requirePositiveInt(lineId, 'lineId');
       const lockToken = requireString(token, 'token', 409);
       const nextTracking = requireString(trackingType, 'trackingType', 422);
@@ -194,9 +231,10 @@ export async function replaceStockTrackingEntries(
   'use server';
   return executeAuthorizedCall(
     'replaceStockTrackingEntries',
-    { mutation: true, permission: 'opname:write' },
+    { mutation: true },
     async ({ bindings, user }) => {
       const sessionId = requirePositiveInt(id, 'id');
+      await requireVisibleSession(bindings.DB, sessionId, user, 'opname:write');
       const targetLineId = requirePositiveInt(lineId, 'lineId');
       const lockToken = requireString(token, 'token', 409);
       const parsed = v.safeParse(TrackingEntriesSchema, entries);
@@ -221,15 +259,14 @@ export async function takeOverStockSession(
   'use server';
   return executeAuthorizedCall(
     'takeOverStockSession',
-    { mutation: true, permission: 'opname:write' },
+    { mutation: true },
     async ({ bindings, user }) => {
       const sessionId = requirePositiveInt(id, 'id');
-      return takeoverStockCountSession(
-        bindings.DB,
-        sessionId,
-        user.email,
-        hasPermission(user, 'opname:review'),
-      );
+      await requireVisibleSession(bindings.DB, sessionId, user, 'opname:write');
+      if (!hasPermission(user, 'opname:override-lock')) {
+        throw new DomainError(403, 'Insufficient permissions');
+      }
+      return takeoverStockCountSession(bindings.DB, sessionId, user.email);
     },
   );
 }
@@ -241,9 +278,10 @@ export async function completeStockSession(
   'use server';
   return executeAuthorizedCall(
     'completeStockSession',
-    { mutation: true, permission: 'opname:write' },
+    { mutation: true },
     async ({ bindings, user }) => {
       const sessionId = requirePositiveInt(id, 'id');
+      await requireVisibleSession(bindings.DB, sessionId, user, 'opname:write');
       const lockToken = requireString(token, 'token', 409);
       return completeStockCountSession(
         bindings.DB,
@@ -251,6 +289,28 @@ export async function completeStockSession(
         user.email,
         lockToken,
       );
+    },
+  );
+}
+
+export async function deleteStockSession(
+  id: number,
+  expectedStatus: SessionStatus,
+): Promise<WarehouseResult<void>> {
+  'use server';
+  return executeAuthorizedCall(
+    'deleteStockSession',
+    { mutation: true },
+    async ({ bindings, user }) => {
+      const sessionId = requirePositiveInt(id, 'id');
+      await requireVisibleSession(bindings.DB, sessionId, user);
+      if (expectedStatus !== 'active' && expectedStatus !== 'completed') {
+        throw new DomainError(400, 'invalid stock count session status');
+      }
+      await deleteStockCountSession(bindings.DB, sessionId, expectedStatus, {
+        actor: user.email,
+        deleteAll: hasPermission(user, 'opname:delete-all'),
+      });
     },
   );
 }
@@ -264,9 +324,10 @@ export async function replaceStockPendingIssues(
   'use server';
   return executeAuthorizedCall(
     'replaceStockPendingIssues',
-    { mutation: true, permission: 'opname:review' },
+    { mutation: true },
     async ({ bindings, user }) => {
       const sessionId = requirePositiveInt(id, 'id');
+      await requireVisibleSession(bindings.DB, sessionId, user, 'opname:review');
       const targetLineId = requirePositiveInt(lineId, 'lineId');
       const lockToken = requireString(token, 'token', 409);
       const parsed = v.safeParse(PendingIssuesSchema, issues);
@@ -293,9 +354,10 @@ export async function setStockBlindMode(
   'use server';
   return executeAuthorizedCall(
     'setStockBlindMode',
-    { mutation: true, permission: 'opname:review' },
+    { mutation: true },
     async ({ bindings, user }) => {
       const sessionId = requirePositiveInt(id, 'id');
+      await requireVisibleSession(bindings.DB, sessionId, user, 'opname:review');
       const lockToken = requireString(token, 'token', 409);
       const nextBlind = requireBoolean(blindMode, 'blindMode');
       return setStockCountBlindMode(
@@ -315,9 +377,10 @@ export async function reopenStockSession(
   'use server';
   return executeAuthorizedCall(
     'reopenStockSession',
-    { mutation: true, permission: 'opname:review' },
+    { mutation: true },
     async ({ bindings, user }) => {
       const sessionId = requirePositiveInt(id, 'id');
+      await requireVisibleSession(bindings.DB, sessionId, user, 'opname:review');
       return reopenStockCountSession(bindings.DB, sessionId, user.email);
     },
   );
@@ -329,9 +392,10 @@ export async function getStockExportRows(
   'use server';
   return executeAuthorizedCall(
     'getStockExportRows',
-    { mutation: false, permission: 'opname:export' },
-    async ({ bindings }) => {
+    { mutation: false },
+    async ({ bindings, user }) => {
       const sessionId = requirePositiveInt(id, 'id');
+      await requireVisibleSession(bindings.DB, sessionId, user, 'opname:export');
       return getStockCountExportRows(bindings.DB, sessionId);
     },
   );

@@ -7,6 +7,8 @@
     "definition": "Satu Stok Opname untuk tepat satu gudang, berdasarkan satu Snapshot.",
     "aliases": ["sesi opname", "sesi"]
   },
+  "Pembuat Sesi": "Pengguna yang mengimpor Snapshot untuk memulai Sesi Opname; pemindahan Kunci Penghitungan tidak mengubah pembuatnya.",
+  "Kunci Penghitungan": "Kendali pengubahan Sesi Opname aktif, dipegang oleh satu operator dan browser pada satu waktu. Pemegangnya belum tentu Pembuat Sesi.",
   "Snapshot": "Jumlah yang seharusnya ada untuk setiap barang di satu gudang pada satu waktu, diimpor dari file untuk memulai Sesi Opname.",
   "Baris Opname": {
     "definition": "Satu barang dalam Sesi Opname, berisi jumlah acuan dari Snapshot dan jumlah yang sudah dihitung.",

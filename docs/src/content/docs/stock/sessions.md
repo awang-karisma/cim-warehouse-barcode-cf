@@ -9,6 +9,12 @@ A stock count starts with a snapshot. A snapshot is an Excel file that lists wha
 
 Open **Stock Opname → Select Session** (`/opname`). Search by warehouse or file name, and filter by status if needed. Check the file name and snapshot time, then choose **Open**. If a session for this count is still active, continue it. Don't import the same file again.
 
+**View Own Runs** shows sessions you created; **View All Runs** shows everyone's sessions, including yours. The Session Creator is the person who imported the Snapshot; transferring the Counting Lock does not change the creator.
+
+## Delete a session
+
+The Session Creator can open and delete their own visible session without an additional delete permission. **Delete All Runs** allows deleting any visible session, including one created by someone else; viewing it still requires **View All Runs**. A session may be deleted even when another operator holds its Counting Lock. An unfinished session shows an additional warning before the final confirmation: deletion stops counting and discards unsaved scans, including other operators' pending scans. Deletion permanently removes its counts, tracking, pending issues and scan history. Other sessions and the shared catalog are not affected. It cannot be undone. Cancel either prompt to keep the session. If its status has changed, refresh and review it before confirming again.
+
 ## Import a new snapshot
 
 You need **Stock Opname → Write** permission. Prepare an `.xlsx` file with:

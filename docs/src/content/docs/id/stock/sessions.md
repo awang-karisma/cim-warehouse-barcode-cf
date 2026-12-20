@@ -9,6 +9,12 @@ Stok opname dimulai dari snapshot. Snapshot adalah berkas Excel berisi stok sist
 
 Buka **Stok Opname → Pilih Sesi** (`/opname`). Cari berdasarkan nama gudang atau nama berkas, dan saring berdasarkan status jika perlu. Periksa nama berkas dan waktu snapshot, lalu pilih **Buka**. Jika sesi untuk stok opname ini masih aktif, lanjutkan sesi tersebut. Jangan impor berkas yang sama lagi.
 
+**Lihat Sesi Sendiri** menampilkan sesi yang Anda buat; **Lihat Semua Sesi** menampilkan sesi semua pengguna, termasuk sesi Anda. Pembuat Sesi adalah orang yang mengimpor Snapshot; pemindahan Kunci Penghitungan tidak mengubah pembuatnya.
+
+## Hapus sesi
+
+Pembuat Sesi dapat membuka dan menghapus sesi sendiri yang terlihat tanpa izin hapus tambahan. **Hapus Semua Sesi** mengizinkan penghapusan sesi apa pun yang terlihat, termasuk milik orang lain; untuk melihatnya tetap diperlukan **Lihat Semua Sesi**. Sesi dapat dihapus meskipun Kunci Penghitungannya dipegang operator lain. Sesi yang belum selesai menampilkan peringatan tambahan sebelum konfirmasi terakhir: penghapusan menghentikan penghitungan dan membuang pemindaian yang belum tersimpan, termasuk yang tertunda pada operator lain. Penghapusan menghapus hasil hitung, pelacakan, pengeluaran tertunda, dan riwayat pemindaian secara permanen. Sesi lain dan katalog bersama tidak terpengaruh. Tindakan ini tidak dapat dibatalkan. Batalkan salah satu peringatan untuk mempertahankan sesi. Jika statusnya berubah, muat ulang dan periksa kembali sebelum mengonfirmasi lagi.
+
 ## Impor snapshot baru
 
 Anda memerlukan izin **Stok Opname → Write**. Siapkan berkas `.xlsx` dengan ketentuan berikut:

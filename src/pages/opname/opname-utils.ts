@@ -16,6 +16,11 @@ export function saveToken(id: number, token: string): void {
   sessionStorage.setItem(tokenKey(id), token);
 }
 
+export function clearToken(id: number): void {
+  if (typeof sessionStorage === 'undefined') return;
+  sessionStorage.removeItem(tokenKey(id));
+}
+
 export function sumPendingMicros(line: StockCountLine): bigint {
   return (line.pending_issues ?? []).reduce((sum, issue) => {
     try {

@@ -3,7 +3,7 @@ title: "Penghitungan fisik"
 description: "Pindai barang, perbaiki jumlah yang salah, dan serahkan sesi ke petugas lain."
 ---
 
-Buka [sesi stok](../sessions/) yang masih aktif. Anda memerlukan izin **Write**. Agar tidak terjadi hitung ganda, hanya satu browser yang bisa mengubah sesi pada satu waktu. Browser tersebut memegang kunci sesi. Jika kunci sedang dipegang orang lain, sepakati serah terima dengan orang itu sebelum Anda memilih **Ambil alih**.
+Buka [Sesi Opname](../sessions/) aktif yang terlihat. Anda memerlukan izin **Write**. Agar tidak terjadi hitung ganda, hanya satu operator dan browser yang memegang Kunci Penghitungan dan dapat mengubah sesi pada satu waktu. Pemegangnya belum tentu Pembuat Sesi. Untuk mengambil alih kunci aktif, termasuk di tab lain dari akun yang sama, diperlukan **Write** dan **Ambil Alih Kunci**; **Review** saja tidak cukup. Sepakati serah terima sebelum memilih **Ambil alih**.
 
 ## Pindai barang
 

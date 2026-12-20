@@ -16,6 +16,12 @@ _Avoid_: Stock count, stocktake, inventory count
 One Stock Opname of exactly one warehouse, taken against a single Snapshot.
 _Avoid_: Count session, audit
 
+**Session Creator**:
+The user who imports the **Snapshot** that starts an **Opname Session**; transferring the Counting Lock does not change the creator.
+
+**Counting Lock**:
+Control of edits to an active **Opname Session**, held by one operator and browser at a time. Its holder is not necessarily the **Session Creator**.
+
 **Snapshot**:
 The expected quantity of every item in a warehouse at a point in time, imported from a file to start an Opname Session.
 _Avoid_: Baseline, stock file
