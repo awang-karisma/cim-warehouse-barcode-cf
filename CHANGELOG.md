@@ -1,3 +1,9 @@
+## [0.2.0-dev.2](https://github.com/awang-karisma/cim-warehouse-barcode-cf/compare/v0.2.0-dev.1...v0.2.0-dev.2) (2026-12-20)
+
+### Features
+
+* **printing:** replace QZ Tray with local print helper ([7a3cd16](https://github.com/awang-karisma/cim-warehouse-barcode-cf/commit/7a3cd162c4ddd26a86835c51b426195e9d42fbdc))
+
 ## [0.2.0-dev.1](https://github.com/awang-karisma/cim-warehouse-barcode-cf/compare/v0.1.1-dev.1...v0.2.0-dev.1) (2026-12-20)
 
 ### Features
