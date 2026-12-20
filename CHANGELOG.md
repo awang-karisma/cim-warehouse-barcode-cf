@@ -1,3 +1,14 @@
+## [0.2.0-dev.1](https://github.com/awang-karisma/cim-warehouse-barcode-cf/compare/v0.1.1-dev.1...v0.2.0-dev.1) (2026-12-20)
+
+### Features
+
+* **auth:** enforce barcode page access ([bffc3d4](https://github.com/awang-karisma/cim-warehouse-barcode-cf/commit/bffc3d4880c735024a29a5a00e71443b066f1509))
+* **opname:** scope stock session access and deletion ([1ffcf69](https://github.com/awang-karisma/cim-warehouse-barcode-cf/commit/1ffcf695e935603a5fae5d853146f4778145784f))
+
+### Bug Fixes
+
+* **opname:** keep count controls visible while scrolling ([394e019](https://github.com/awang-karisma/cim-warehouse-barcode-cf/commit/394e019831feb8d0ab3c927c36440824205885c4))
+
 ## [0.1.1-dev.1](https://github.com/awang-karisma/cim-warehouse-barcode-cf/compare/v0.1.0...v0.1.1-dev.1) (2026-12-15)
 
 ### Documentation
