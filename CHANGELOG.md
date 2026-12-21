@@ -1,3 +1,9 @@
+## [0.2.0-dev.3](https://github.com/awang-karisma/cim-warehouse-barcode-cf/compare/v0.2.0-dev.2...v0.2.0-dev.3) (2026-12-21)
+
+### Features
+
+* **printing:** persist media tracking and improve helper flow ([e8a1853](https://github.com/awang-karisma/cim-warehouse-barcode-cf/commit/e8a1853c2d8ef4190e29cbc093f1e6a4f13f9dcc))
+
 ## [0.2.0-dev.2](https://github.com/awang-karisma/cim-warehouse-barcode-cf/compare/v0.2.0-dev.1...v0.2.0-dev.2) (2026-12-20)
 
 ### Features
