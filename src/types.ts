@@ -2,10 +2,11 @@ import type {
   BarcodeHeight,
   BarcodeSymbology,
   FontSize,
+  MediaTracking,
   QtyMode,
 } from './domain';
 
-export type { BarcodeHeight, BarcodeSymbology, FontSize, QtyMode } from './domain';
+export type { BarcodeHeight, BarcodeSymbology, FontSize, MediaTracking, QtyMode } from './domain';
 
 export type TrackingType = 'unknown' | 'none' | 'lot' | 'serial';
 export type SessionStatus = 'active' | 'completed';
@@ -72,6 +73,7 @@ export interface BarcodePresetSettings {
   barcode_height: BarcodeHeight;
   font_size: FontSize;
   qty_mode: QtyMode;
+  media_tracking: MediaTracking;
   skip_count: number;
   show_screen_border: boolean;
   zoom: number;

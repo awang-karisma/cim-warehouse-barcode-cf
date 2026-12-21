@@ -8,6 +8,7 @@ import {
   FONT_SIZE,
   MAX_SKIP_COUNT,
   MAX_ZOOM,
+  MEDIA_TRACKING,
   MIN_ZOOM,
   QTY_MODE,
 } from '../domain';
@@ -62,6 +63,7 @@ const VALID_SYMBOLOGIES = new Set<string>(Object.values(BARCODE_SYMBOLOGY));
 const VALID_HEIGHTS = new Set<string>(Object.values(BARCODE_HEIGHT));
 const VALID_FONT_SIZES = new Set<string>(Object.values(FONT_SIZE));
 const VALID_QTY_MODES = new Set<string>(Object.values(QTY_MODE));
+const VALID_MEDIA_TRACKING = new Set<string>(Object.values(MEDIA_TRACKING));
 
 export function defaultBarcodePresetSettings(): BarcodePresetSettings {
   return {
@@ -69,13 +71,14 @@ export function defaultBarcodePresetSettings(): BarcodePresetSettings {
     barcode_height: 'medium',
     font_size: 'medium',
     qty_mode: 'multiply',
+    media_tracking: MEDIA_TRACKING.CONTINUOUS,
     skip_count: 0,
     show_screen_border: true,
     zoom: 1,
   };
 }
 
-function normalizeDecodedSettings(raw: string): BarcodePresetSettings {
+export function normalizeBarcodePresetSettings(raw: string): BarcodePresetSettings {
   const defaults = defaultBarcodePresetSettings();
   if (!raw || raw.trim() === '' || raw.trim() === '{}') {
     return defaults;
@@ -106,6 +109,11 @@ function normalizeDecodedSettings(raw: string): BarcodePresetSettings {
         VALID_QTY_MODES.has(parsed.qty_mode)
           ? parsed.qty_mode
           : defaults.qty_mode,
+      media_tracking:
+        typeof parsed.media_tracking === 'string' &&
+        VALID_MEDIA_TRACKING.has(parsed.media_tracking)
+          ? parsed.media_tracking
+          : defaults.media_tracking,
       skip_count:
         typeof parsed.skip_count === 'number' &&
         Number.isInteger(parsed.skip_count)
@@ -142,7 +150,7 @@ function mapDesignRow(row: PageDesignRow): PageDesign {
     margin_left_mm: row.margin_left_mm,
     is_audit_sheet: row.is_audit_sheet === 1,
     label_layout: row.label_layout,
-    settings: normalizeDecodedSettings(row.settings_json),
+    settings: normalizeBarcodePresetSettings(row.settings_json),
     created_at: toUtcRfc3339(row.created_at),
     updated_at: toUtcRfc3339(row.updated_at),
   };
@@ -203,6 +211,12 @@ function validateSettings(
     throw new DomainError(400, 'settings.qty_mode is invalid');
   }
   if (
+    settings.media_tracking !== undefined &&
+    (typeof settings.media_tracking !== 'string' || !VALID_MEDIA_TRACKING.has(settings.media_tracking))
+  ) {
+    throw new DomainError(400, 'settings.media_tracking is invalid');
+  }
+  if (
     typeof settings.skip_count !== 'number' ||
     typeof settings.show_screen_border !== 'boolean' ||
     typeof settings.zoom !== 'number'
@@ -234,7 +248,7 @@ function validateSettings(
     symbology: settings.symbology,
     barcode_height: settings.barcode_height,
     font_size: settings.font_size,
-    qty_mode: settings.qty_mode,
+    media_tracking: settings.media_tracking ?? MEDIA_TRACKING.CONTINUOUS,
     skip_count: settings.skip_count,
     show_screen_border: settings.show_screen_border,
     zoom: settings.zoom,

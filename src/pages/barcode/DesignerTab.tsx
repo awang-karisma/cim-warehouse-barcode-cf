@@ -3,10 +3,10 @@ import { DraftNumberField, ELEMENT_LABEL, LabelLayoutDesigner } from '~/componen
 import { useAuth } from '~/auth';
 import { Button } from '~/components/ui/button';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '~/components/ui/tabs';
-import { BARCODE_HEIGHT, BARCODE_SYMBOLOGY, FONT_SIZE, QTY_MODE } from '~/domain';
+import { BARCODE_HEIGHT, BARCODE_SYMBOLOGY, FONT_SIZE, MEDIA_TRACKING, QTY_MODE } from '~/domain';
 import { useI18n } from '~/i18n';
 import { useBarcodeWorkspace } from '~/stores/barcodeWorkspace';
-import type { BarcodeHeight, FontSize, Symbology, QtyMode } from '~/types';
+import type { BarcodeHeight, FontSize, MediaTracking, Symbology, QtyMode } from '~/types';
 import { DesignerProof } from './DesignerProof';
 import { PresetStatus } from './PresetStatus';
 
@@ -37,6 +37,13 @@ function MediaFields() {
           <DraftNumberField label={t('barcode.stockHeight')} value={cfg().paperHeightMM} min={0.1} onValue={(paperHeightMM) => patch({ paperHeightMM })} />
         </div>
       </Show>
+      <label class="bp-editor-field"><span>{t('barcode.mediaTracking')}</span>
+        <select class="bp-native-control" value={ws.draft().settings.media_tracking} onChange={(event) => ws.patchDraftSettings({ media_tracking: event.currentTarget.value as MediaTracking })}>
+          <option value={MEDIA_TRACKING.CONTINUOUS}>{t('barcode.mediaTrackingContinuous')}</option>
+          <option value={MEDIA_TRACKING.WEB}>{t('barcode.mediaTrackingWeb')}</option>
+          <option value={MEDIA_TRACKING.MARK}>{t('barcode.mediaTrackingMark')}</option>
+        </select>
+      </label>
       <label class="bp-editor-check"><input type="checkbox" checked={cfg().isAuditSheet} onChange={(event) => patch({ isAuditSheet: event.currentTarget.checked })} />{t('barcode.auditSheetMode')}</label>
       <Show when={!cfg().isAuditSheet}>
         <fieldset class="bp-field-cluster">

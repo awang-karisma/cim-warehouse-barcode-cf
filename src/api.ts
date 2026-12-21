@@ -1,5 +1,5 @@
 import * as v from 'valibot';
-import { BARCODE_PAGE_GRANT } from './domain';
+import { BARCODE_PAGE_GRANT, MEDIA_TRACKING } from './domain';
 import { BUILD_INFO } from './lib/version';
 import {
   createRole as repoCreateRole,
@@ -81,6 +81,7 @@ const DesignSettingsSchema = v.object({
   barcode_height: v.string(),
   font_size: v.string(),
   qty_mode: v.string(),
+  media_tracking: v.optional(v.picklist([MEDIA_TRACKING.CONTINUOUS, MEDIA_TRACKING.WEB, MEDIA_TRACKING.MARK]), MEDIA_TRACKING.CONTINUOUS),
   skip_count: v.number(),
   show_screen_border: v.boolean(),
   zoom: v.number(),

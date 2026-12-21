@@ -5,6 +5,7 @@ import JsBarcode from 'jsbarcode';
 import qrcode from 'qrcode-generator';
 import { IconPrinter } from '~/components/icons';
 import { Button } from '~/components/ui/button';
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '~/components/ui/dialog';
 import {
   BARCODE_HEIGHT,
   BARCODE_SYMBOLOGY,
@@ -284,7 +285,7 @@ export const PrintPreview: Component = () => {
       grid(),
       ws.labelLayout(),
       203,
-      config().paper === 'Roll' ? 'continuous' : 'web',
+      ws.mediaTracking(),
       { symbology: ws.symbology(), font_size: ws.fontSize(), barcode_height: ws.barcodeHeight() },
     );
     const result = await printClient.print(request);
@@ -358,39 +359,43 @@ export const PrintPreview: Component = () => {
             </Button>
           </Show>
         </div>
-        <Show when={helperOpen() && directPrintAvailable()}>
-          <div class="no-print mt-3 border border-input bg-muted/30 p-3" aria-live="polite">
-            <div class="flex flex-wrap items-center justify-between gap-2">
-              <p class="text-sm font-medium">{t('barcode.helperPrint')}</p>
-              <Button type="button" variant="outline" size="sm" onClick={() => setHelperOpen(false)}>{t('common.close')}</Button>
-            </div>
+      </div>
+      <Dialog open={helperOpen()} onOpenChange={setHelperOpen}>
+        <DialogContent class="max-w-md">
+          <DialogHeader class="pr-8 text-left">
+            <DialogTitle>{t('barcode.helperPrint')}</DialogTitle>
+          </DialogHeader>
+          <div class="space-y-3" aria-live="polite">
             <Show when={helperState() === 'checking'}>
-              <p class="mt-2 text-xs" role="status">{t('barcode.helperChecking')}</p>
+              <p class="text-sm" role="status">{t('barcode.helperChecking')}</p>
             </Show>
             <Show when={helperPrinter()}>
-              {(printer) => <p class="mt-2 text-xs">{t('barcode.helperPrinter', { printer: printer() })}</p>}
+              {(printer) => <p class="text-sm text-muted-foreground">{t('barcode.helperPrinter', { printer: printer() })}</p>}
             </Show>
             <Show when={helperError()}>
-              {(error) => <p class="mt-2 text-xs text-destructive" role="alert">{helperErrorText(error().key, error().mayHaveSent)}</p>}
-            </Show>
-            <Show when={helperState() !== 'checking' && helperState() !== 'printing' && helperState() !== 'success' && helperCanRetry()}>
-              <Button type="button" size="sm" class="mt-2" onClick={() => void printWithHelper()} disabled={helperBusy()}>{t('barcode.helperPrint')}</Button>
+              {(error) => <p class="text-sm text-destructive" role="alert">{helperErrorText(error().key, error().mayHaveSent)}</p>}
             </Show>
             <Show when={helperState() === 'printing'}>
-              <p class="mt-2 text-xs" role="status">{t('barcode.helperPrinting')}</p>
+              <p class="text-sm" role="status">{t('barcode.helperPrinting')}</p>
             </Show>
             <Show when={helperState() === 'success'}>
-              <p class="mt-2 text-xs text-emerald-700" role="status">{t('barcode.helperSuccess', { printer: helperPrinter() })}</p>
+              <p class="text-sm text-emerald-700" role="status">{t('barcode.helperSuccess', { printer: helperPrinter() })}</p>
             </Show>
             <Show when={helperState() === 'error'}>
-              <div class="mt-2 flex flex-wrap items-center gap-2">
+              <div class="flex flex-col gap-2 rounded-md border border-border bg-muted/30 p-3 sm:flex-row sm:items-center sm:justify-between">
                 <p class="text-xs">{t('barcode.helperBrowserFallback')}</p>
-                <Button type="button" variant="outline" size="sm" onClick={() => window.print()}>{t('barcode.printLabels', { count: copies().length })}</Button>
+                <Button type="button" variant="outline" size="sm" class="shrink-0" onClick={() => window.print()}>{t('barcode.printLabels', { count: copies().length })}</Button>
               </div>
             </Show>
           </div>
-        </Show>
-      </div>
+          <DialogFooter class="flex-col-reverse sm:flex-row">
+            <Button type="button" variant="outline" size="sm" onClick={() => setHelperOpen(false)}>{t('common.close')}</Button>
+            <Show when={helperState() !== 'checking' && helperState() !== 'printing' && helperState() !== 'success' && helperCanRetry()}>
+              <Button type="button" size="sm" autofocus onClick={() => void printWithHelper()} disabled={helperBusy()}>{t('barcode.helperPrint')}</Button>
+            </Show>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       <div class="preview-pane bp-preview-stage">
         <Show

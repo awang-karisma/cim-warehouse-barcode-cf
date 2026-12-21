@@ -1,8 +1,10 @@
+import type { MediaTracking } from '~/domain';
 import type { BarcodeItem, BarcodePresetSettings, LabelElement, LabelLayout } from '~/types';
 import type { ResolvedPrintGrid } from './barcode-print-layout';
 
+export type { MediaTracking } from '~/domain';
+
 export type BarcodeDpi = 203 | 300;
-export type MediaTracking = 'continuous' | 'web' | 'mark';
 export type BarcodeSymbology = BarcodePresetSettings['symbology'];
 
 export interface BarcodePrintLabel {

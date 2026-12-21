@@ -34,6 +34,14 @@ export const QTY_MODE = {
   SINGLE: 'single',
   MULTIPLY: 'multiply',
 } as const;
+export const MEDIA_TRACKING = {
+  CONTINUOUS: 'continuous',
+  WEB: 'web',
+  MARK: 'mark',
+} as const;
+
+export type MediaTracking = (typeof MEDIA_TRACKING)[keyof typeof MEDIA_TRACKING];
+
 
 export type UserRole = (typeof USER_ROLE)[keyof typeof USER_ROLE];
 export type Locale = (typeof LOCALE)[keyof typeof LOCALE];
