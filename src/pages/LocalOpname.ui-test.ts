@@ -12,6 +12,7 @@ const state = vi.hoisted(() => ({
   email: 'owner@example.com',
   lockOwner: false,
   status: 'active' as 'active' | 'completed',
+  lines: [] as Array<{ id: number; item_code: string; item_name: string; unit: string; tracking_type: 'unknown' | 'lot'; counted_qty: string; expected_qty: string; variance: string; tracking_entries: Array<{ identifier: string; quantity: string }>; pending_issues: Array<{ reference: string; quantity: string; approved_by: string; approved_at: string }> }>,
   remove: vi.fn(),
   navigate: vi.fn(),
   toastError: vi.fn(),
@@ -30,7 +31,7 @@ vi.mock('~/stores/barcodeWorkspace', () => ({ useBarcodeWorkspace: () => ({ queu
 vi.mock('~/components/ui/toast', () => ({ toast: { success: vi.fn(), warning: vi.fn(), error: state.toastError, info: vi.fn() } }));
 vi.mock('~/lib/stock-functions', () => ({
   listStockSessions: vi.fn(async () => ({ ok: true, data: { items: [], has_more: false } })),
-  getStockSession: vi.fn(async () => ({ ok: true, data: { id: 1, warehouse_name: 'Warehouse', status: state.status, created_by: state.creator, locked_by: 'Other', is_lock_owner: state.lockOwner, revision: 1, source_filename: 'stock.xlsx', lines: [] } })),
+  getStockSession: vi.fn(async () => ({ ok: true, data: { id: 1, warehouse_name: 'Warehouse', status: state.status, created_by: state.creator, locked_by: 'Other', is_lock_owner: state.lockOwner, revision: 1, source_filename: 'stock.xlsx', lines: state.lines } })),
   deleteStockSession: state.remove,
 }));
 vi.mock('./opname/SessionStep', () => ({
@@ -58,11 +59,47 @@ beforeEach(() => {
   state.email = 'owner@example.com';
   state.lockOwner = false;
   state.status = 'active';
+  state.lines = [];
   state.navigate.mockReset();
   state.toastError.mockReset();
   state.remove.mockReset().mockResolvedValue({ ok: true, data: undefined });
 });
 afterEach(cleanup);
+
+describe('safe export', () => {
+  it('explains the unclassified item instead of downloading', async () => {
+    state.status = 'completed';
+    state.permissions.add('opname:export');
+    state.lines = [{ id: 1, item_code: 'ITEM', item_name: 'Item', unit: 'pcs', tracking_type: 'unknown', counted_qty: '0', expected_qty: '0', variance: '0', tracking_entries: [], pending_issues: [] }];
+    await openSession();
+    fireEvent.click(screen.getByText('localCount.download'));
+    expect(state.toastError).toHaveBeenCalledWith('ITEM: localCount.exportUnclassified', 'localCount.toastErrorTitle');
+  });
+  it('explains which pending dispatch prevents export', async () => {
+    state.status = 'completed';
+    state.permissions.add('opname:export');
+    state.lines = [{ id: 1, item_code: 'LOT', item_name: 'Item', unit: 'pcs', tracking_type: 'lot', counted_qty: '1', expected_qty: '1', variance: '0', tracking_entries: [{ identifier: 'L1', quantity: '1' }], pending_issues: [{ reference: 'DO', quantity: '1', approved_by: 'reviewer', approved_at: '2026-01-01' }] }];
+    await openSession();
+    fireEvent.click(screen.getByText('localCount.download'));
+    expect(state.toastError).toHaveBeenCalledWith('LOT: localCount.exportDispatchTracking', 'localCount.toastErrorTitle');
+  });
+
+  it('allows legacy completion while identifying an unclassified zero', async () => {
+    const { TrackingStep } = await vi.importActual<{ TrackingStep: typeof TrackingStepComponent }>('./opname/TrackingStep');
+    Object.defineProperty(window, 'matchMedia', { configurable: true, value: () => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }) });
+    const complete = vi.fn();
+    const props = {
+      session: { id: 1, status: 'active', is_lock_owner: true, blind_mode: false },
+      lines: [{ id: 1, item_code: 'ZERO', item_name: 'Zero item', unit: 'pcs', tracking_type: 'unknown', counted_qty: '0', expected_qty: '0', variance: '0', tracking_entries: [], pending_issues: [] }],
+      canWrite: true, canReview: true, canTakeOver: false, canPrint: false, canExport: false,
+      isExporting: false, selectedLineId: null, onComplete: complete,
+    };
+    render(() => createComponent(TrackingStep as never, props as never));
+    expect(screen.getAllByText('localCount.unclassified').length).toBeGreaterThan(0);
+    fireEvent.click(screen.getByText('localCount.complete'));
+    expect(complete).toHaveBeenCalledOnce();
+  });
+});
 
 describe('stock session deletion', () => {
   it('requires both confirmations for an unfinished session and respects cancellation', async () => {

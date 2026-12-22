@@ -5,6 +5,10 @@ description: "Scan items, fix a wrong total and hand a session over to someone e
 
 Open a visible active [Opname Session](../sessions/). You need **Write** permission. To prevent double counting, only one operator and browser hold the Counting Lock and can edit at a time. The holder need not be the Session Creator. Taking over an active lock, even in another tab of the same account, requires **Write** and **Override Lock**; **Review** alone is not enough. Agree on a handover before choosing **Take over**.
 
+## Warehouse movements during Stock Opname
+
+Company policy is to suspend incoming and outgoing warehouse movements while counting. If an urgent delivery must still be made manually, retain its delivery receipt and do not post the transaction in Accurate until the Stock Opname result has been saved and processed there. Confirm the recipient, items and quantities during reconciliation. If goods leave after you have already counted them, correct the physical count before adding the delivered quantity during reconciliation, so it is not counted twice.
+
 ## Scan items
 
 1. Check that you are in the right warehouse session. Enter the number of units in **Qty**. It starts at 1.

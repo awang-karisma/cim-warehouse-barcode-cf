@@ -5,6 +5,10 @@ description: "Pindai barang, perbaiki jumlah yang salah, dan serahkan sesi ke pe
 
 Buka [Sesi Opname](../sessions/) aktif yang terlihat. Anda memerlukan izin **Write**. Agar tidak terjadi hitung ganda, hanya satu operator dan browser yang memegang Kunci Penghitungan dan dapat mengubah sesi pada satu waktu. Pemegangnya belum tentu Pembuat Sesi. Untuk mengambil alih kunci aktif, termasuk di tab lain dari akun yang sama, diperlukan **Write** dan **Ambil Alih Kunci**; **Review** saja tidak cukup. Sepakati serah terima sebelum memilih **Ambil alih**.
 
+## Pergerakan barang selama Stok Opname
+
+Aturan perusahaan adalah menghentikan barang masuk dan keluar dari gudang selama penghitungan. Jika pengiriman mendesak tetap harus dilakukan secara manual, simpan surat jalannya dan jangan catat transaksi tersebut di Accurate hingga hasil Stok Opname disimpan dan diproses di sana. Konfirmasi penerima, barang, dan jumlahnya saat rekonsiliasi. Jika barang keluar setelah dihitung, perbaiki jumlah fisik sebelum menambahkan jumlah yang dikirim saat rekonsiliasi, agar tidak dihitung dua kali.
+
 ## Pindai barang
 
 1. Pastikan Anda berada di sesi gudang yang benar. Isi jumlah unit di **Jml**. Nilai awalnya 1.

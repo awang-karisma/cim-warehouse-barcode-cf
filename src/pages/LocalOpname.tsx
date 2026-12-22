@@ -411,6 +411,17 @@ const LocalOpnameWorkspace: Component = () => {
   const handleDownloadExport = async () => {
     const session = active();
     if (!session || isExporting()) return;
+    const lines = 'lines' in session ? session.lines : [];
+    const unclassified = lines.find((line) => line.tracking_type === 'unknown');
+    if (unclassified) {
+      toast.error(`${unclassified.item_code}: ${t('localCount.exportUnclassified')}`, t('localCount.toastErrorTitle'));
+      return;
+    }
+    const dispatch = lines.find((line) => line.pending_issues.length > 0);
+    if (dispatch) {
+      toast.error(`${dispatch.item_code}: ${t('localCount.exportDispatchTracking')}`, t('localCount.toastErrorTitle'));
+      return;
+    }
     setIsExporting(true);
     try {
       const exportData = unwrapWarehouseResult(

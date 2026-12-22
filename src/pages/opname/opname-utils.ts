@@ -57,7 +57,8 @@ export type LineReadinessStatus =
   | 'missing_count'
   | 'needs_tracking'
   | 'qty_mismatch'
-  | 'none_tracked';
+  | 'none_tracked'
+  | 'unclassified';
 
 export interface LineReadiness {
   status: LineReadinessStatus;
@@ -107,12 +108,9 @@ export function getLineReadiness(line: StockCountLine): LineReadiness {
   const remainingMicros = physicalMicros - trackingMicros;
 
   if (line.tracking_type === 'unknown') {
-    const hasData =
-      physicalMicros !== 0n ||
-      pendingMicros !== 0n ||
-      (line.tracking_entries ?? []).length > 0;
+    const hasData = physicalMicros !== 0n || pendingMicros !== 0n || (line.tracking_entries ?? []).length > 0;
     return {
-      status: hasData ? 'needs_tracking' : 'none_tracked',
+      status: hasData ? 'needs_tracking' : 'unclassified',
       needsAttention: hasData,
       physicalQty,
       assignedQty,

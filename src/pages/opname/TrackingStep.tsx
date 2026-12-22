@@ -896,6 +896,9 @@ export const TrackingStep: Component<TrackingStepProps> = (props) => {
         </Badge>
       );
     }
+    if (r.status === 'unclassified') {
+      return <Badge variant="warning" class="text-[11px]">{t('localCount.unclassified')}</Badge>;
+    }
     if (r.status === 'qty_mismatch') {
       return (
         <Badge variant="warning" class="text-[11px] tabular-nums">

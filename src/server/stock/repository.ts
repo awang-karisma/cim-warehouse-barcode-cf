@@ -23,7 +23,7 @@ import type {
 } from '../../types';
 import { DomainError } from '../auth-repository';
 import { toUtcRfc3339 } from '../time';
-import { buildExportRows } from './export-rows';
+import { buildExportRows, validateStockCompletion } from './export-rows';
 import { JsonTupleChunker } from './json-chunks';
 
 const PAGE_SIZE = 25;
@@ -307,6 +307,12 @@ function assembleDetailFromBatch(
   };
 }
 
+function contributorStatement(db: D1Database, sessionId: number, actor: string, nonce: string): D1PreparedStatement {
+  return db.prepare(`INSERT OR IGNORE INTO stock_count_contributors (session_id, actor)
+    SELECT id, ? FROM stock_count_sessions WHERE id = ? AND mutation_nonce = ?`)
+    .bind(actor, sessionId, nonce);
+}
+
 export async function importStockCountSession(
   db: D1Database,
   metadata: {
@@ -325,8 +331,8 @@ export async function importStockCountSession(
       .prepare(
         `INSERT INTO stock_count_sessions (
            warehouse_name, snapshot_at, source_filename, status, blind_mode,
-           revision, locked_by, lock_token, mutation_nonce, created_by
-         ) VALUES (?, ?, ?, 'active', 1, 1, ?, ?, ?, ?)`,
+           revision, locked_by, lock_token, mutation_nonce, created_by, contributor_history_complete
+         ) VALUES (?, ?, ?, 'active', 1, 1, ?, ?, ?, ?, 1)`,
       )
       .bind(
         metadata.warehouse_name,
@@ -356,10 +362,9 @@ export async function importStockCountSession(
              json_extract(j.value, '$[4]'),
              CAST(json_extract(j.value, '$[5]') AS INTEGER),
              NULL,
-             COALESCE(i.tracking_type, 'unknown')
+             'unknown'
            FROM stock_count_sessions s
            JOIN json_each(?) j
-           LEFT JOIN stock_count_items i ON i.code_key = json_extract(j.value, '$[1]')
            WHERE s.lock_token = ?`,
         )
         .bind(chunkJson, lockToken),
@@ -380,6 +385,8 @@ export async function importStockCountSession(
            updated_at = CURRENT_TIMESTAMP`,
       )
       .bind(lockToken),
+    db.prepare(`INSERT OR IGNORE INTO stock_count_contributors (session_id, actor)
+      SELECT id, created_by FROM stock_count_sessions WHERE lock_token = ?`).bind(lockToken),
     db
       .prepare(
         `SELECT id, warehouse_name, snapshot_at, source_filename, status, blind_mode,
@@ -704,6 +711,7 @@ export async function scanStockCount(
         )
         .bind(sessionId, newNonce),
       ...lineReadStmts(db, sessionId, line.id),
+      contributorStatement(db, sessionId, actor, newNonce),
     ]);
 
     if ((results[0].meta?.changes ?? 0) === 0) {
@@ -763,6 +771,7 @@ export async function correctStockCountLine(
         )
         .bind(micros.toString(), line.id, sessionId, sessionId, newNonce),
       ...lineReadStmts(db, sessionId, line.id),
+      contributorStatement(db, sessionId, actor, newNonce),
     ]);
 
     if ((results[0].meta?.changes ?? 0) === 0) {
@@ -803,15 +812,6 @@ export async function setLineTrackingType(
     const preResults = await db.batch([
       db.prepare(SESSION_SELECT_SQL).bind(sessionId),
       ...lineReadStmts(db, sessionId, lineId),
-      db
-        .prepare(
-          `SELECT i.tracking_type
-           FROM stock_count_items i
-           JOIN stock_count_lines l ON l.code_key = i.code_key
-           WHERE l.id = ? AND l.session_id = ?
-           LIMIT 1`,
-        )
-        .bind(lineId, sessionId),
     ]);
 
     const session = (preResults[0].results?.[0] ?? null) as SessionRow | null;
@@ -824,9 +824,6 @@ export async function setLineTrackingType(
     }
     const tracking = (preResults[2].results ?? []) as TrackingEntryRow[];
     const pending = (preResults[3].results ?? []) as PendingIssueRow[];
-    const catalogItem = (preResults[4].results?.[0] ?? null) as {
-      tracking_type: TrackingType;
-    } | null;
 
     assertActiveLease(session, actor, lockToken);
 
@@ -839,16 +836,6 @@ export async function setLineTrackingType(
       }
     }
 
-    if (!catalogItem) {
-      throw new DomainError(409, 'catalog tracking classification changed');
-    }
-    if (
-      !isReviewer &&
-      catalogItem.tracking_type !== 'unknown' &&
-      catalogItem.tracking_type !== trackingType
-    ) {
-      throw new DomainError(409, 'catalog tracking classification changed');
-    }
 
     const newNonce = crypto.randomUUID();
     const results = await db.batch([
@@ -856,21 +843,9 @@ export async function setLineTrackingType(
         .prepare(
           `UPDATE stock_count_sessions
            SET mutation_nonce = ?
-           WHERE id = ? AND mutation_nonce = ?
-             AND EXISTS (
-               SELECT 1 FROM stock_count_items i
-               WHERE i.code_key = ?
-                 AND (? = 1 OR i.tracking_type IN ('unknown', ?))
-             )`,
+           WHERE id = ? AND mutation_nonce = ?`,
         )
-        .bind(
-          newNonce,
-          sessionId,
-          session.mutation_nonce,
-          line.code_key,
-          isReviewer ? 1 : 0,
-          trackingType,
-        ),
+        .bind(newNonce, sessionId, session.mutation_nonce),
       db
         .prepare(
           `UPDATE stock_count_lines
@@ -879,27 +854,20 @@ export async function setLineTrackingType(
              AND EXISTS (SELECT 1 FROM stock_count_sessions WHERE id = ? AND mutation_nonce = ?)`,
         )
         .bind(trackingType, line.id, sessionId, sessionId, newNonce),
-      db
-        .prepare(
-          `UPDATE stock_count_items
-           SET tracking_type = ?, updated_at = CURRENT_TIMESTAMP
-           WHERE code_key = ?
-             AND EXISTS (SELECT 1 FROM stock_count_sessions WHERE id = ? AND mutation_nonce = ?)`,
-        )
-        .bind(trackingType, line.code_key, sessionId, newNonce),
       ...lineReadStmts(db, sessionId, line.id),
+      contributorStatement(db, sessionId, actor, newNonce),
     ]);
 
     if ((results[0].meta?.changes ?? 0) === 0) {
       continue;
     }
 
-    const updatedLine = (results[3].results?.[0] ?? null) as LineRow | null;
+    const updatedLine = (results[2].results?.[0] ?? null) as LineRow | null;
     if (!updatedLine) throw new Error('Failed to load updated line');
     return assembleLines(
       [updatedLine],
-      (results[4].results ?? []) as TrackingEntryRow[],
-      (results[5].results ?? []) as PendingIssueRow[],
+      (results[3].results ?? []) as TrackingEntryRow[],
+      (results[4].results ?? []) as PendingIssueRow[],
       session.blind_mode !== 0,
     )[0];
   }
@@ -992,6 +960,7 @@ export async function replaceLineTrackingEntries(
 
     const readStartIdx = stmts.length;
     stmts.push(...lineReadStmts(db, sessionId, line.id));
+    stmts.push(contributorStatement(db, sessionId, actor, newNonce));
 
     const results = await db.batch(stmts);
     if ((results[0].meta?.changes ?? 0) === 0) {
@@ -1098,6 +1067,7 @@ export async function setLinePendingIssues(
 
     const readStartIdx = stmts.length;
     stmts.push(...lineReadStmts(db, sessionId, line.id));
+    stmts.push(contributorStatement(db, sessionId, actor, newNonce));
 
     const results = await db.batch(stmts);
     if ((results[0].meta?.changes ?? 0) === 0) {
@@ -1221,7 +1191,7 @@ export async function completeStockCountSession(
       (preResults[3].results ?? []) as PendingIssueRow[],
       false,
     );
-    buildExportRows(lines);
+    validateStockCompletion(lines);
 
     const newNonce = crypto.randomUUID();
     const results = await db.batch([
