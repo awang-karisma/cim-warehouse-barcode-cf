@@ -6,6 +6,7 @@ import {
   STOCK_MICRO_SCALE,
   stockCodeKey,
 } from '../../lib/stock-quantity';
+import { calculateStockReconciliation } from '../../lib/stock-reconciliation';
 import type {
   SessionStatus,
   StockCountExportRowsResponse,
@@ -58,20 +59,29 @@ interface LineRow {
   expected_micros_text: string;
   counted_micros_text: string | null;
   tracking_type: TrackingType;
+  expiration_required: number | null;
+  expiration_entries_json: string;
+  legacy_dispatch_evidence_json: string;
 }
 
 interface TrackingEntryRow {
   line_id: number;
   identifier: string;
   quantity_micros_text: string;
+  expiration_date: string | null;
 }
 
 interface PendingIssueRow {
   line_id: number;
   reference: string;
   quantity_micros_text: string;
-  approved_by: string;
-  approved_at: string;
+  approved_by: string | null;
+  approved_at: string | null;
+  recipient: string | null;
+  notes: string | null;
+  expiration_date: string | null;
+  tracking_entries: string;
+  recorded_by: string | null;
 }
 
 function generateLockToken(): string {
@@ -122,6 +132,7 @@ function assembleLines(
     list.push({
       identifier: tr.identifier,
       quantity: formatStockQuantity(BigInt(tr.quantity_micros_text)),
+      expiration_date: tr.expiration_date,
     });
     trackingByLine.set(tr.line_id, list);
   }
@@ -133,7 +144,12 @@ function assembleLines(
       reference: pi.reference,
       quantity: formatStockQuantity(BigInt(pi.quantity_micros_text)),
       approved_by: pi.approved_by,
-      approved_at: toUtcRfc3339(pi.approved_at),
+      approved_at: pi.approved_at ? toUtcRfc3339(pi.approved_at) : null,
+      recipient: pi.recipient,
+      notes: pi.notes,
+      expiration_date: pi.expiration_date,
+      tracking_entries: JSON.parse(pi.tracking_entries) as StockCountTrackingEntry[],
+      recorded_by: pi.recorded_by,
     });
     pendingByLine.set(pi.line_id, list);
   }
@@ -151,23 +167,20 @@ function assembleLines(
         // ignore malformed pending quantity
       }
     }
-    const varianceMicros =
-      countedMicros !== null
-        ? countedMicros + pendingMicros - expectedMicros
-        : null;
+    const reconciliation = calculateStockReconciliation(blindMode ? null : expectedMicros, countedMicros, pendingMicros);
     return {
       id: row.id,
       item_code: row.item_code,
       item_name: row.item_name,
       unit: row.unit,
       tracking_type: row.tracking_type,
+      expiration_required: row.expiration_required === null ? null : row.expiration_required !== 0,
+      expiration_entries: (JSON.parse(row.expiration_entries_json) as Array<[string, string]>).map(([expiration_date, quantity]) => ({ expiration_date, quantity: formatStockQuantity(BigInt(quantity)) })),
+      legacy_dispatch_evidence: (JSON.parse(row.legacy_dispatch_evidence_json) as Array<[string, string, string, string]>).map(([reference, quantity, approved_by, approved_at]) => ({ reference, quantity: formatStockQuantity(BigInt(quantity)), approved_by, approved_at: toUtcRfc3339(approved_at) })),
       expected_qty: blindMode ? null : formatStockQuantity(expectedMicros),
       counted_qty:
         countedMicros !== null ? formatStockQuantity(countedMicros) : null,
-      variance:
-        blindMode || varianceMicros === null
-          ? null
-          : formatStockQuantity(varianceMicros),
+      ...reconciliation,
       tracking_entries: trackingByLine.get(row.id) ?? [],
       pending_issues: pendingIssues,
     };
@@ -212,7 +225,9 @@ function sessionDetailReadStmts(
         `SELECT id, session_id, line_order, code_key, item_code, item_name, unit,
                 CAST(expected_micros AS TEXT) AS expected_micros_text,
                 CAST(counted_micros AS TEXT) AS counted_micros_text,
-                tracking_type
+                tracking_type, expiration_required,
+                (SELECT json_group_array(json_array(expiration_date, CAST(quantity_micros AS TEXT))) FROM (SELECT expiration_date, quantity_micros FROM stock_count_expiration_entries WHERE line_id = stock_count_lines.id ORDER BY expiration_date)) AS expiration_entries_json,
+                (SELECT json_group_array(json_array(reference, CAST(quantity_micros AS TEXT), approved_by, approved_at)) FROM (SELECT reference, quantity_micros, approved_by, approved_at FROM stock_count_legacy_dispatch_evidence WHERE line_id = stock_count_lines.id ORDER BY id)) AS legacy_dispatch_evidence_json
          FROM stock_count_lines
          WHERE session_id = ?
          ORDER BY line_order ASC, id ASC`,
@@ -221,7 +236,7 @@ function sessionDetailReadStmts(
     db
       .prepare(
         `SELECT te.line_id, te.identifier,
-                CAST(te.quantity_micros AS TEXT) AS quantity_micros_text
+                CAST(te.quantity_micros AS TEXT) AS quantity_micros_text, te.expiration_date
          FROM stock_count_tracking_entries te
          JOIN stock_count_lines l ON l.id = te.line_id
          WHERE l.session_id = ?
@@ -232,7 +247,7 @@ function sessionDetailReadStmts(
       .prepare(
         `SELECT pi.line_id, pi.reference,
                 CAST(pi.quantity_micros AS TEXT) AS quantity_micros_text,
-                pi.approved_by, pi.approved_at
+                pi.approved_by, pi.approved_at, pi.recipient, pi.notes, pi.expiration_date, pi.recorded_by, pi.tracking_entries
          FROM stock_count_pending_issues pi
          JOIN stock_count_lines l ON l.id = pi.line_id
          WHERE l.session_id = ?
@@ -253,7 +268,9 @@ function lineReadStmts(
         `SELECT id, session_id, line_order, code_key, item_code, item_name, unit,
                 CAST(expected_micros AS TEXT) AS expected_micros_text,
                 CAST(counted_micros AS TEXT) AS counted_micros_text,
-                tracking_type
+                tracking_type, expiration_required,
+                (SELECT json_group_array(json_array(expiration_date, CAST(quantity_micros AS TEXT))) FROM (SELECT expiration_date, quantity_micros FROM stock_count_expiration_entries WHERE line_id = stock_count_lines.id ORDER BY expiration_date)) AS expiration_entries_json,
+                (SELECT json_group_array(json_array(reference, CAST(quantity_micros AS TEXT), approved_by, approved_at)) FROM (SELECT reference, quantity_micros, approved_by, approved_at FROM stock_count_legacy_dispatch_evidence WHERE line_id = stock_count_lines.id ORDER BY id)) AS legacy_dispatch_evidence_json
          FROM stock_count_lines
          WHERE id = ? AND session_id = ?
          LIMIT 1`,
@@ -262,7 +279,7 @@ function lineReadStmts(
     db
       .prepare(
         `SELECT te.line_id, te.identifier,
-                CAST(te.quantity_micros AS TEXT) AS quantity_micros_text
+                CAST(te.quantity_micros AS TEXT) AS quantity_micros_text, te.expiration_date
          FROM stock_count_tracking_entries te
          JOIN stock_count_lines l ON l.id = te.line_id
          WHERE te.line_id = ? AND l.session_id = ?
@@ -273,7 +290,7 @@ function lineReadStmts(
       .prepare(
         `SELECT pi.line_id, pi.reference,
                 CAST(pi.quantity_micros AS TEXT) AS quantity_micros_text,
-                pi.approved_by, pi.approved_at
+                pi.approved_by, pi.approved_at, pi.recipient, pi.notes, pi.expiration_date, pi.recorded_by, pi.tracking_entries
          FROM stock_count_pending_issues pi
          JOIN stock_count_lines l ON l.id = pi.line_id
          WHERE pi.line_id = ? AND l.session_id = ?
@@ -642,7 +659,7 @@ export async function scanStockCount(
           `SELECT id, session_id, line_order, code_key, item_code, item_name, unit,
                   CAST(expected_micros AS TEXT) AS expected_micros_text,
                   CAST(counted_micros AS TEXT) AS counted_micros_text,
-                  tracking_type
+                  tracking_type, expiration_required
            FROM stock_count_lines
            WHERE session_id = ? AND code_key = ?
            LIMIT 1`,
@@ -667,6 +684,9 @@ export async function scanStockCount(
     const currentMicros =
       line.counted_micros_text !== null ? BigInt(line.counted_micros_text) : 0n;
     const nextMicros = currentMicros + deltaMicros;
+    if (line.tracking_type === 'serial' && nextMicros % STOCK_MICRO_SCALE !== 0n) {
+      throw new DomainError(422, 'serial physical quantity must be a whole number');
+    }
     if (nextMicros > MAX_STOCK_MICROS) {
       throw new DomainError(409, 'stock count session conflict');
     }
@@ -752,6 +772,9 @@ export async function correctStockCountLine(
   for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
     const { session, line } = await loadSingleLine(db, sessionId, lineId);
     assertActiveLease(session, actor, lockToken);
+    if (line.tracking_type === 'serial' && micros % STOCK_MICRO_SCALE !== 0n) {
+      throw new DomainError(422, 'serial physical quantity must be a whole number');
+    }
 
     const newNonce = crypto.randomUUID();
     const results = await db.batch([
@@ -826,6 +849,21 @@ export async function setLineTrackingType(
     const pending = (preResults[3].results ?? []) as PendingIssueRow[];
 
     assertActiveLease(session, actor, lockToken);
+    if (trackingType === 'serial' && line.counted_micros_text !== null &&
+        BigInt(line.counted_micros_text) % STOCK_MICRO_SCALE !== 0n) {
+      throw new DomainError(422, 'serial physical quantity must be a whole number');
+    }
+    if (trackingType === 'serial') {
+      const serials = new Set(tracking.map((entry) => stockCodeKey(entry.identifier)));
+      for (const issue of pending) {
+        if (BigInt(issue.quantity_micros_text) % STOCK_MICRO_SCALE !== 0n) throw new DomainError(422, 'serial dispatch quantity must be whole');
+        for (const entry of JSON.parse(issue.tracking_entries) as StockCountTrackingEntry[]) {
+          const key = stockCodeKey(entry.identifier);
+          if (parseStockQuantity(entry.quantity) !== STOCK_MICRO_SCALE || serials.has(key)) throw new DomainError(422, 'invalid serial dispatch allocation');
+          serials.add(key);
+        }
+      }
+    }
 
     if (line.tracking_type !== 'unknown' && line.tracking_type !== trackingType) {
       if (!isReviewer) {
@@ -875,17 +913,176 @@ export async function setLineTrackingType(
   throw new DomainError(409, 'stock count session conflict');
 }
 
-export async function replaceLineTrackingEntries(
-  db: D1Database,
-  sessionId: number,
-  lineId: number,
-  entries: Array<{ identifier: string; quantity: string }>,
-  actor: string,
-  lockToken: string | undefined,
+export async function replaceLineExpirationEntries(
+  db: D1Database, sessionId: number, lineId: number,
+  entries: Array<{ expiration_date: string; quantity: string }>,
+  expectedEntries: Array<{ expiration_date: string; quantity: string }>,
+  actor: string, lockToken: string | undefined,
 ): Promise<StockCountLine> {
   for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
     const { session, line } = await loadSingleLine(db, sessionId, lineId);
     assertActiveLease(session, actor, lockToken);
+    if (line.expiration_required !== 1 || (line.tracking_type !== 'none' && line.tracking_type !== 'unknown')) {
+      throw new DomainError(409, 'date-only allocations require applicable expiration tracking without identifiers');
+    }
+    const current = (JSON.parse(line.expiration_entries_json) as Array<[string, string]>).map(([expiration_date, quantity]) => ({ expiration_date, quantity: formatStockQuantity(BigInt(quantity)) }));
+    if (JSON.stringify(current) !== JSON.stringify(expectedEntries)) throw new DomainError(409, 'expiration entries changed; reload before saving');
+    const seen = new Set<string>();
+    const chunker = new JsonTupleChunker();
+    let total = 0n;
+    for (const entry of entries) {
+      const date = validateExpirationDate(entry.expiration_date);
+      let quantity: bigint;
+      try { quantity = parseStockQuantity(entry.quantity); } catch { throw new DomainError(422, 'invalid expiration entry'); }
+      if (!date || quantity <= 0n || seen.has(date)) throw new DomainError(422, 'invalid or duplicate expiration entry');
+      seen.add(date);
+      total += quantity;
+      if (total > MAX_STOCK_MICROS) throw new DomainError(422, 'expiration quantity is too large');
+      chunker.push([date, quantity.toString()]);
+    }
+    if (line.counted_micros_text !== null && total > BigInt(line.counted_micros_text)) {
+      throw new DomainError(422, 'expiration quantity exceeds physical quantity');
+    }
+    const nonce = crypto.randomUUID();
+    const statements: D1PreparedStatement[] = [
+      db.prepare(`UPDATE stock_count_sessions SET mutation_nonce = ? WHERE id = ? AND mutation_nonce = ?`).bind(nonce, sessionId, session.mutation_nonce),
+      db.prepare(`DELETE FROM stock_count_expiration_entries WHERE line_id = ? AND EXISTS (SELECT 1 FROM stock_count_sessions WHERE id = ? AND mutation_nonce = ?)`).bind(lineId, sessionId, nonce),
+    ];
+    for (const chunk of chunker.finish()) {
+      statements.push(db.prepare(`INSERT INTO stock_count_expiration_entries (line_id, expiration_date, quantity_micros)
+        SELECT ?, json_extract(j.value, '$[0]'), CAST(json_extract(j.value, '$[1]') AS INTEGER) FROM json_each(?) j
+        WHERE EXISTS (SELECT 1 FROM stock_count_sessions WHERE id = ? AND mutation_nonce = ?)`).bind(lineId, chunk, sessionId, nonce));
+    }
+    const readIndex = statements.length;
+    statements.push(...lineReadStmts(db, sessionId, lineId), contributorStatement(db, sessionId, actor, nonce));
+    const results = await db.batch(statements);
+    if ((results[0].meta?.changes ?? 0) === 0) continue;
+    const updated = (results[readIndex].results?.[0] ?? null) as LineRow | null;
+    if (!updated) throw new Error('Failed to load updated line');
+    return assembleLines([updated], (results[readIndex + 1].results ?? []) as TrackingEntryRow[], (results[readIndex + 2].results ?? []) as PendingIssueRow[], session.blind_mode !== 0)[0];
+  }
+  throw new DomainError(409, 'stock count session conflict');
+}
+
+export async function setLineExpirationRequired(db: D1Database, sessionId: number, lineId: number, required: boolean, actor: string, lockToken: string | undefined): Promise<StockCountLine> {
+  for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
+    const { session } = await loadSingleLine(db, sessionId, lineId);
+    assertActiveLease(session, actor, lockToken);
+    const nonce = crypto.randomUUID();
+    const results = await db.batch([
+      db.prepare(`UPDATE stock_count_sessions SET mutation_nonce = ? WHERE id = ? AND mutation_nonce = ?`).bind(nonce, sessionId, session.mutation_nonce),
+      db.prepare(`UPDATE stock_count_lines SET expiration_required = ? WHERE id = ? AND session_id = ? AND EXISTS (SELECT 1 FROM stock_count_sessions WHERE id = ? AND mutation_nonce = ?)`).bind(required ? 1 : 0, lineId, sessionId, sessionId, nonce),
+      ...lineReadStmts(db, sessionId, lineId),
+      contributorStatement(db, sessionId, actor, nonce),
+    ]);
+    if ((results[0].meta?.changes ?? 0) === 0) continue;
+    const updatedLine = (results[2].results?.[0] ?? null) as LineRow | null;
+    if (!updatedLine) throw new Error('Failed to load updated line');
+    return assembleLines([updatedLine], (results[3].results ?? []) as TrackingEntryRow[], (results[4].results ?? []) as PendingIssueRow[], session.blind_mode !== 0)[0];
+  }
+  throw new DomainError(409, 'stock count session conflict');
+}
+
+function validateExpirationDate(value: string | null | undefined): string | null {
+  if (value == null || value === '') return null;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) throw new DomainError(422, 'invalid expiration date');
+  const date = new Date(`${value}T00:00:00Z`);
+  if (!Number.isFinite(date.valueOf()) || date.toISOString().slice(0, 10) !== value) {
+    throw new DomainError(422, 'invalid expiration date');
+  }
+  return value;
+}
+function dispatchSerialKeys(pending: PendingIssueRow[]): Set<string> {
+  const keys = new Set<string>();
+  for (const issue of pending) {
+    for (const entry of JSON.parse(issue.tracking_entries) as StockCountTrackingEntry[]) keys.add(stockCodeKey(entry.identifier));
+  }
+  return keys;
+}
+
+
+export async function recordLineTracking(
+  db: D1Database,
+  sessionId: number,
+  lineId: number,
+  entry: { identifier: string; quantity: string; mode: 'count' | 'attach'; expiration_date?: string | null },
+  actor: string,
+  lockToken: string | undefined,
+): Promise<StockCountLine> {
+  const identifier = entry.identifier.trim();
+  let micros: bigint;
+  try {
+    micros = parseStockQuantity(entry.quantity);
+  } catch {
+    throw new DomainError(422, 'invalid tracking entry');
+  }
+  if (!identifier || identifier === '-' || identifier.includes(';') || micros <= 0n) {
+    throw new DomainError(422, 'invalid tracking entry');
+  }
+  const expirationDate = validateExpirationDate(entry.expiration_date);
+  const key = stockCodeKey(identifier);
+  for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
+    const { session, line, tracking, pending } = await loadSingleLine(db, sessionId, lineId);
+    assertActiveLease(session, actor, lockToken);
+    if (line.tracking_type !== 'lot' && line.tracking_type !== 'serial') {
+      throw new DomainError(409, 'tracking type must be Lot or Serial');
+    }
+    const existing = tracking.find((item) => stockCodeKey(item.identifier) === key);
+    if (line.tracking_type === 'serial' && (micros !== STOCK_MICRO_SCALE || existing || dispatchSerialKeys(pending).has(key))) {
+      throw new DomainError(422, 'serial numbers must be unique whole units');
+    }
+    if (existing && existing.expiration_date !== expirationDate) {
+      throw new DomainError(422, 'conflicting expiration dates for tracking identifier');
+    }
+    const identified = tracking.reduce((total, item) => total + BigInt(item.quantity_micros_text), 0n);
+    const counted = line.counted_micros_text === null ? null : BigInt(line.counted_micros_text);
+    const nextCount = entry.mode === 'count' ? (counted ?? 0n) + micros : counted;
+    if (nextCount === null || identified + micros > nextCount || nextCount > MAX_STOCK_MICROS) {
+      throw new DomainError(422, 'tracking quantity exceeds physical quantity');
+    }
+    const newNonce = crypto.randomUUID();
+    const results = await db.batch([
+      db.prepare(`UPDATE stock_count_sessions SET mutation_nonce = ? WHERE id = ? AND mutation_nonce = ?`).bind(newNonce, sessionId, session.mutation_nonce),
+      db.prepare(`UPDATE stock_count_lines SET counted_micros = CAST(? AS INTEGER) WHERE id = ? AND session_id = ? AND EXISTS (SELECT 1 FROM stock_count_sessions WHERE id = ? AND mutation_nonce = ?)`).bind(nextCount.toString(), lineId, sessionId, sessionId, newNonce),
+      db.prepare(`INSERT INTO stock_count_tracking_entries (line_id, identifier, identifier_key, quantity_micros, expiration_date)
+        SELECT ?, ?, ?, CAST(? AS INTEGER), ? WHERE EXISTS (SELECT 1 FROM stock_count_sessions WHERE id = ? AND mutation_nonce = ?)
+        ON CONFLICT(line_id, identifier_key) DO UPDATE SET quantity_micros = quantity_micros + excluded.quantity_micros`).bind(lineId, identifier, key, micros.toString(), expirationDate, sessionId, newNonce),
+      db.prepare(`INSERT INTO stock_count_scan_events (session_id, line_id, scanned_code, delta_micros, actor)
+        SELECT ?, ?, ?, CAST(? AS INTEGER), ? WHERE ? = 'count' AND EXISTS (SELECT 1 FROM stock_count_sessions WHERE id = ? AND mutation_nonce = ?)`).bind(sessionId, lineId, line.item_code, micros.toString(), actor, entry.mode, sessionId, newNonce),
+      db.prepare(`UPDATE stock_count_sessions SET updated_at = CURRENT_TIMESTAMP WHERE id = ? AND mutation_nonce = ?`).bind(sessionId, newNonce),
+      ...lineReadStmts(db, sessionId, lineId),
+      contributorStatement(db, sessionId, actor, newNonce),
+    ]);
+    if ((results[0].meta?.changes ?? 0) === 0) continue;
+    const updatedLine = (results[5].results?.[0] ?? null) as LineRow | null;
+    if (!updatedLine) throw new Error('Failed to load updated line');
+    return assembleLines([updatedLine], (results[6].results ?? []) as TrackingEntryRow[], (results[7].results ?? []) as PendingIssueRow[], session.blind_mode !== 0)[0];
+  }
+  throw new DomainError(409, 'stock count session conflict');
+}
+
+export async function replaceLineTrackingEntries(
+  db: D1Database,
+  sessionId: number,
+  lineId: number,
+  entries: Array<{ identifier: string; quantity: string; expiration_date?: string | null }>,
+  expectedEntries: Array<{ identifier: string; quantity: string; expiration_date?: string | null }>,
+  derive: { mode: 'derive'; expected_count: string | null } | undefined,
+  actor: string,
+  lockToken: string | undefined,
+): Promise<StockCountLine> {
+  for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
+    const { session, line, tracking, pending } = await loadSingleLine(db, sessionId, lineId);
+    assertActiveLease(session, actor, lockToken);
+    if (tracking.length !== expectedEntries.length || tracking.some((current, index) => {
+      const expected = expectedEntries[index];
+      return !expected || current.identifier !== expected.identifier ||
+        formatStockQuantity(BigInt(current.quantity_micros_text)) !== expected.quantity ||
+        current.expiration_date !== (expected.expiration_date ?? null);
+    })) throw new DomainError(409, 'tracking entries changed; reload before saving');
+    if (derive && (line.counted_micros_text === null ? null : formatStockQuantity(BigInt(line.counted_micros_text))) !== derive.expected_count) {
+      throw new DomainError(409, 'physical quantity changed; reload before saving');
+    }
 
     if (line.tracking_type !== 'lot' && line.tracking_type !== 'serial') {
       throw new DomainError(409, 'stock count session conflict');
@@ -893,6 +1090,8 @@ export async function replaceLineTrackingEntries(
 
     const chunker = new JsonTupleChunker();
     const seenKeys = new Set<string>();
+    const dispatchedSerials = line.tracking_type === 'serial' ? dispatchSerialKeys(pending) : new Set<string>();
+    let totalMicros = 0n;
     for (const entry of entries) {
       const identifier = entry.identifier.trim();
       const idKey = stockCodeKey(identifier);
@@ -911,12 +1110,15 @@ export async function replaceLineTrackingEntries(
       ) {
         throw new DomainError(422, 'invalid tracking entry');
       }
-      if (seenKeys.has(idKey)) {
+      if (seenKeys.has(idKey) || dispatchedSerials.has(idKey)) {
         throw new DomainError(422, 'duplicate tracking identifier');
       }
       seenKeys.add(idKey);
-      chunker.push([identifier, idKey, micros.toString()]);
+      totalMicros += micros;
+      if (totalMicros > MAX_STOCK_MICROS) throw new DomainError(422, 'tracking quantity is too large');
+      chunker.push([identifier, idKey, micros.toString(), validateExpirationDate(entry.expiration_date)]);
     }
+    if (derive && entries.length === 0) throw new DomainError(422, 'at least one tracking entry is required');
     const chunks = chunker.finish();
 
     const newNonce = crypto.randomUUID();
@@ -945,17 +1147,21 @@ export async function replaceLineTrackingEntries(
       stmts.push(
         db
           .prepare(
-            `INSERT INTO stock_count_tracking_entries (line_id, identifier, identifier_key, quantity_micros)
+            `INSERT INTO stock_count_tracking_entries (line_id, identifier, identifier_key, quantity_micros, expiration_date)
              SELECT
                ?,
                json_extract(j.value, '$[0]'),
                json_extract(j.value, '$[1]'),
-               CAST(json_extract(j.value, '$[2]') AS INTEGER)
+               CAST(json_extract(j.value, '$[2]') AS INTEGER),
+               json_extract(j.value, '$[3]')
              FROM json_each(?) j
              WHERE EXISTS (SELECT 1 FROM stock_count_sessions WHERE id = ? AND mutation_nonce = ?)`,
           )
           .bind(line.id, chunkJson, sessionId, newNonce),
       );
+    }
+    if (derive) {
+      stmts.push(db.prepare(`UPDATE stock_count_lines SET counted_micros = CAST(? AS INTEGER) WHERE id = ? AND session_id = ? AND EXISTS (SELECT 1 FROM stock_count_sessions WHERE id = ? AND mutation_nonce = ?)`).bind(totalMicros.toString(), lineId, sessionId, sessionId, newNonce));
     }
 
     const readStartIdx = stmts.length;
@@ -984,25 +1190,21 @@ export async function setLinePendingIssues(
   db: D1Database,
   sessionId: number,
   lineId: number,
-  issues: Array<{ reference: string; quantity: string }>,
+  issues: Array<{ reference: string; quantity: string; recipient: string; notes?: string | null; expiration_date?: string | null; tracking_entries?: Array<{ identifier: string; quantity: string; expiration_date?: string | null }> }>,
   actor: string,
   lockToken: string | undefined,
 ): Promise<StockCountLine> {
   for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
-    const { session, line } = await loadSingleLine(db, sessionId, lineId);
+    const { session, line, tracking, pending } = await loadSingleLine(db, sessionId, lineId);
     assertActiveLease(session, actor, lockToken);
 
-    if (
-      line.counted_micros_text === null ||
-      (line.tracking_type !== 'lot' && line.tracking_type !== 'serial')
-    ) {
-      throw new DomainError(409, 'stock count session conflict');
-    }
 
     const chunker = new JsonTupleChunker();
     const seenRefs = new Set<string>();
+    const serials = new Set(line.tracking_type === 'serial' ? tracking.map((entry) => stockCodeKey(entry.identifier)) : []);
     for (const issue of issues) {
       const reference = issue.reference.trim();
+      const recipient = issue.recipient.trim();
       const refKey = reference.toUpperCase();
       let micros: bigint;
       try {
@@ -1010,8 +1212,11 @@ export async function setLinePendingIssues(
       } catch {
         throw new DomainError(422, 'invalid pending issue');
       }
+      const legacy = pending.find((row) => row.reference === reference && row.approved_by && row.recipient === null);
+      const unchangedLegacy = legacy && !recipient && BigInt(legacy.quantity_micros_text) === micros && !issue.notes && !issue.expiration_date && !(issue.tracking_entries?.length);
       if (
         !reference ||
+        (!recipient && !unchangedLegacy) ||
         micros <= 0n ||
         (line.tracking_type === 'serial' && micros % STOCK_MICRO_SCALE !== 0n)
       ) {
@@ -1021,7 +1226,21 @@ export async function setLinePendingIssues(
         throw new DomainError(422, 'duplicate pending reference');
       }
       seenRefs.add(refKey);
-      chunker.push([reference, micros.toString()]);
+      let allocated = 0n;
+      const identifiers = new Set<string>();
+      const allocations = (issue.tracking_entries ?? []).map((entry) => {
+        const identifier = entry.identifier.trim();
+        const key = stockCodeKey(identifier);
+        let quantity: bigint;
+        try { quantity = parseStockQuantity(entry.quantity); } catch { throw new DomainError(422, 'invalid dispatch allocation'); }
+        if (!identifier || identifier === '-' || identifier.includes(';') || identifiers.has(key) || quantity <= 0n || (line.tracking_type === 'serial' && (quantity !== STOCK_MICRO_SCALE || serials.has(key)))) throw new DomainError(422, 'invalid dispatch allocation');
+        identifiers.add(key);
+        if (line.tracking_type === 'serial') serials.add(key);
+        allocated += quantity;
+        return { identifier, quantity: formatStockQuantity(quantity), expiration_date: validateExpirationDate(entry.expiration_date) };
+      });
+      if (allocated > micros) throw new DomainError(422, 'dispatch allocations exceed quantity');
+      chunker.push([reference, micros.toString(), recipient || null, issue.notes?.trim() || null, validateExpirationDate(issue.expiration_date), JSON.stringify(allocations)]);
     }
     const chunks = chunker.finish();
 
@@ -1034,36 +1253,28 @@ export async function setLinePendingIssues(
            WHERE id = ? AND mutation_nonce = ?`,
         )
         .bind(newNonce, sessionId, session.mutation_nonce),
-      db
-        .prepare(
-          `DELETE FROM stock_count_pending_issues
-           WHERE line_id = ?
-             AND EXISTS (
-               SELECT 1 FROM stock_count_lines l
-               JOIN stock_count_sessions s ON s.id = l.session_id
-               WHERE l.id = ? AND s.id = ? AND s.mutation_nonce = ?
-             )`,
-        )
-        .bind(line.id, line.id, sessionId, newNonce),
     ];
 
     for (const chunkJson of chunks) {
       stmts.push(
         db
           .prepare(
-            `INSERT INTO stock_count_pending_issues (line_id, reference, quantity_micros, approved_by, approved_at)
+            `INSERT INTO stock_count_pending_issues (line_id, reference, quantity_micros, recorded_by, recipient, notes, expiration_date, tracking_entries, write_nonce)
              SELECT
                ?,
                json_extract(j.value, '$[0]'),
                CAST(json_extract(j.value, '$[1]') AS INTEGER),
                ?,
-               CURRENT_TIMESTAMP
+               json_extract(j.value, '$[2]'), json_extract(j.value, '$[3]'), json_extract(j.value, '$[4]'), json_extract(j.value, '$[5]'), ?
              FROM json_each(?) j
-             WHERE EXISTS (SELECT 1 FROM stock_count_sessions WHERE id = ? AND mutation_nonce = ?)`,
+             WHERE EXISTS (SELECT 1 FROM stock_count_sessions WHERE id = ? AND mutation_nonce = ?)
+             ON CONFLICT(line_id, reference) DO UPDATE SET quantity_micros = excluded.quantity_micros, recipient = excluded.recipient, notes = excluded.notes, expiration_date = excluded.expiration_date, tracking_entries = excluded.tracking_entries, recorded_by = CASE WHEN stock_count_pending_issues.recipient IS NULL AND excluded.recipient IS NULL THEN stock_count_pending_issues.recorded_by ELSE excluded.recorded_by END, write_nonce = excluded.write_nonce`,
           )
-          .bind(line.id, actor, chunkJson, sessionId, newNonce),
+          .bind(line.id, actor, newNonce, chunkJson, sessionId, newNonce),
       );
     }
+    stmts.push(db.prepare(`DELETE FROM stock_count_pending_issues WHERE line_id = ? AND (write_nonce IS NULL OR write_nonce != ?) AND EXISTS (SELECT 1 FROM stock_count_sessions WHERE id = ? AND mutation_nonce = ?)`)
+      .bind(line.id, newNonce, sessionId, newNonce));
 
     const readStartIdx = stmts.length;
     stmts.push(...lineReadStmts(db, sessionId, line.id));

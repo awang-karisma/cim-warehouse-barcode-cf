@@ -218,13 +218,19 @@ export interface StockCountSessionHeader {
 export interface StockCountTrackingEntry {
   identifier: string;
   quantity: string;
+  expiration_date?: string | null;
 }
 
 export interface StockCountPendingIssue {
   reference: string;
   quantity: string;
-  approved_by: string;
-  approved_at: string;
+  approved_by: string | null;
+  approved_at: string | null;
+  recipient: string | null;
+  notes: string | null;
+  expiration_date: string | null;
+  recorded_by: string | null;
+  tracking_entries: StockCountTrackingEntry[];
 }
 
 export interface StockCountLine {
@@ -233,9 +239,15 @@ export interface StockCountLine {
   item_name: string;
   unit: string;
   tracking_type: TrackingType;
+  expiration_required?: boolean | null;
+  expiration_entries?: Array<{ expiration_date: string; quantity: string }>;
   expected_qty: string | null;
   counted_qty: string | null;
   variance: string | null;
+  proposed_dispatch_qty?: string;
+  legacy_dispatch_evidence?: Array<{ reference: string; quantity: string; approved_by: string; approved_at: string }>;
+  proposed_reconciled_qty?: string | null;
+  quantity_status?: 'matched' | 'reconciled_by_dispatch' | 'fully_dispatched' | 'shortage' | 'surplus' | 'missing_count' | null;
   tracking_entries: StockCountTrackingEntry[];
   pending_issues: StockCountPendingIssue[];
 }

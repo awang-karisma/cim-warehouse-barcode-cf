@@ -18,6 +18,9 @@ import {
   listStockCountScanEvents,
   listStockCountSessions,
   reopenStockCountSession,
+  recordLineTracking,
+  setLineExpirationRequired,
+  replaceLineExpirationEntries,
   replaceLineTrackingEntries,
   scanStockCount,
   setLinePendingIssues,
@@ -61,13 +64,19 @@ const TrackingEntriesSchema = v.array(
   v.strictObject({
     identifier: v.string(),
     quantity: v.string(),
+    expiration_date: v.optional(v.nullable(v.string())),
   }),
 );
+const ExpirationEntriesSchema = v.array(v.strictObject({ expiration_date: v.string(), quantity: v.string() }));
 
 const PendingIssuesSchema = v.array(
   v.strictObject({
     reference: v.string(),
     quantity: v.string(),
+    recipient: v.string(),
+    notes: v.optional(v.nullable(v.string())),
+    expiration_date: v.optional(v.nullable(v.string())),
+    tracking_entries: v.optional(TrackingEntriesSchema),
   }),
 );
 
@@ -107,6 +116,15 @@ export async function getStockSession(
       });
     },
   );
+}
+
+export async function getStockReconciliationSession(id: number, token?: string): Promise<WarehouseResult<StockCountSessionDetail>> {
+  'use server';
+  return executeAuthorizedCall('getStockReconciliationSession', { mutation: false }, async ({ bindings, user }) => {
+    const sessionId = requirePositiveInt(id, 'id');
+    await requireVisibleSession(bindings.DB, sessionId, user);
+    return getStockCountSessionDetail(bindings.DB, sessionId, optionalString(token, 'token'), { actor: user.email, unredact: true });
+  });
 }
 
 export async function listStockEvents(
@@ -226,7 +244,9 @@ export async function replaceStockTrackingEntries(
   id: number,
   lineId: number,
   token: string,
-  entries: Array<{ identifier: string; quantity: string }>,
+  entries: Array<{ identifier: string; quantity: string; expiration_date?: string | null }>,
+  expectedEntries: Array<{ identifier: string; quantity: string; expiration_date?: string | null }>,
+  derive?: { mode: 'derive'; expected_count: string | null },
 ): Promise<WarehouseResult<StockCountLine>> {
   'use server';
   return executeAuthorizedCall(
@@ -238,7 +258,9 @@ export async function replaceStockTrackingEntries(
       const targetLineId = requirePositiveInt(lineId, 'lineId');
       const lockToken = requireString(token, 'token', 409);
       const parsed = v.safeParse(TrackingEntriesSchema, entries);
-      if (!parsed.success) {
+      const expected = v.safeParse(TrackingEntriesSchema, expectedEntries);
+      const deriveResult = v.safeParse(v.optional(v.strictObject({ mode: v.literal('derive'), expected_count: v.nullable(v.string()) })), derive);
+      if (!parsed.success || !expected.success || !deriveResult.success) {
         throw new DomainError(422, 'invalid tracking entry');
       }
       return replaceLineTrackingEntries(
@@ -246,11 +268,52 @@ export async function replaceStockTrackingEntries(
         sessionId,
         targetLineId,
         parsed.output,
+        expected.output,
+        deriveResult.output,
         user.email,
         lockToken,
       );
     },
   );
+}
+
+export async function recordStockTracking(
+  id: number,
+  lineId: number,
+  token: string,
+  entry: { identifier: string; quantity: string; mode: 'count' | 'attach'; expiration_date?: string | null },
+): Promise<WarehouseResult<StockCountLine>> {
+  'use server';
+  return executeAuthorizedCall('recordStockTracking', { mutation: true }, async ({ bindings, user }) => {
+    const sessionId = requirePositiveInt(id, 'id');
+    await requireVisibleSession(bindings.DB, sessionId, user, 'opname:write');
+    const targetLineId = requirePositiveInt(lineId, 'lineId');
+    const lockToken = requireString(token, 'token', 409);
+    const parsed = v.safeParse(v.strictObject({ identifier: v.string(), quantity: v.string(), mode: v.picklist(['count', 'attach']), expiration_date: v.optional(v.nullable(v.string())) }), entry);
+    if (!parsed.success) throw new DomainError(422, 'invalid tracking entry');
+    return recordLineTracking(bindings.DB, sessionId, targetLineId, parsed.output, user.email, lockToken);
+  });
+}
+
+export async function replaceStockExpirationEntries(id: number, lineId: number, token: string, entries: Array<{ expiration_date: string; quantity: string }>, expectedEntries: Array<{ expiration_date: string; quantity: string }>): Promise<WarehouseResult<StockCountLine>> {
+  'use server';
+  return executeAuthorizedCall('replaceStockExpirationEntries', { mutation: true }, async ({ bindings, user }) => {
+    const sessionId = requirePositiveInt(id, 'id');
+    await requireVisibleSession(bindings.DB, sessionId, user, 'opname:write');
+    const parsed = v.safeParse(ExpirationEntriesSchema, entries);
+    const expected = v.safeParse(ExpirationEntriesSchema, expectedEntries);
+    if (!parsed.success || !expected.success) throw new DomainError(422, 'invalid expiration entry');
+    return replaceLineExpirationEntries(bindings.DB, sessionId, requirePositiveInt(lineId, 'lineId'), parsed.output, expected.output, user.email, requireString(token, 'token', 409));
+  });
+}
+
+export async function setStockExpirationRequired(id: number, lineId: number, token: string, required: boolean): Promise<WarehouseResult<StockCountLine>> {
+  'use server';
+  return executeAuthorizedCall('setStockExpirationRequired', { mutation: true }, async ({ bindings, user }) => {
+    const sessionId = requirePositiveInt(id, 'id');
+    await requireVisibleSession(bindings.DB, sessionId, user, 'opname:write');
+    return setLineExpirationRequired(bindings.DB, sessionId, requirePositiveInt(lineId, 'lineId'), requireBoolean(required, 'required'), user.email, requireString(token, 'token', 409));
+  });
 }
 
 export async function takeOverStockSession(
@@ -319,7 +382,7 @@ export async function replaceStockPendingIssues(
   id: number,
   lineId: number,
   token: string,
-  issues: Array<{ reference: string; quantity: string }>,
+  issues: Array<{ reference: string; quantity: string; recipient: string; notes?: string | null; expiration_date?: string | null; tracking_entries?: Array<{ identifier: string; quantity: string; expiration_date?: string | null }> }>,
 ): Promise<WarehouseResult<StockCountLine>> {
   'use server';
   return executeAuthorizedCall(
@@ -327,7 +390,7 @@ export async function replaceStockPendingIssues(
     { mutation: true },
     async ({ bindings, user }) => {
       const sessionId = requirePositiveInt(id, 'id');
-      await requireVisibleSession(bindings.DB, sessionId, user, 'opname:review');
+      await requireVisibleSession(bindings.DB, sessionId, user, 'opname:write');
       const targetLineId = requirePositiveInt(lineId, 'lineId');
       const lockToken = requireString(token, 'token', 409);
       const parsed = v.safeParse(PendingIssuesSchema, issues);

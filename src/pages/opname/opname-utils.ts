@@ -57,7 +57,9 @@ export type LineReadinessStatus =
   | 'missing_count'
   | 'needs_tracking'
   | 'qty_mismatch'
+  | 'missing_expiration'
   | 'none_tracked'
+  | 'pending_tracking'
   | 'unclassified';
 
 export interface LineReadiness {
@@ -77,13 +79,14 @@ export function getLineReadiness(line: StockCountLine): LineReadiness {
   const assignedQty = formatStockQuantity(trackingMicros);
 
   if (line.counted_qty === null) {
+    const fullyDispatched = line.quantity_status === 'fully_dispatched';
     return {
-      status: 'missing_count',
-      needsAttention: true,
+      status: !fullyDispatched ? 'missing_count' : line.tracking_type === 'unknown' ? 'unclassified' : line.tracking_type === 'none' ? 'none_tracked' : 'pending_tracking',
+      needsAttention: !fullyDispatched || line.tracking_type !== 'none',
       physicalQty: '—',
       assignedQty,
       pendingQty,
-      exportTotal: '—',
+      exportTotal: fullyDispatched ? line.proposed_reconciled_qty ?? '—' : '—',
       remainingMicros: 0n,
     };
   }
@@ -107,11 +110,16 @@ export function getLineReadiness(line: StockCountLine): LineReadiness {
   const exportTotal = formatStockQuantity(physicalMicros + pendingMicros);
   const remainingMicros = physicalMicros - trackingMicros;
 
+  const datedMicros = (line.expiration_entries ?? []).reduce((total, entry) => total + parseStockQuantity(entry.quantity), 0n);
+  const missingExpiration = line.expiration_required === true && physicalMicros > 0n &&
+    (line.tracking_type === 'none' || line.tracking_type === 'unknown'
+      ? datedMicros !== physicalMicros
+      : (line.tracking_entries ?? []).length === 0 || line.tracking_entries.some((entry) => !entry.expiration_date));
   if (line.tracking_type === 'unknown') {
     const hasData = physicalMicros !== 0n || pendingMicros !== 0n || (line.tracking_entries ?? []).length > 0;
     return {
       status: hasData ? 'needs_tracking' : 'unclassified',
-      needsAttention: hasData,
+      needsAttention: true,
       physicalQty,
       assignedQty,
       pendingQty,
@@ -120,9 +128,13 @@ export function getLineReadiness(line: StockCountLine): LineReadiness {
     };
   }
 
+  if (missingExpiration) {
+    return { status: 'missing_expiration', needsAttention: true, physicalQty, assignedQty, pendingQty, exportTotal, remainingMicros };
+  }
+
   if (line.tracking_type === 'none') {
     const hasIllegalEntries =
-      (line.tracking_entries ?? []).length > 0 || pendingMicros !== 0n;
+      (line.tracking_entries ?? []).length > 0;
     return {
       status: hasIllegalEntries ? 'qty_mismatch' : 'none_tracked',
       needsAttention: hasIllegalEntries,
@@ -133,6 +145,10 @@ export function getLineReadiness(line: StockCountLine): LineReadiness {
       remainingMicros: 0n,
     };
   }
+  if (pendingMicros > 0n) {
+    return { status: 'pending_tracking', needsAttention: true, physicalQty, assignedQty, pendingQty, exportTotal, remainingMicros };
+  }
+
 
   if (trackingMicros !== physicalMicros) {
     return {

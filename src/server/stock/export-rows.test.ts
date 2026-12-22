@@ -31,7 +31,7 @@ describe('stock quantity & buildExportRows', () => {
   it('blocks unclassified zero and dispatches without actual tracking allocations', () => {
     const base = { id: 1, item_code: 'ITEM', item_name: 'Item', unit: 'PCS', expected_qty: '0', counted_qty: '0', variance: '0', tracking_entries: [], pending_issues: [] };
     expect(() => buildExportRows([{ ...base, tracking_type: 'unknown' }])).toThrow(/classification/i);
-    expect(() => buildExportRows([{ ...base, tracking_type: 'lot', pending_issues: [{ reference: 'DO', quantity: '1', approved_by: 'rev', approved_at: '2026-01-01' }] }])).toThrow(/tracking/i);
+    expect(() => buildExportRows([{ ...base, tracking_type: 'lot', pending_issues: [{ reference: 'DO', quantity: '1', approved_by: 'rev', approved_at: '2026-01-01', recipient: null, notes: null, expiration_date: null, recorded_by: null, tracking_entries: [] }] }])).toThrow(/tracking/i);
     expect(() => buildExportRows([{ ...base, tracking_type: 'serial', counted_qty: '1', tracking_entries: [{ identifier: '-', quantity: '1' }] }])).toThrow(/tracking entry/i);
     expect(() => buildExportRows([{ ...base, tracking_type: 'lot', counted_qty: '2', tracking_entries: [{ identifier: 'LOT-A', quantity: '1' }] }])).toThrow(/physical count/i);
   });

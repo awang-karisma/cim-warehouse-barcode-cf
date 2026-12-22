@@ -33,14 +33,18 @@ import {
   deleteStockSession,
   correctStockLine,
   getStockExportRows,
+  getStockReconciliationSession,
   getStockSession,
   listStockEvents,
   listStockSessions,
   reopenStockSession,
+  recordStockTracking,
+  replaceStockExpirationEntries,
   replaceStockPendingIssues,
   replaceStockTrackingEntries,
   scanStockSession,
   setStockBlindMode,
+  setStockExpirationRequired,
   setStockTracking,
   takeOverStockSession,
 } from '~/lib/stock-functions';
@@ -48,6 +52,7 @@ import {
   formatStockQuantity,
   parseStockQuantity,
 } from '~/lib/stock-quantity';
+import { calculateStockReconciliation } from '~/lib/stock-reconciliation';
 import { ApiError, unwrapWarehouseResult } from '~/lib/warehouse-result';
 import { generateExportXlsxInWorker } from '~/lib/warehouse-xlsx-client';
 import type {
@@ -130,6 +135,7 @@ const LocalOpnameWorkspace: Component = () => {
   );
   const [deleting, setDeleting] = createSignal(false);
   const [scanInFlight, setScanInFlight] = createSignal(false);
+  const [trackingInFlight, setTrackingInFlight] = createSignal(false);
   let deleteInFlight = false;
   let deleteCancelButton: HTMLButtonElement | undefined;
 
@@ -259,7 +265,7 @@ const LocalOpnameWorkspace: Component = () => {
     id: number,
     options?: { targetStep?: OpnameStep; skipToast?: boolean },
   ) => {
-    if (scanQueue().length > 0 && active()?.id !== id) {
+    if ((scanQueue().length > 0 || trackingInFlight()) && active()?.id !== id) {
       toast.warning(
         t('localCount.resolveQueue'),
         t('localCount.toastWarningTitle'),
@@ -267,7 +273,7 @@ const LocalOpnameWorkspace: Component = () => {
       return;
     }
     const detail = unwrapWarehouseResult(
-      await getStockSession(id, readToken(id)),
+      await (options?.targetStep === 'tracking' ? getStockReconciliationSession : getStockSession)(id, readToken(id)),
     );
     setActive(detail);
     setEvents([]);
@@ -319,9 +325,12 @@ const LocalOpnameWorkspace: Component = () => {
       }
       return {
         ...current,
-        lines: current.lines.map((item) =>
-          item.id === updated.id ? updated : item,
-        ),
+        lines: current.lines.map((item) => {
+          if (item.id !== updated.id) return item;
+          if (step() !== 'tracking' || item.expected_qty === null || updated.expected_qty !== null) return updated;
+          const dispatch = updated.pending_issues.reduce((sum, issue) => sum + parseStockQuantity(issue.quantity), 0n);
+          return { ...updated, expected_qty: item.expected_qty, ...calculateStockReconciliation(parseStockQuantity(item.expected_qty), updated.counted_qty === null ? null : parseStockQuantity(updated.counted_qty), dispatch) };
+        }),
       };
     });
   };
@@ -456,7 +465,7 @@ const LocalOpnameWorkspace: Component = () => {
     review: ExcelImportReview;
   }) => {
     if (isImporting()) throw new Error('Import already in progress');
-    if (scanQueue().length > 0) {
+    if (scanQueue().length > 0 || trackingInFlight()) {
       toast.warning(
         t('localCount.resolveQueue'),
         t('localCount.toastWarningTitle'),
@@ -599,7 +608,7 @@ const LocalOpnameWorkspace: Component = () => {
   const handleSubmitScan = (rawCode: string, rawQtyInput: string): boolean => {
     const session = active();
     const code = rawCode.trim();
-    if (!session || !code || scanStopped() || deleteInFlight) return false;
+    if (!session || !code || scanStopped() || deleteInFlight || trackingInFlight()) return false;
     const rawQty = rawQtyInput.trim() || '1';
     let normalizedQty = '1';
     try {
@@ -639,6 +648,7 @@ const LocalOpnameWorkspace: Component = () => {
     itemCode: string,
     qty: string,
   ): Promise<boolean> => {
+    if (trackingInFlight() || scanQueue().length > 0) { toast.warning(t('localCount.resolveQueue')); return false; }
     try {
       const session = active();
       if (!session) throw new Error(t('localCount.selectSession'));
@@ -664,10 +674,54 @@ const LocalOpnameWorkspace: Component = () => {
     }
   };
 
+  const handleRecordTracking = async (lineId: number, entry: { identifier: string; quantity: string; mode: 'count' | 'attach'; expiration_date: string | null }): Promise<boolean> => {
+    const session = active();
+    if (!session || trackingInFlight() || scanQueue().length > 0 || processingScans) return false;
+    setTrackingInFlight(true);
+    try {
+      const res = await recordStockTracking(session.id, lineId, readToken(session.id), entry);
+      if (!res.ok) {
+        await handleConflict(session.id, res.status);
+        throw new ApiError(res.status, res.message);
+      }
+      updateActiveLine(session.id, res.data);
+      return true;
+    } catch (error) {
+      notifyError(error);
+      return false;
+    } finally {
+      setTrackingInFlight(false);
+    }
+  };
+
+  const handleExpirationRequired = async (line: StockCountLine, required: boolean) => {
+    const session = active();
+    if (!session) return;
+    if (trackingInFlight() || scanQueue().length > 0) { toast.warning(t('localCount.resolveQueue')); return; }
+    try {
+      const res = await setStockExpirationRequired(session.id, line.id, readToken(session.id), required);
+      if (!res.ok) { await handleConflict(session.id, res.status); throw new ApiError(res.status, res.message); }
+      updateActiveLine(session.id, res.data);
+    } catch (error) { notifyError(error); }
+  };
+
+  const handleSaveExpirationEntries = async (line: StockCountLine, entries: Array<{ expiration_date: string; quantity: string }>, expected: Array<{ expiration_date: string; quantity: string }>): Promise<boolean> => {
+    if (trackingInFlight() || scanQueue().length > 0) { toast.warning(t('localCount.resolveQueue')); return false; }
+    const session = active();
+    if (!session) return false;
+    try {
+      const res = await replaceStockExpirationEntries(session.id, line.id, readToken(session.id), entries, expected);
+      if (!res.ok) { await handleConflict(session.id, res.status); throw new ApiError(res.status, res.message); }
+      updateActiveLine(session.id, res.data);
+      return true;
+    } catch (error) { notifyError(error); return false; }
+  };
+
   const handleSaveTrackingType = async (
     line: StockCountLine,
     trackingType: Exclude<TrackingType, 'unknown'>,
   ) => {
+    if (trackingInFlight() || scanQueue().length > 0) { toast.warning(t('localCount.resolveQueue')); return; }
     try {
       const session = active();
       if (!session) throw new Error(t('localCount.selectSession'));
@@ -693,8 +747,11 @@ const LocalOpnameWorkspace: Component = () => {
 
   const handleSaveTrackingEntries = async (
     line: StockCountLine,
-    entries: Array<{ identifier: string; quantity: string }>,
+    entries: Array<{ identifier: string; quantity: string; expiration_date?: string | null }>,
+    expectedEntries: Array<{ identifier: string; quantity: string; expiration_date?: string | null }>,
+    derive?: { mode: 'derive'; expected_count: string | null },
   ): Promise<boolean> => {
+    if (trackingInFlight() || scanQueue().length > 0) { toast.warning(t('localCount.resolveQueue')); return false; }
     try {
       const session = active();
       if (!session) throw new Error(t('localCount.selectSession'));
@@ -703,6 +760,8 @@ const LocalOpnameWorkspace: Component = () => {
         line.id,
         readToken(session.id),
         entries,
+        expectedEntries,
+        derive,
       );
       if (!res.ok) {
         await handleConflict(session.id, res.status);
@@ -722,7 +781,7 @@ const LocalOpnameWorkspace: Component = () => {
 
   const handleSavePendingIssues = async (
     line: StockCountLine,
-    issues: Array<{ reference: string; quantity: string }>,
+    issues: Array<{ reference: string; quantity: string; recipient: string; notes?: string | null; expiration_date?: string | null; tracking_entries?: Array<{ identifier: string; quantity: string; expiration_date?: string | null }> }>,
   ): Promise<boolean> => {
     try {
       const session = active();
@@ -753,7 +812,7 @@ const LocalOpnameWorkspace: Component = () => {
     try {
       const session = active();
       if (!session) throw new Error(t('localCount.selectSession'));
-      if (scanQueue().length > 0) {
+      if (scanQueue().length > 0 || trackingInFlight()) {
         toast.warning(
           t('localCount.resolveQueue'),
           t('localCount.toastWarningTitle'),
@@ -779,16 +838,24 @@ const LocalOpnameWorkspace: Component = () => {
     }
   };
 
-  const navigateStep = (target: OpnameStep) => {
+  let navigationRequest = 0;
+  const navigateStep = async (target: OpnameStep) => {
     if (isImporting()) return;
-    if (target !== 'sessions' && !active()) {
-      toast.warning(
-        t('localCount.stepSelectFirst'),
-        t('localCount.toastWarningTitle'),
-      );
+    const current = active();
+    if (target !== 'sessions' && !current) {
+      toast.warning(t('localCount.stepSelectFirst'), t('localCount.toastWarningTitle'));
       return;
     }
-    setStep(target);
+    const request = ++navigationRequest;
+    if (target !== 'sessions' && current && target !== step()) {
+      if (scanQueue().length > 0 || trackingInFlight()) { toast.warning(t('localCount.resolveQueue')); return; }
+      try {
+        const detail = unwrapWarehouseResult(await (target === 'tracking' ? getStockReconciliationSession : getStockSession)(current.id, readToken(current.id)));
+        if (request !== navigationRequest || active()?.id !== current.id || scanQueue().length > 0 || trackingInFlight()) return;
+        setActive(detail);
+      } catch (error) { notifyError(error); return; }
+    }
+    if (request === navigationRequest) setStep(target);
   };
 
   const goToTrackingForLine = (lineId?: number) => {
@@ -802,7 +869,7 @@ const LocalOpnameWorkspace: Component = () => {
     if (lineId !== undefined) {
       setSelectedTrackingLineId(lineId);
     }
-    setStep('tracking');
+    void navigateStep('tracking');
   };
 
   // The barcode queue is persistent; never wipe existing rows without asking.
@@ -1152,6 +1219,7 @@ const LocalOpnameWorkspace: Component = () => {
               onSubmitScan={handleSubmitScan}
               onDiscardFailedScan={handleDiscardFailedScan}
               onSaveCount={handleSaveCount}
+              onRecordTracking={handleRecordTracking}
               onTakeover={handleTakeover}
               onToggleBlind={handleToggleBlind}
               onLoadEvents={handleLoadEvents}
@@ -1176,6 +1244,8 @@ const LocalOpnameWorkspace: Component = () => {
               isExporting={isExporting()}
               onSaveTrackingType={handleSaveTrackingType}
               onSaveTrackingEntries={handleSaveTrackingEntries}
+              onSaveExpirationEntries={handleSaveExpirationEntries}
+              onSaveExpirationRequired={handleExpirationRequired}
               onSavePendingIssues={handleSavePendingIssues}
               onTakeover={handleTakeover}
               onComplete={handleComplete}
