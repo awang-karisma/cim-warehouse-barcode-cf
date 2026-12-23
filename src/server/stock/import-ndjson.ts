@@ -117,9 +117,15 @@ function sanitizeBasename(rawFilename: string): string {
   return base;
 }
 
+export interface ImportedReference {
+  source_filename: string; item_code: string | null; item_name: string; identity_source: string;
+  source_group_row: number; source_warehouse: string | null; source_cutoff: string | null; source_unit: string | null;
+  entries: string[];
+}
+
 export async function parseStockImport(
   body: ReadableStream<Uint8Array>,
-): Promise<{ metadata: WarehouseImportMetadata; chunks: string[]; references: Array<{ source_filename: string; item_code: string | null; item_name: string; identity_source: string; source_group_row: number; entries: string[] }> }> {
+): Promise<{ metadata: WarehouseImportMetadata; chunks: string[]; references: ImportedReference[] }> {
   const reader = body.getReader();
   const decoder = new TextDecoder('utf-8', { fatal: true });
   const lineBuf = new Uint8Array(MAX_LINE_BYTES + 1); // +1 allows trailing CR before LF
@@ -131,8 +137,8 @@ export async function parseStockImport(
   const seenCodes = new Set<string>();
   const chunker = new JsonTupleChunker();
   let referenceChunker = new JsonTupleChunker();
-  let reference: { source_filename: string; item_code: string | null; item_name: string; identity_source: string; source_group_row: number } | null = null;
-  const references: Array<{ source_filename: string; item_code: string | null; item_name: string; identity_source: string; source_group_row: number; entries: string[] }> = [];
+  let reference: Omit<ImportedReference, 'entries'> | null = null;
+  const references: ImportedReference[] = [];
   let referenceCount = 0;
 
   const processLine = (length: number) => {
@@ -192,12 +198,15 @@ export async function parseStockImport(
       const keys = ['kind', 'source_filename', 'item_code', 'item_name'];
       if (parsed && typeof parsed === 'object' && 'identity_source' in parsed) keys.push('identity_source');
       if (parsed && typeof parsed === 'object' && 'source_group_row' in parsed) keys.push('source_group_row');
+      for (const key of ['source_warehouse', 'source_cutoff', 'source_unit']) if (parsed && typeof parsed === 'object' && key in parsed) keys.push(key);
       const fields = assertExactStringFields(parsed, keys, 'reference');
       if (fields.identity_source && !['report', 'manual'].includes(fields.identity_source)) throw new DomainError(422, 'Invalid reference identity source');
       if (codePointLength(fields.item_code) > 30 || codePointLength(fields.item_name) > 240) throw new DomainError(422, 'Reference item identity is too long');
       const groupRow = fields.source_group_row ? Number(fields.source_group_row) : 5;
       if (!Number.isSafeInteger(groupRow) || groupRow < 1) throw new DomainError(422, 'Invalid reference group row');
-      reference = { source_filename: sanitizeBasename(fields.source_filename), item_code: fields.item_code.trim() || null, item_name: fields.item_name.trim(), identity_source: fields.identity_source ?? 'report', source_group_row: groupRow };
+      const cutoff = fields.source_cutoff?.trim() || null;
+      if (cutoff && (!/^\d{4}-\d{2}-\d{2}$/.test(cutoff) || Number.isNaN(Date.parse(`${cutoff}T00:00:00Z`)) || new Date(`${cutoff}T00:00:00Z`).toISOString().slice(0, 10) !== cutoff)) throw new DomainError(422, 'Invalid reference cutoff');
+      reference = { source_filename: sanitizeBasename(fields.source_filename), item_code: fields.item_code.trim() || null, item_name: fields.item_name.trim(), identity_source: fields.identity_source ?? 'report', source_group_row: groupRow, source_warehouse: fields.source_warehouse?.trim() || null, source_cutoff: cutoff, source_unit: fields.source_unit?.trim() || null };
       return;
     }
     if (kind === 'reference_entry') {
@@ -316,7 +325,7 @@ export async function parseStockImport(
       );
     }
 
-    const finalReference = reference as { source_filename: string; item_code: string | null; item_name: string; identity_source: string; source_group_row: number } | null;
+    const finalReference = reference as Omit<ImportedReference, 'entries'> | null;
     if (finalReference) references.push({ ...finalReference, entries: referenceChunker.finish() });
     return {
       metadata,

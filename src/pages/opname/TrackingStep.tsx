@@ -28,6 +28,7 @@ import {
   CardTitle,
 } from '~/components/ui/card';
 import { useI18n } from '~/i18n';
+import { getStockExportHistory } from '~/lib/stock-functions';
 import { formatStockQuantity, parseStockQuantity } from '~/lib/stock-quantity';
 import type {
   StockCountLine,
@@ -72,7 +73,7 @@ export interface TrackingStepProps {
   onTakeover: () => Promise<void>;
   onSubmit: () => Promise<void>;
   onVerify: () => Promise<void>;
-  onReturn: (edit: boolean, reason?: string) => Promise<boolean>;
+  onReturn: (edit: boolean, reason?: string, exportAcknowledgement?: number) => Promise<boolean>;
   onBackToCounting: () => void;
   onValidationError: (message: string) => void;
 }
@@ -852,10 +853,31 @@ export const TrackingStep: Component<TrackingStepProps> = (props) => {
   const [returnMode, setReturnMode] = createSignal<'release' | 'edit'>();
   const [returnReason, setReturnReason] = createSignal('');
   const [returning, setReturning] = createSignal(false);
+  const [historyLoading, setHistoryLoading] = createSignal(false);
+  const [historyError, setHistoryError] = createSignal('');
+  const [latestExport, setLatestExport] = createSignal<number>();
+  let returnRequest = 0;
+  const openReturn = async (mode: 'release' | 'edit') => {
+    const id = props.session.id;
+    const revision = props.session.revision;
+    const request = ++returnRequest;
+    setReturnReason('');
+    setLatestExport(undefined);
+    setHistoryError('');
+    setHistoryLoading(true);
+    setReturnMode(mode);
+    try {
+      const result = await getStockExportHistory(id);
+      if (request !== returnRequest || props.session.id !== id || props.session.revision !== revision || !returnMode()) return;
+      if (!result.ok) { setHistoryError(result.message); return; }
+      setLatestExport(result.data.find(entry => entry.revision === revision && entry.output_type === 'accurate_import')?.id);
+    } catch (error) { if (request === returnRequest) setHistoryError(error instanceof Error ? error.message : t('localCount.requestFailed')); }
+    finally { if (request === returnRequest) setHistoryLoading(false); }
+  };
   const confirmReturn = async () => {
     const edit = returnMode() === 'edit';
     setReturning(true);
-    try { if (await props.onReturn(edit, returnReason().trim() || undefined)) setReturnMode(undefined); }
+    try { if (await props.onReturn(edit, returnReason().trim() || undefined, latestExport())) setReturnMode(undefined); }
     finally { setReturning(false); }
   };
 
@@ -1189,7 +1211,6 @@ export const TrackingStep: Component<TrackingStepProps> = (props) => {
         </Button>
 
         <div class="flex flex-wrap items-center gap-2">
-          <Show when={props.canExport}><p class="text-xs text-muted-foreground">{t('localCount.exportUnavailable')}</p></Show>
           <Show when={props.session.status === 'submitted'}>
             <p class="text-xs text-muted-foreground">{t('localCount.verifyBlockers', { count: props.lines.filter((line) => line.counted_qty === null && line.quantity_status !== 'fully_dispatched').length })}</p>
           </Show>
@@ -1199,20 +1220,23 @@ export const TrackingStep: Component<TrackingStepProps> = (props) => {
             <Show when={props.submitBlocked && !props.lifecycleBusy}><p class="text-xs text-muted-foreground">{t('localCount.resolveQueue')}</p></Show>
           </Show>
           <Show when={(props.session.status === 'submitted' || props.session.status === 'verified') && props.canReview}>
-            <Button type="button" variant="outline" size="sm" disabled={props.lifecycleBusy} onClick={() => { setReturnReason(''); setReturnMode('release'); }}>{t('localCount.returnForCorrection')}</Button>
-            <Show when={props.canWrite}><Button type="button" variant="outline" size="sm" disabled={props.lifecycleBusy} onClick={() => { setReturnReason(''); setReturnMode('edit'); }}>{t('localCount.returnAndEdit')}</Button></Show>
+            <Button type="button" variant="outline" size="sm" disabled={props.lifecycleBusy} onClick={() => void openReturn('release')}>{t('localCount.returnForCorrection')}</Button>
+            <Show when={props.canWrite}><Button type="button" variant="outline" size="sm" disabled={props.lifecycleBusy} onClick={() => void openReturn('edit')}>{t('localCount.returnAndEdit')}</Button></Show>
             <Show when={props.session.status === 'submitted'}><Button type="button" size="sm" disabled={props.lifecycleBusy || props.lines.some((line) => line.counted_qty === null && line.quantity_status !== 'fully_dispatched')} onClick={() => void props.onVerify()}>{t('localCount.verifySession')}</Button></Show>
           </Show>
         </div>
       </div>
-      <AlertDialog open={!!returnMode()} onOpenChange={(open) => { if (!open && !returning()) setReturnMode(undefined); }}>
+      <AlertDialog open={!!returnMode()} onOpenChange={(open) => { if (!open && !returning()) { returnRequest++; setReturnMode(undefined); } }}>
         <AlertDialogContent>
           <AlertDialogTitle>{returnMode() === 'edit' ? t('localCount.returnAndEdit') : t('localCount.returnForCorrection')}</AlertDialogTitle>
           <AlertDialogDescription>{returnMode() === 'edit' ? t('localCount.returnEditDescription') : t('localCount.returnReleaseDescription')}</AlertDialogDescription>
+          <Show when={historyLoading()}><p class="text-sm">{t('common.loading')}</p></Show>
+          <Show when={historyError()}>{error => <p role="alert" class="text-sm">{error()}</p>}</Show>
+          <Show when={latestExport()}><p class="rounded-md border border-amber-500 p-3 text-sm">{t('localCount.exportReturnWarning')}</p></Show>
           <label class="block space-y-1 text-sm"><span>{t('localCount.returnReason')}</span><textarea class="w-full rounded-md border bg-background p-2" value={returnReason()} onInput={(event) => setReturnReason(event.currentTarget.value)} /></label>
           <div class="flex flex-wrap justify-end gap-2">
-            <Button type="button" variant="outline" disabled={returning()} onClick={() => setReturnMode(undefined)}>{t('common.cancel')}</Button>
-            <Button type="button" disabled={returning()} onClick={() => void confirmReturn()}>{t('common.confirm')}</Button>
+            <Button type="button" variant="outline" disabled={returning()} onClick={() => { returnRequest++; setReturnMode(undefined); }}>{t('common.cancel')}</Button>
+            <Button type="button" disabled={returning() || historyLoading() || !!historyError()} onClick={() => void confirmReturn()}>{t('common.confirm')}</Button>
           </div>
         </AlertDialogContent>
       </AlertDialog>

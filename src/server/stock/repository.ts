@@ -1,5 +1,6 @@
 import 'server-only';
 import { reviewNativeReference } from '../../lib/native-report-review';
+import { assessAllocation, type ReferenceGroup, type StockExportReadiness } from '../../lib/stock-export-readiness';
 import {
   formatStockQuantity,
   MAX_STOCK_MICROS,
@@ -25,6 +26,7 @@ import type {
 } from '../../types';
 import { DomainError } from '../auth-repository';
 import { toUtcRfc3339 } from '../time';
+import type { ImportedReference } from './import-ndjson';
 import { JsonTupleChunker } from './json-chunks';
 
 const PAGE_SIZE = 25;
@@ -329,6 +331,7 @@ function assembleDetailFromBatch(
   );
   return {
     ...toSessionHeader(sessionRow, suppliedToken, actor),
+    ...(unredact ? { snapshot_nonce: sessionRow.mutation_nonce } : {}),
     lines,
   };
 }
@@ -348,7 +351,7 @@ export async function importStockCountSession(
     actor: string;
   },
   chunks: string[],
-  references: Array<{ source_filename: string; item_code: string | null; item_name: string; identity_source: string; source_group_row: number; entries: string[] }> = [],
+  references: ImportedReference[] = [],
 ): Promise<StockCountImportResponse> {
   const lockToken = generateLockToken();
   const nonce = crypto.randomUUID();
@@ -402,9 +405,9 @@ export async function importStockCountSession(
   }
 
   for (const reference of references) {
-    stmts.push(db.prepare(`INSERT INTO stock_count_reference_reports (session_id, source_filename, item_code, item_name, identity_source, mapped_by, source_group_row)
-      SELECT id, ?, ?, ?, ?, CASE WHEN ? = 'manual' THEN created_by ELSE NULL END, ? FROM stock_count_sessions WHERE lock_token = ?`)
-      .bind(reference.source_filename, reference.item_code, reference.item_name, reference.identity_source, reference.identity_source, reference.source_group_row, lockToken));
+    stmts.push(db.prepare(`INSERT INTO stock_count_reference_reports (session_id, source_filename, item_code, item_name, identity_source, mapped_by, source_group_row, source_warehouse, source_cutoff, source_unit)
+      SELECT id, ?, ?, ?, ?, CASE WHEN ? = 'manual' THEN created_by ELSE NULL END, ?, ?, ?, ? FROM stock_count_sessions WHERE lock_token = ?`)
+      .bind(reference.source_filename, reference.item_code, reference.item_name, reference.identity_source, reference.identity_source, reference.source_group_row, reference.source_warehouse, reference.source_cutoff, reference.source_unit, lockToken));
     for (const chunk of reference.entries) {
       stmts.push(db.prepare(`INSERT INTO stock_count_reference_entries (report_id, identifier, quantity_micros, expiration_date, source_row)
         SELECT r.id, json_extract(j.value, '$[0]'), CAST(json_extract(j.value, '$[1]') AS INTEGER), json_extract(j.value, '$[2]'), CAST(json_extract(j.value, '$[3]') AS INTEGER)
@@ -517,10 +520,10 @@ export async function getStockCountSessionDetail(
 export async function getStockCountReferenceReview(db: D1Database, sessionId: number) {
   const detail = await getStockCountSessionDetail(db, sessionId, undefined, { unredact: true });
   const results = await db.batch([
-    db.prepare(`SELECT id, source_filename, item_code, item_name, identity_source, mapped_by, source_group_row FROM stock_count_reference_reports WHERE session_id = ? ORDER BY id`).bind(sessionId),
+    db.prepare(`SELECT id, source_filename, item_code, item_name, identity_source, mapped_by, source_group_row, source_warehouse FROM stock_count_reference_reports WHERE session_id = ? ORDER BY id`).bind(sessionId),
     db.prepare(`SELECT e.report_id, e.identifier, CAST(e.quantity_micros AS TEXT) AS quantity_micros_text, e.expiration_date, e.source_row FROM stock_count_reference_entries e JOIN stock_count_reference_reports r ON r.id = e.report_id WHERE r.session_id = ? ORDER BY e.id`).bind(sessionId),
   ]);
-  const reports = (results[0].results ?? []) as Array<{ id: number; source_filename: string; item_code: string | null; item_name: string; identity_source: string; mapped_by: string | null; source_group_row: number }>;
+  const reports = (results[0].results ?? []) as Array<{ id: number; source_filename: string; item_code: string | null; item_name: string; identity_source: string; mapped_by: string | null; source_group_row: number; source_warehouse: string | null }>;
   const entries = (results[1].results ?? []) as Array<{ report_id: number; identifier: string; quantity_micros_text: string; expiration_date: string | null; source_row: number }>;
   const entriesByReport = new Map<number, Array<{ identifier: string; quantity: string; expirationDate: string | null; row: number }>>();
   for (const entry of entries) {
@@ -529,14 +532,148 @@ export async function getStockCountReferenceReview(db: D1Database, sessionId: nu
     entriesByReport.set(entry.report_id, group);
   }
   const rows = detail.lines.map((line) => ({ item_code: line.item_code, item_name: line.item_name, unit: line.unit, expected_qty: line.expected_qty!, trackingType: line.tracking_type, expirationRequired: line.expiration_required ?? null }));
-  return { comparisons: reviewNativeReference(rows, reports.map((report) => ({ report: { itemCode: report.item_code, itemName: report.item_name, groupRow: report.source_group_row, entries: entriesByReport.get(report.id) ?? [] }, sourceFilename: report.source_filename }))), provenance: reports.map((report) => ({ warehouse: detail.warehouse_name, itemCode: report.item_code, sourceFilename: report.source_filename, identitySource: report.identity_source, mappedBy: report.mapped_by, groupRow: report.source_group_row })) };
+  return { comparisons: reviewNativeReference(rows, reports.map((report) => ({ report: { itemCode: report.item_code, itemName: report.item_name, groupRow: report.source_group_row, entries: entriesByReport.get(report.id) ?? [] }, sourceFilename: report.source_filename }))), provenance: reports.map((report) => ({ warehouse: report.source_warehouse, itemCode: report.item_code, sourceFilename: report.source_filename, identitySource: report.identity_source, mappedBy: report.mapped_by, groupRow: report.source_group_row })) };
 }
 
-export async function getStockCountExportRows(
-  _db: D1Database,
-  _sessionId: number,
-): Promise<StockCountExportRowsResponse> {
-  throw new DomainError(409, 'Native stock count export is unavailable until verified export is supported');
+interface InternalStockExportReadiness extends Omit<StockExportReadiness, 'lines'> {
+  lines: Array<StockExportReadiness['lines'][number] & { evidence: string }>;
+  detail: StockCountSessionDetail;
+}
+
+/** Reads all evidence in one transaction so downstream exports can pin the exact revision. */
+async function readStockCountExportReadiness(db: D1Database, sessionId: number): Promise<InternalStockExportReadiness> {
+  const results = await db.batch([
+    ...sessionDetailReadStmts(db, sessionId),
+    db.prepare(`SELECT r.id, r.item_code, r.item_name, r.source_filename, r.source_warehouse, r.source_cutoff, r.source_unit FROM stock_count_reference_reports r WHERE r.session_id = ? ORDER BY r.id`).bind(sessionId),
+    db.prepare(`SELECT e.report_id, e.identifier, CAST(e.quantity_micros AS TEXT) AS quantity_micros_text, e.expiration_date FROM stock_count_reference_entries e JOIN stock_count_reference_reports r ON r.id = e.report_id WHERE r.session_id = ? ORDER BY e.id`).bind(sessionId),
+    db.prepare(`SELECT x.line_id, x.evidence, x.confirmed_unit, x.confirmed_by, x.confirmed_at FROM stock_count_reference_reuse x JOIN stock_count_lines l ON l.id = x.line_id WHERE l.session_id = ?`).bind(sessionId),
+  ]);
+  const detail = assembleDetailFromBatch(results, 0, undefined, true);
+  const reports = (results[4].results ?? []) as Array<{ id: number; item_code: string | null; item_name: string; source_filename: string; source_warehouse: string | null; source_cutoff: string | null; source_unit: string | null }>;
+  const entries = (results[5].results ?? []) as Array<{ report_id: number; identifier: string; quantity_micros_text: string; expiration_date: string | null }>;
+  const entriesByReport = new Map<number, ReferenceGroup['entries']>();
+  for (const entry of entries) {
+    const group = entriesByReport.get(entry.report_id) ?? [];
+    group.push({ identifier: entry.identifier, quantity: formatStockQuantity(BigInt(entry.quantity_micros_text)), expiration_date: entry.expiration_date });
+    entriesByReport.set(entry.report_id, group);
+  }
+  const groups = reports.map(report => ({ ...report, itemCode: report.item_code, sourceFilename: report.source_filename, entries: entriesByReport.get(report.id) ?? [] }));
+  const groupsByCode = new Map<string, typeof groups>();
+  const unresolvedNames = new Set(groups.filter(group => group.itemCode === null).map(group => stockCodeKey(group.item_name)));
+  for (const group of groups) {
+    if (group.itemCode === null) continue;
+    const key = stockCodeKey(group.itemCode);
+    const matching = groupsByCode.get(key) ?? [];
+    matching.push(group);
+    groupsByCode.set(key, matching);
+  }
+  const choices = new Map(((results[6].results ?? []) as Array<{ line_id: number; evidence: string; confirmed_unit: string; confirmed_by: string; confirmed_at: string }>).map(row => [row.line_id, row]));
+  const lines = detail.lines.map(line => {
+    const relevant = groupsByCode.get(stockCodeKey(line.item_code)) ?? [];
+    const evidence = JSON.stringify({ line, groups: relevant, unresolvedName: unresolvedNames.has(stockCodeKey(line.item_name)) });
+    const choice = choices.get(line.id);
+    const validChoice = !!choice && choice.evidence === evidence && choice.confirmed_unit === line.unit;
+    const assessed = assessAllocation(line, relevant, validChoice);
+    if (choice && !validChoice) assessed.warnings.push('Tracking Reference confirmation is stale; review and confirm again');
+    if (validChoice) {
+      const group = relevant[0];
+      if (!group || !group.source_warehouse || !group.source_cutoff) assessed.blockers.push('Tracking Reference warehouse or cutoff is unproven');
+      else if (group.source_warehouse !== detail.warehouse_name || group.source_cutoff !== detail.snapshot_at.slice(0, 10)) assessed.blockers.push('Tracking Reference warehouse or cutoff conflicts with Snapshot');
+      if (group?.source_unit && group.source_unit !== line.unit) assessed.blockers.push('Tracking Reference unit conflicts with Snapshot');
+      if (unresolvedNames.has(stockCodeKey(line.item_name))) assessed.blockers.push('Tracking Reference contains an unresolved matching item identity');
+      if (assessed.blockers.length) assessed.allocations = [];
+    }
+    if (assessed.allocations.some(entry => entry.identifier !== entry.identifier.trim() || /[;\r\n]/.test(entry.identifier))) assessed.blockers.push('Tracking identifier contains an ambiguous delimiter or whitespace');
+    if (line.tracking_type === 'serial' && (!validChoice || line.proposed_reconciled_qty === '0')) assessed.blockers.push('This Serial result has not been established as compatible with Accurate');
+    if (line.proposed_reconciled_qty != null && parseStockQuantity(String(Number(line.proposed_reconciled_qty))) !== parseStockQuantity(line.proposed_reconciled_qty)) assessed.blockers.push('Reconciled Quantity cannot be represented safely in Excel');
+    return { ...assessed, evidence, confirmed_by: validChoice ? choice.confirmed_by : null, confirmed_at: validChoice ? choice.confirmed_at : null };
+  });
+  return { revision: detail.revision, verified_revision: detail.verified_revision ?? null, snapshot_nonce: (results[0].results![0] as SessionRow).mutation_nonce, ready: detail.status === 'verified' && detail.verified_revision === detail.revision && lines.every(line => line.blockers.length === 0), lines, detail };
+}
+
+export async function getStockCountExportReadiness(db: D1Database, sessionId: number): Promise<StockExportReadiness> {
+  const readiness = await readStockCountExportReadiness(db, sessionId);
+  const { detail: _detail, ...publicReadiness } = readiness;
+  return { ...publicReadiness, lines: readiness.lines.map(({ evidence: _evidence, ...line }) => line) };
+}
+
+export async function setStockCountReferenceReuse(db: D1Database, sessionId: number, lineId: number, confirmed: boolean, confirmedUnit: string, expectedNonce: string, actor: string, token: string) {
+  const { session, line: target } = await loadSingleLine(db, sessionId, lineId);
+  assertActiveLease(session, actor, token);
+  if (session.mutation_nonce !== expectedNonce) throw new DomainError(409, 'Session changed; review the refreshed evidence before confirming');
+  const readiness = await readStockCountExportReadiness(db, sessionId);
+  if (readiness.snapshot_nonce !== expectedNonce) throw new DomainError(409, 'Session changed; review the refreshed evidence before confirming');
+  const line = readiness.lines.find(item => item.line_id === lineId);
+  if (!line) throw new DomainError(404, 'stock count session or line not found');
+  if (confirmed && confirmedUnit !== target.unit) throw new DomainError(422, 'Confirm the Tracking Reference unit explicitly');
+  const nonce = crypto.randomUUID();
+  const results = await db.batch([
+    db.prepare(`UPDATE stock_count_sessions SET mutation_nonce = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND mutation_nonce = ? AND workflow_status = 'active' AND lock_token = ? AND locked_by COLLATE NOCASE = ?`).bind(nonce, sessionId, expectedNonce, token, actor),
+    confirmed
+      ? db.prepare(`INSERT INTO stock_count_reference_reuse (line_id, confirmed_by, evidence, confirmed_unit) SELECT ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM stock_count_sessions WHERE id = ? AND mutation_nonce = ?) ON CONFLICT(line_id) DO UPDATE SET confirmed_by = excluded.confirmed_by, evidence = excluded.evidence, confirmed_unit = excluded.confirmed_unit, confirmed_at = CURRENT_TIMESTAMP`).bind(lineId, actor, line.evidence, confirmedUnit, sessionId, nonce)
+      : db.prepare(`DELETE FROM stock_count_reference_reuse WHERE line_id = ? AND EXISTS (SELECT 1 FROM stock_count_sessions WHERE id = ? AND mutation_nonce = ?)`).bind(lineId, sessionId, nonce),
+    contributorStatement(db, sessionId, actor, nonce),
+  ]);
+  if ((results[0].meta?.changes ?? 0) === 0) throw new DomainError(409, 'Session changed; review the refreshed evidence before confirming');
+  return getStockCountExportReadiness(db, sessionId);
+}
+
+function assertNativeExportSnapshot(snapshot: InternalStockExportReadiness, revision: number, snapshotNonce: string): void {
+  if (!snapshot.ready || snapshot.revision !== revision || snapshot.verified_revision !== revision || snapshot.snapshot_nonce !== snapshotNonce) {
+    throw new DomainError(409, 'Export is unavailable or the verified snapshot changed; refresh and review it');
+  }
+  for (let index = 0; index < snapshot.detail.lines.length; index++) {
+    const line = snapshot.detail.lines[index];
+    const allocation = snapshot.lines[index];
+    const quantity = line.proposed_reconciled_qty;
+    if (quantity == null || !line.item_code.trim() || !line.item_name.trim() || !line.unit.trim()) throw new DomainError(409, `${line.item_code}: invalid export data`);
+    if (parseStockQuantity(String(Number(quantity))) !== parseStockQuantity(quantity)) throw new DomainError(409, `${line.item_code}: quantity cannot be represented safely in Excel`);
+    let identifierLength = 0;
+    let quantityLength = 0;
+    for (const entry of allocation.allocations) {
+      const id = entry.identifier;
+      if (!id.trim() || id !== id.trim() || id === '-' || /[;\r\n]/.test(id)) throw new DomainError(409, `${line.item_code}: ambiguous or invalid tracking identifier`);
+      if (identifierLength) { identifierLength++; quantityLength++; }
+      identifierLength += id.length;
+      quantityLength += entry.quantity.length;
+    }
+    if (identifierLength > 32767 || quantityLength > 32767) throw new DomainError(409, `${line.item_code}: tracking allocations exceed Excel cell limit`);
+    if (line.tracking_type === 'serial' && (!allocation.reference_confirmed || quantity === '0' || allocation.allocations.some(entry => entry.provenance !== 'reference'))) {
+      throw new DomainError(409, `${line.item_code}: this Serial result has not been established as compatible with Accurate`);
+    }
+  }
+}
+
+export async function getStockCountExportRows(db: D1Database, sessionId: number, revision: number, snapshotNonce: string): Promise<StockCountExportRowsResponse> {
+  const snapshot = await readStockCountExportReadiness(db, sessionId);
+  assertNativeExportSnapshot(snapshot, revision, snapshotNonce);
+  const rows: StockCountExportRowsResponse['rows'] = snapshot.detail.lines.map((line, index) => {
+    const allocation = snapshot.lines[index];
+    const identifiers = allocation.allocations.map(entry => entry.identifier).join(';');
+    const amounts = allocation.allocations.map(entry => entry.quantity).join(';');
+    return [line.item_name, line.item_code, line.unit, line.proposed_reconciled_qty!, line.tracking_type === 'none' ? 'TIDAK' : 'YA', line.tracking_type === 'lot' ? 'YA' : '', identifiers, line.tracking_type === 'lot' ? amounts : ''];
+  });
+  return { filename: `accurate-opname-${sessionId}-revision-${revision}.xlsx`, rows };
+}
+
+export async function listStockCountExportHistory(db: D1Database, sessionId: number) {
+  const result = await db.prepare(`SELECT id, revision, output_type, actor, created_at FROM stock_count_export_history WHERE session_id = ? ORDER BY id DESC`).bind(sessionId).all<{ id: number; revision: number; output_type: string; actor: string; created_at: string }>();
+  return result.results ?? [];
+}
+
+/** Call only after generating and validating the output from the pinned verified snapshot. */
+export async function recordVerifiedStockOutput(db: D1Database, sessionId: number, revision: number, snapshotNonce: string, actor: string, outputType: 'accurate_import' | 'reconciliation_report') {
+  const result = await db.prepare(`INSERT INTO stock_count_export_history (session_id, revision, output_type, actor)
+    SELECT id, revision, ?, ? FROM stock_count_sessions
+    WHERE id = ? AND workflow_status = 'verified' AND revision = ? AND verified_revision = ? AND mutation_nonce = ?`)
+    .bind(outputType, actor, sessionId, revision, revision, snapshotNonce).run();
+  if (!(result.meta?.changes ?? 0)) throw new DomainError(409, 'Session changed before the generated workbook could be recorded');
+}
+
+export async function recordStockCountExport(db: D1Database, sessionId: number, revision: number, snapshotNonce: string, actor: string) {
+  const snapshot = await readStockCountExportReadiness(db, sessionId);
+  assertNativeExportSnapshot(snapshot, revision, snapshotNonce);
+  await recordVerifiedStockOutput(db, sessionId, revision, snapshotNonce, actor, 'accurate_import');
 }
 
 export async function listStockCountScanEvents(
@@ -1465,7 +1602,7 @@ export async function canReviewStockCountSession(db: D1Database, sessionId: numb
   return row.contributed || !row.contributor_history_complete ? grants.selfApprove : grants.review;
 }
 
-async function transitionSession(db: D1Database, sessionId: number, revision: number, actor: string, action: 'submitted' | 'verified' | 'returned', options: { token?: string; edit?: boolean; reason?: string; grants?: ReviewGrants } = {}): Promise<StockCountSessionMutationResponse> {
+async function transitionSession(db: D1Database, sessionId: number, revision: number, actor: string, action: 'submitted' | 'verified' | 'returned', options: { token?: string; edit?: boolean; reason?: string; grants?: ReviewGrants; exportAcknowledgement?: number } = {}): Promise<StockCountSessionMutationResponse> {
   const before = await db.batch(sessionDetailReadStmts(db, sessionId));
   const session = (before[0].results?.[0] ?? null) as SessionRow | null;
   if (!session) throw new DomainError(404, 'stock count session or line not found');
@@ -1496,8 +1633,9 @@ async function transitionSession(db: D1Database, sessionId: number, revision: nu
       verified_at = CASE WHEN ? = 'verified' THEN CURRENT_TIMESTAMP ELSE NULL END,
       verified_revision = CASE WHEN ? = 'verified' THEN ? ELSE NULL END,
       locked_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
-      WHERE id = ? AND workflow_status = ? AND revision = ? AND mutation_nonce = ?`)
-      .bind(nextStatus, nextRevision, lockedBy, token, nonce, action, actor, action, action, revision, sessionId, session.status, revision, session.mutation_nonce),
+      WHERE id = ? AND workflow_status = ? AND revision = ? AND mutation_nonce = ?
+      AND (? != 'returned' OR workflow_status != 'verified' OR COALESCE((SELECT MAX(id) FROM stock_count_export_history WHERE session_id = ? AND revision = ? AND output_type = 'accurate_import'), 0) = ?)`)
+      .bind(nextStatus, nextRevision, lockedBy, token, nonce, action, actor, action, action, revision, sessionId, session.status, revision, session.mutation_nonce, action, sessionId, revision, options.exportAcknowledgement ?? 0),
     db.prepare(`INSERT INTO stock_count_session_transitions (session_id, revision, action, actor, reason)
       SELECT id, ?, ?, ?, ? FROM stock_count_sessions WHERE id = ? AND mutation_nonce = ?`)
       .bind(revision, action, actor, options.reason ?? null, sessionId, nonce),
@@ -1515,8 +1653,8 @@ export async function verifyStockCountSession(db: D1Database, id: number, revisi
   return (await transitionSession(db, id, revision, actor, 'verified', { grants })).session;
 }
 
-export async function returnStockCountSession(db: D1Database, id: number, revision: number, actor: string, grants: ReviewGrants, edit: boolean, reason?: string) {
-  return transitionSession(db, id, revision, actor, 'returned', { grants, edit, reason });
+export async function returnStockCountSession(db: D1Database, id: number, revision: number, actor: string, grants: ReviewGrants, edit: boolean, reason?: string, exportAcknowledgement?: number) {
+  return transitionSession(db, id, revision, actor, 'returned', { grants, edit, reason, exportAcknowledgement });
 }
 
 export async function acquireStockCountSession(db: D1Database, id: number, actor: string): Promise<StockCountSessionMutationResponse> {

@@ -8,7 +8,7 @@ import { referenceMessage } from '~/lib/native-reference-message';
 export const ReferenceReview: Component<{ sessionId: number; onIssues: (sessionId: number, codes: ReadonlySet<string>) => void }> = (props) => {
   const { t, locale } = useI18n();
   const [items, setItems] = createSignal<NativeReferenceComparison[]>();
-  const [provenance, setProvenance] = createSignal<Array<{ warehouse: string; itemCode: string | null; sourceFilename: string; identitySource: string; mappedBy: string | null; groupRow: number }>>([]);
+  const [provenance, setProvenance] = createSignal<Array<{ warehouse: string | null; itemCode: string | null; sourceFilename: string; identitySource: string; mappedBy: string | null; groupRow: number }>>([]);
   const [error, setError] = createSignal('');
   const [loading, setLoading] = createSignal(false);
   let request = 0;
@@ -30,7 +30,7 @@ export const ReferenceReview: Component<{ sessionId: number; onIssues: (sessionI
   return <section class="space-y-3 rounded-md border p-4">
     <Button type="button" variant="outline" size="sm" disabled={loading()} onClick={() => void load(props.sessionId)}>{t('nativeImport.openReview')}</Button>
     <Show when={error()}>{(message) => <p role="alert">{message()}</p>}</Show>
-    <For each={provenance()}>{(value) => <p class="text-xs">{t('nativeImport.source')}: {value.sourceFilename} · {value.warehouse} · {t('excelImport.row')} {value.groupRow} · {value.itemCode ?? t('nativeImport.missing')} · {value.identitySource === 'manual' ? t('nativeImport.mappedBy') : t('nativeImport.reportIdentity')} {value.mappedBy ?? ''}</p>}</For>
+    <For each={provenance()}>{(value) => <p class="text-xs">{t('nativeImport.source')}: {value.sourceFilename} · {value.warehouse ?? t('nativeImport.missing')} · {t('excelImport.row')} {value.groupRow} · {value.itemCode ?? t('nativeImport.missing')} · {value.identitySource === 'manual' ? t('nativeImport.mappedBy') : t('nativeImport.reportIdentity')} {value.mappedBy ?? ''}</p>}</For>
     <Show when={items()}>{(comparisons) => <div class="space-y-3">
       <Show when={!comparisons().length}><p>{t('nativeImport.noIssues')}</p></Show>
       <For each={comparisons()}>{(item) => <div class="space-y-1 border-b pb-3 text-sm">

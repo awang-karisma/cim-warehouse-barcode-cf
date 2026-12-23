@@ -12,6 +12,7 @@ describe('native Tracking Reference', () => {
   it('reads identifier balances once and preserves literal identifiers and dates', async () => {
     const [result] = parseNativeTracking(await sheet('stock-by-number'), 'OMP-OPNAME-TEST-20261222', '2026-12-23');
     expect(result.itemCode).toBe('100001');
+    expect(result).toMatchObject({ warehouse: 'OMP-OPNAME-TEST-20261222', cutoff: '2026-12-23' });
     expect(result.entries).toEqual([
       { identifier: '-', quantity: '4', expirationDate: null, row: 9 },
       { identifier: 'OMP-LOT-A', quantity: '6', expirationDate: '2027-06-30', row: 10 },
@@ -20,6 +21,7 @@ describe('native Tracking Reference', () => {
   it('does not infer identity from an item name', async () => {
     const [result] = parseNativeTracking(await sheet('stock-by-number-two-warehouses'), 'OMP-OPNAME-TEST-20261222-B', '2026-12-23');
     expect(result.itemCode).toBeNull();
+    expect(result).toMatchObject({ warehouse: 'OMP-OPNAME-TEST-20261222-B', cutoff: '2026-12-23' });
     expect(result.entries.map((entry) => entry.identifier)).toEqual(['OMP-SN-003']);
   });
   it('keeps repeated item groups distinct and rejects malformed group boundaries', async () => {

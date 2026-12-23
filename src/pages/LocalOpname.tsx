@@ -73,6 +73,7 @@ import {
 import { SessionStep } from './opname/SessionStep';
 import { TrackingStep } from './opname/TrackingStep';
 import { ReferenceReview } from './opname/ReferenceReview';
+import { ExportReadiness } from './opname/ExportReadiness';
 
 type OpnameStep = 'sessions' | 'count' | 'tracking';
 
@@ -309,6 +310,13 @@ const LocalOpnameWorkspace: Component = () => {
     }
   };
 
+  const refreshReconciliation = async () => {
+    const id = active()?.id;
+    if (!id) return;
+    const detail = unwrapWarehouseResult(await getStockReconciliationSession(id, readToken(id)));
+    if (active()?.id === id) setActive(detail);
+  };
+
   const handleSelectSession = async (id: number) => {
     if (isImporting()) return;
     try {
@@ -365,14 +373,14 @@ const LocalOpnameWorkspace: Component = () => {
     }
   };
 
-  const handleReturn = async (edit: boolean, reason?: string) => {
+  const handleReturn = async (edit: boolean, reason?: string, exportAcknowledgement?: number) => {
     const session = active();
     if (!session || !session.can_review || lifecycleInFlight) return false;
     const request = navigationRequest;
     lifecycleInFlight = true;
     setLifecycleBusy(true);
     try {
-      const res = await returnStockSession(session.id, session.revision, edit, reason);
+      const res = await returnStockSession(session.id, session.revision, edit, reason, exportAcknowledgement);
       if (!res.ok) {
         if (request === navigationRequest && active()?.id === session.id) await handleConflict(session.id, res.status);
         throw new ApiError(res.status, res.message);
@@ -1185,6 +1193,7 @@ const LocalOpnameWorkspace: Component = () => {
           {(session) => (
             <div class="space-y-4">
               <Show when={auth.hasAnyPermission('opname:review', 'opname:self-approve')}><ReferenceReview sessionId={session().id} onIssues={(id, codes) => { if (active()?.id === id) setReferenceIssues({ sessionId: id, codes }); }} /></Show>
+              <Show when={auth.hasAnyPermission('opname:review', 'opname:self-approve', 'opname:export')}><ExportReadiness session={session()} lines={activeLines()} canWrite={auth.hasPermission('opname:write')} canExport={auth.hasPermission('opname:export')} onRefresh={refreshReconciliation} /></Show>
             <TrackingStep
               session={session()}
               lines={activeLines()}

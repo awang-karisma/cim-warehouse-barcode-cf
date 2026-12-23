@@ -214,6 +214,7 @@ export interface StockCountSessionHeader {
   verified_by?: string | null;
   verified_at?: string | null;
   verified_revision?: number | null;
+  snapshot_nonce?: string;
   created_by: string;
   created_at: string;
   updated_at: string;

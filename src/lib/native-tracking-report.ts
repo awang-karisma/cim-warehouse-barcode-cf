@@ -12,6 +12,8 @@ export interface NativeTrackingReport {
   itemCode: string | null;
   itemName: string;
   groupRow: number;
+  warehouse?: string;
+  cutoff?: string;
   entries: NativeTrackingEntry[];
 }
 
@@ -82,7 +84,7 @@ export function parseNativeTracking(sheet: ExcelSheet, warehouse: string, cutoff
       i++;
     }
     if (!found) throw new Error(`Selected warehouse is not present in the Tracking Reference item group on row ${groupRow}`);
-    reports.push({ itemCode, itemName, groupRow, entries });
+    reports.push({ itemCode, itemName, groupRow, entries, warehouse: warehouse.trim(), cutoff: nativeCutoff(sheet) });
   }
   return reports;
 }

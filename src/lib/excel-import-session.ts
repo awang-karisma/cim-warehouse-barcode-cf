@@ -130,7 +130,7 @@ export class ExcelImportSession {
         if ('mapping' in this.review) return serializeStockRows(this.sheet, this.headerRow, this.review.mapping);
         const lines = this.review.rows.map((row) => JSON.stringify({ item_code: row.item_code, item_name: row.item_name, unit: row.unit, expected_qty: row.expected_qty, snapshot_tracking_type: row.trackingType, snapshot_expiration_required: row.expirationRequired === null ? '' : row.expirationRequired ? '1' : '0' }) + '\n');
         for (const { report, sourceFilename, identitySource } of this.review.references) {
-          lines.push(JSON.stringify({ kind: 'reference', source_filename: sourceFilename, item_code: report.itemCode ?? '', item_name: report.itemName, identity_source: identitySource, source_group_row: String(report.groupRow) }) + '\n');
+          lines.push(JSON.stringify({ kind: 'reference', source_filename: sourceFilename, item_code: report.itemCode ?? '', item_name: report.itemName, identity_source: identitySource, source_group_row: String(report.groupRow), source_warehouse: report.warehouse ?? '', source_cutoff: report.cutoff ?? '', source_unit: '' }) + '\n');
           for (const entry of report.entries) lines.push(JSON.stringify({ kind: 'reference_entry', identifier: entry.identifier, quantity: entry.quantity, expiration_date: entry.expirationDate ?? '', source_row: String(entry.row) }) + '\n');
         }
         return { rows: new Blob(lines, { type: 'application/x-ndjson' }), rowCount: this.review.rows.length };

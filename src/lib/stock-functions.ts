@@ -20,6 +20,10 @@ import {
   getStockCountExportRows,
   getStockCountSessionDetail,
   getStockCountReferenceReview,
+  getStockCountExportReadiness,
+  listStockCountExportHistory,
+  recordStockCountExport,
+  setStockCountReferenceReuse,
   listStockCountScanEvents,
   listStockCountSessions,
   recordLineTracking,
@@ -146,6 +150,25 @@ export async function getStockReferenceReview(id: number) {
     await requireVisibleSession(bindings.DB, sessionId, user);
     if (!hasPermission(user, 'opname:review') && !hasPermission(user, 'opname:self-approve')) throw new DomainError(403, 'Insufficient permissions');
     return getStockCountReferenceReview(bindings.DB, sessionId);
+  });
+}
+
+export async function getStockExportReadiness(id: number) {
+  'use server';
+  return executeAuthorizedCall('getStockExportReadiness', { mutation: false }, async ({ bindings, user }) => {
+    const sessionId = requirePositiveInt(id, 'id');
+    await requireVisibleSession(bindings.DB, sessionId, user);
+    if (!hasPermission(user, 'opname:review') && !hasPermission(user, 'opname:self-approve') && !hasPermission(user, 'opname:export')) throw new DomainError(403, 'Insufficient permissions');
+    return getStockCountExportReadiness(bindings.DB, sessionId);
+  });
+}
+
+export async function setStockReferenceReuse(id: number, lineId: number, token: string, confirmed: boolean, confirmedUnit: string, snapshotNonce: string) {
+  'use server';
+  return executeAuthorizedCall('setStockReferenceReuse', { mutation: true }, async ({ bindings, user }) => {
+    const sessionId = requirePositiveInt(id, 'id');
+    await requireVisibleSession(bindings.DB, sessionId, user, 'opname:write');
+    return setStockCountReferenceReuse(bindings.DB, sessionId, requirePositiveInt(lineId, 'lineId'), requireBoolean(confirmed, 'confirmed'), confirmed ? requireString(confirmedUnit, 'confirmedUnit') : '', requireString(snapshotNonce, 'snapshotNonce', 409), user.email, requireString(token, 'token', 409));
   });
 }
 
@@ -454,14 +477,14 @@ export async function verifyStockSession(id: number, revision: number): Promise<
   });
 }
 
-export async function returnStockSession(id: number, revision: number, edit: boolean, reason?: string): Promise<WarehouseResult<StockCountSessionMutationResponse>> {
+export async function returnStockSession(id: number, revision: number, edit: boolean, reason?: string, exportAcknowledgement?: number): Promise<WarehouseResult<StockCountSessionMutationResponse>> {
   'use server';
   return executeAuthorizedCall('returnStockSession', { mutation: true }, async ({ bindings, user }) => {
     const sessionId = requirePositiveInt(id, 'id');
     await requireVisibleSession(bindings.DB, sessionId, user);
     const wantsEdit = requireBoolean(edit, 'edit');
     if (wantsEdit && !hasPermission(user, 'opname:write')) throw new DomainError(403, 'Import & Count permission is required to edit');
-    const result = await returnStockCountSession(bindings.DB, sessionId, requirePositiveInt(revision, 'revision'), user.email, reviewGrants(user), wantsEdit, optionalString(reason, 'reason'));
+    const result = await returnStockCountSession(bindings.DB, sessionId, requirePositiveInt(revision, 'revision'), user.email, reviewGrants(user), wantsEdit, optionalString(reason, 'reason'), exportAcknowledgement === undefined ? undefined : requirePositiveInt(exportAcknowledgement, 'exportAcknowledgement'));
     return { ...result, session: await withReviewCapability(bindings.DB, user, result.session) };
   });
 }
@@ -478,6 +501,8 @@ export async function acquireStockSession(id: number): Promise<WarehouseResult<S
 
 export async function getStockExportRows(
   id: number,
+  revision?: number,
+  snapshotNonce?: string,
 ): Promise<WarehouseResult<StockCountExportRowsResponse>> {
   'use server';
   return executeAuthorizedCall(
@@ -486,7 +511,27 @@ export async function getStockExportRows(
     async ({ bindings, user }) => {
       const sessionId = requirePositiveInt(id, 'id');
       await requireVisibleSession(bindings.DB, sessionId, user, 'opname:export');
-      return getStockCountExportRows(bindings.DB, sessionId);
+      if (revision === undefined || !snapshotNonce) throw new DomainError(409, 'Export is unavailable without the verified snapshot');
+      return getStockCountExportRows(bindings.DB, sessionId, requirePositiveInt(revision, 'revision'), requireString(snapshotNonce, 'snapshotNonce', 409));
     },
   );
+}
+
+export async function getStockExportHistory(id: number) {
+  'use server';
+  return executeAuthorizedCall('getStockExportHistory', { mutation: false }, async ({ bindings, user }) => {
+    const sessionId = requirePositiveInt(id, 'id');
+    await requireVisibleSession(bindings.DB, sessionId, user);
+    return listStockCountExportHistory(bindings.DB, sessionId);
+  });
+}
+
+export async function recordStockExport(id: number, revision: number, snapshotNonce: string) {
+  'use server';
+  return executeAuthorizedCall('recordStockExport', { mutation: true }, async ({ bindings, user }) => {
+    const sessionId = requirePositiveInt(id, 'id');
+    await requireVisibleSession(bindings.DB, sessionId, user, 'opname:export');
+    await recordStockCountExport(bindings.DB, sessionId, requirePositiveInt(revision, 'revision'), requireString(snapshotNonce, 'snapshotNonce', 409), user.email);
+    return true;
+  });
 }
