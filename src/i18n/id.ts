@@ -1,6 +1,13 @@
 import type { RawDictionary } from './en';
 
 export const dict: RawDictionary = {
+  nativeImport: {
+    recognized: 'Laporan gudang Accurate terdeteksi', warehouse: 'Pilih gudang dari laporan', reference: 'Referensi Pelacakan (opsional)', review: 'Periksa laporan', manual: 'Gunakan pemetaan kolom manual', native: 'Gunakan laporan Accurate',
+    guidance: 'Pada Modifikasi → Kolom Data tambahkan Kode Barang dan Satuan → Nama, lalu tambahkan di Analisa → Baris Analisa dengan total dinonaktifkan. Pilih gudang dan tanggal laporan yang sama di atas.',
+    warning: 'Referensi Pelacakan opsional tidak dapat digunakan. Snapshot tetap dapat dihitung:', missing: 'Tidak tersedia', comparison: 'Perbandingan Referensi Pelacakan', difference: 'Selisih', source: 'Rincian sumber', identifier: 'Nomor', date: 'Tanggal kedaluwarsa', recheck: 'Periksa kembali setelah mengubah gudang atau waktu snapshot.',
+    mapping: 'Jika laporan tidak memiliki kode barang, masukkan kode barang Snapshot yang telah diverifikasi (jangan cocokkan berdasarkan nama)', openReview: 'Tinjau referensi akuntansi', noIssues: 'Tidak ada peringatan referensi',
+    mappedBy: 'Dipetakan oleh', reportIdentity: 'Kode barang dari laporan',
+  },
   excelImport: {
     file: 'Berkas Excel', sheet: 'Lembar kerja', headerRow: 'Baris judul',
     notMapped: 'Tidak dipetakan', blankHeader: '(judul kosong)', required: 'Wajib',
@@ -64,7 +71,9 @@ export const dict: RawDictionary = {
     expirationAllocationsHelp: 'Satu tanggal dan jumlah per baris, contoh 2028-01-31,2. Ini tidak mengubah jumlah fisik.',
     saveExpirationAllocations: 'Simpan tanggal kedaluwarsa',
     expirationProgress: 'Bertanggal {{assigned}} / fisik {{physical}} {{unit}}',
-    savePending: 'Simpan pengiriman',
+    expirationCaptureHelp: 'Catat tanggal untuk unit yang sudah dihitung; ini tidak menambah hitungan fisik.',
+    dispatches: 'Pengiriman yang disetujui (1 per baris, contoh DO-001,2)',
+    savePending: 'Simpan pengeluaran',
     queued: 'Antrean pindai',
     discard: 'Buang hasil pindai gagal setelah diperiksa',
     accessDenied: 'Izin stok opname diperlukan.',

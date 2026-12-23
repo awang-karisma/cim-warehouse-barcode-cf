@@ -15,6 +15,7 @@ import {
   deleteStockCountSession,
   getStockCountExportRows,
   getStockCountSessionDetail,
+  getStockCountReferenceReview,
   listStockCountScanEvents,
   listStockCountSessions,
   reopenStockCountSession,
@@ -124,6 +125,15 @@ export async function getStockReconciliationSession(id: number, token?: string):
     const sessionId = requirePositiveInt(id, 'id');
     await requireVisibleSession(bindings.DB, sessionId, user);
     return getStockCountSessionDetail(bindings.DB, sessionId, optionalString(token, 'token'), { actor: user.email, unredact: true });
+  });
+}
+
+export async function getStockReferenceReview(id: number) {
+  'use server';
+  return executeAuthorizedCall('getStockReferenceReview', { mutation: false }, async ({ bindings, user }) => {
+    const sessionId = requirePositiveInt(id, 'id');
+    await requireVisibleSession(bindings.DB, sessionId, user, 'opname:review');
+    return getStockCountReferenceReview(bindings.DB, sessionId);
   });
 }
 

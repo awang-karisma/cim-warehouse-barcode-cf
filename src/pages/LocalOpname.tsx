@@ -74,6 +74,7 @@ import {
 } from './opname/opname-utils';
 import { SessionStep } from './opname/SessionStep';
 import { TrackingStep } from './opname/TrackingStep';
+import { ReferenceReview } from './opname/ReferenceReview';
 
 type OpnameStep = 'sessions' | 'count' | 'tracking';
 
@@ -709,12 +710,14 @@ const LocalOpnameWorkspace: Component = () => {
     if (trackingInFlight() || scanQueue().length > 0) { toast.warning(t('localCount.resolveQueue')); return false; }
     const session = active();
     if (!session) return false;
+    setTrackingInFlight(true);
     try {
       const res = await replaceStockExpirationEntries(session.id, line.id, readToken(session.id), entries, expected);
       if (!res.ok) { await handleConflict(session.id, res.status); throw new ApiError(res.status, res.message); }
       updateActiveLine(session.id, res.data);
       return true;
     } catch (error) { notifyError(error); return false; }
+    finally { setTrackingInFlight(false); }
   };
 
   const handleSaveTrackingType = async (
@@ -1220,6 +1223,8 @@ const LocalOpnameWorkspace: Component = () => {
               onDiscardFailedScan={handleDiscardFailedScan}
               onSaveCount={handleSaveCount}
               onRecordTracking={handleRecordTracking}
+              onSaveExpirationEntries={handleSaveExpirationEntries}
+              onValidationError={(msg) => toast.error(msg, t('localCount.toastErrorTitle'))}
               onTakeover={handleTakeover}
               onToggleBlind={handleToggleBlind}
               onLoadEvents={handleLoadEvents}
@@ -1232,6 +1237,8 @@ const LocalOpnameWorkspace: Component = () => {
 
         <Match when={step() === 'tracking' && active()}>
           {(session) => (
+            <div class="space-y-4">
+              <Show when={auth.hasPermission('opname:review')}><ReferenceReview sessionId={session().id} /></Show>
             <TrackingStep
               session={session()}
               lines={activeLines()}
@@ -1256,6 +1263,7 @@ const LocalOpnameWorkspace: Component = () => {
                 toast.error(msg, t('localCount.toastErrorTitle'))
               }
             />
+            </div>
           )}
         </Match>
       </Switch>

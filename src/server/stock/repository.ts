@@ -1,4 +1,5 @@
 import 'server-only';
+import { reviewNativeReference } from '../../lib/native-report-review';
 import {
   formatStockQuantity,
   MAX_STOCK_MICROS,
@@ -60,6 +61,8 @@ interface LineRow {
   counted_micros_text: string | null;
   tracking_type: TrackingType;
   expiration_required: number | null;
+  snapshot_tracking_type: TrackingType | null;
+  snapshot_expiration_required: number | null;
   expiration_entries_json: string;
   legacy_dispatch_evidence_json: string;
 }
@@ -225,7 +228,7 @@ function sessionDetailReadStmts(
         `SELECT id, session_id, line_order, code_key, item_code, item_name, unit,
                 CAST(expected_micros AS TEXT) AS expected_micros_text,
                 CAST(counted_micros AS TEXT) AS counted_micros_text,
-                tracking_type, expiration_required,
+                tracking_type, expiration_required, snapshot_tracking_type, snapshot_expiration_required,
                 (SELECT json_group_array(json_array(expiration_date, CAST(quantity_micros AS TEXT))) FROM (SELECT expiration_date, quantity_micros FROM stock_count_expiration_entries WHERE line_id = stock_count_lines.id ORDER BY expiration_date)) AS expiration_entries_json,
                 (SELECT json_group_array(json_array(reference, CAST(quantity_micros AS TEXT), approved_by, approved_at)) FROM (SELECT reference, quantity_micros, approved_by, approved_at FROM stock_count_legacy_dispatch_evidence WHERE line_id = stock_count_lines.id ORDER BY id)) AS legacy_dispatch_evidence_json
          FROM stock_count_lines
@@ -268,7 +271,7 @@ function lineReadStmts(
         `SELECT id, session_id, line_order, code_key, item_code, item_name, unit,
                 CAST(expected_micros AS TEXT) AS expected_micros_text,
                 CAST(counted_micros AS TEXT) AS counted_micros_text,
-                tracking_type, expiration_required,
+                tracking_type, expiration_required, snapshot_tracking_type, snapshot_expiration_required,
                 (SELECT json_group_array(json_array(expiration_date, CAST(quantity_micros AS TEXT))) FROM (SELECT expiration_date, quantity_micros FROM stock_count_expiration_entries WHERE line_id = stock_count_lines.id ORDER BY expiration_date)) AS expiration_entries_json,
                 (SELECT json_group_array(json_array(reference, CAST(quantity_micros AS TEXT), approved_by, approved_at)) FROM (SELECT reference, quantity_micros, approved_by, approved_at FROM stock_count_legacy_dispatch_evidence WHERE line_id = stock_count_lines.id ORDER BY id)) AS legacy_dispatch_evidence_json
          FROM stock_count_lines
@@ -339,6 +342,7 @@ export async function importStockCountSession(
     actor: string;
   },
   chunks: string[],
+  references: Array<{ source_filename: string; item_code: string | null; item_name: string; identity_source: string; source_group_row: number; entries: string[] }> = [],
 ): Promise<StockCountImportResponse> {
   const lockToken = generateLockToken();
   const nonce = crypto.randomUUID();
@@ -368,7 +372,7 @@ export async function importStockCountSession(
         .prepare(
           `INSERT INTO stock_count_lines (
              session_id, line_order, code_key, item_code, item_name, unit,
-             expected_micros, counted_micros, tracking_type
+             expected_micros, counted_micros, tracking_type, expiration_required, snapshot_tracking_type, snapshot_expiration_required
            )
            SELECT
              s.id,
@@ -379,13 +383,28 @@ export async function importStockCountSession(
              json_extract(j.value, '$[4]'),
              CAST(json_extract(j.value, '$[5]') AS INTEGER),
              NULL,
-             'unknown'
+             COALESCE(json_extract(j.value, '$[6]'), 'unknown'),
+             json_extract(j.value, '$[7]'),
+             json_extract(j.value, '$[6]'),
+             json_extract(j.value, '$[7]')
            FROM stock_count_sessions s
            JOIN json_each(?) j
            WHERE s.lock_token = ?`,
         )
         .bind(chunkJson, lockToken),
     );
+  }
+
+  for (const reference of references) {
+    stmts.push(db.prepare(`INSERT INTO stock_count_reference_reports (session_id, source_filename, item_code, item_name, identity_source, mapped_by, source_group_row)
+      SELECT id, ?, ?, ?, ?, CASE WHEN ? = 'manual' THEN created_by ELSE NULL END, ? FROM stock_count_sessions WHERE lock_token = ?`)
+      .bind(reference.source_filename, reference.item_code, reference.item_name, reference.identity_source, reference.identity_source, reference.source_group_row, lockToken));
+    for (const chunk of reference.entries) {
+      stmts.push(db.prepare(`INSERT INTO stock_count_reference_entries (report_id, identifier, quantity_micros, expiration_date, source_row)
+        SELECT r.id, json_extract(j.value, '$[0]'), CAST(json_extract(j.value, '$[1]') AS INTEGER), json_extract(j.value, '$[2]'), CAST(json_extract(j.value, '$[3]') AS INTEGER)
+        FROM stock_count_reference_reports r JOIN stock_count_sessions s ON s.id = r.session_id JOIN json_each(?) j WHERE s.lock_token = ? AND r.source_filename = ? AND r.source_group_row = ?`)
+        .bind(chunk, lockToken, reference.source_filename, reference.source_group_row));
+    }
   }
 
   stmts.push(
@@ -487,6 +506,24 @@ export async function getStockCountSessionDetail(
   return assembleDetailFromBatch(
     results, 0, lockToken, options?.unredact, options?.actor,
   );
+}
+
+export async function getStockCountReferenceReview(db: D1Database, sessionId: number) {
+  const detail = await getStockCountSessionDetail(db, sessionId, undefined, { unredact: true });
+  const results = await db.batch([
+    db.prepare(`SELECT id, source_filename, item_code, item_name, identity_source, mapped_by, source_group_row FROM stock_count_reference_reports WHERE session_id = ? ORDER BY id`).bind(sessionId),
+    db.prepare(`SELECT e.report_id, e.identifier, CAST(e.quantity_micros AS TEXT) AS quantity_micros_text, e.expiration_date, e.source_row FROM stock_count_reference_entries e JOIN stock_count_reference_reports r ON r.id = e.report_id WHERE r.session_id = ? ORDER BY e.id`).bind(sessionId),
+  ]);
+  const reports = (results[0].results ?? []) as Array<{ id: number; source_filename: string; item_code: string | null; item_name: string; identity_source: string; mapped_by: string | null; source_group_row: number }>;
+  const entries = (results[1].results ?? []) as Array<{ report_id: number; identifier: string; quantity_micros_text: string; expiration_date: string | null; source_row: number }>;
+  const entriesByReport = new Map<number, Array<{ identifier: string; quantity: string; expirationDate: string | null; row: number }>>();
+  for (const entry of entries) {
+    const group = entriesByReport.get(entry.report_id) ?? [];
+    group.push({ identifier: entry.identifier, quantity: formatStockQuantity(BigInt(entry.quantity_micros_text)), expirationDate: entry.expiration_date, row: entry.source_row });
+    entriesByReport.set(entry.report_id, group);
+  }
+  const rows = detail.lines.map((line) => ({ item_code: line.item_code, item_name: line.item_name, unit: line.unit, expected_qty: line.expected_qty!, trackingType: line.tracking_type, expirationRequired: line.expiration_required ?? null }));
+  return { comparisons: reviewNativeReference(rows, reports.map((report) => ({ report: { itemCode: report.item_code, itemName: report.item_name, groupRow: report.source_group_row, entries: entriesByReport.get(report.id) ?? [] }, sourceFilename: report.source_filename }))), provenance: reports.map((report) => ({ warehouse: detail.warehouse_name, itemCode: report.item_code, sourceFilename: report.source_filename, identitySource: report.identity_source, mappedBy: report.mapped_by, groupRow: report.source_group_row })) };
 }
 
 export async function getStockCountExportRows(
@@ -849,6 +886,9 @@ export async function setLineTrackingType(
     const pending = (preResults[3].results ?? []) as PendingIssueRow[];
 
     assertActiveLease(session, actor, lockToken);
+    if (line.snapshot_tracking_type && line.snapshot_tracking_type !== 'unknown' && line.snapshot_tracking_type !== trackingType) {
+      throw new DomainError(409, 'Tracking type is required by the imported Snapshot');
+    }
     if (trackingType === 'serial' && line.counted_micros_text !== null &&
         BigInt(line.counted_micros_text) % STOCK_MICRO_SCALE !== 0n) {
       throw new DomainError(422, 'serial physical quantity must be a whole number');
@@ -966,8 +1006,11 @@ export async function replaceLineExpirationEntries(
 
 export async function setLineExpirationRequired(db: D1Database, sessionId: number, lineId: number, required: boolean, actor: string, lockToken: string | undefined): Promise<StockCountLine> {
   for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
-    const { session } = await loadSingleLine(db, sessionId, lineId);
+    const { session, line } = await loadSingleLine(db, sessionId, lineId);
     assertActiveLease(session, actor, lockToken);
+    if (line.snapshot_expiration_required !== null && line.snapshot_expiration_required !== Number(required)) {
+      throw new DomainError(409, 'Expiration setting is required by the imported Snapshot');
+    }
     const nonce = crypto.randomUUID();
     const results = await db.batch([
       db.prepare(`UPDATE stock_count_sessions SET mutation_nonce = ? WHERE id = ? AND mutation_nonce = ?`).bind(nonce, sessionId, session.mutation_nonce),

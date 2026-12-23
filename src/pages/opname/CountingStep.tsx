@@ -36,7 +36,7 @@ import {
   TableRow,
 } from '~/components/ui/table';
 import { useI18n } from '~/i18n';
-import { stockCodeKey } from '~/lib/stock-quantity';
+import { stockCodeKey, parseStockQuantity, formatStockQuantity } from '~/lib/stock-quantity';
 import type {
   StockCountLine,
   StockCountScanEvent,
@@ -58,6 +58,8 @@ export interface CountingStepProps {
   onDiscardFailedScan: () => void;
   onSaveCount: (lineId: number, itemCode: string, qty: string) => Promise<boolean>;
   onRecordTracking: (lineId: number, entry: { identifier: string; quantity: string; mode: 'count' | 'attach'; expiration_date: string | null }) => Promise<boolean>;
+  onSaveExpirationEntries: (line: StockCountLine, entries: Array<{ expiration_date: string; quantity: string }>, expected: Array<{ expiration_date: string; quantity: string }>) => Promise<boolean>;
+  onValidationError: (message: string) => void;
   onTakeover: () => Promise<void>;
   onToggleBlind: () => Promise<void>;
   onLoadEvents: () => Promise<void>;
@@ -97,16 +99,33 @@ export const CountingStep: Component<CountingStepProps> = (props) => {
   const [trackingMode, setTrackingMode] = createSignal<'count' | 'attach'>('count');
   const [savingTracking, setSavingTracking] = createSignal(false);
   const trackingLine = createMemo(() => props.lines.find((line) => stockCodeKey(line.item_code) === stockCodeKey(trackingCode())));
+  const dateOnly = () => !!trackingLine() && trackingLine()!.expiration_required === true && ['none', 'unknown'].includes(trackingLine()!.tracking_type);
 
   const submitTracking = async () => {
     const line = trackingLine();
     if (!line || savingTracking() || props.scanQueue.length > 0 || props.scanStopped) return;
     setSavingTracking(true);
     try {
-      const ok = await props.onRecordTracking(line.id, {
-        identifier: trackingIdentifier(), quantity: line.tracking_type === 'serial' ? '1' : trackingQty(),
-        mode: trackingMode(), expiration_date: trackingDate() || null,
-      });
+      const existing = line.expiration_entries ?? [];
+      const previous = existing.find((entry) => entry.expiration_date === trackingDate());
+      let ok: boolean;
+      if (dateOnly()) {
+        let quantity: string;
+        try {
+          const delta = parseStockQuantity(trackingQty());
+          if (delta <= 0n) throw new Error();
+          quantity = formatStockQuantity((previous ? parseStockQuantity(previous.quantity) : 0n) + delta);
+        } catch {
+          props.onValidationError(t('localCount.requestFailed'));
+          return;
+        }
+        ok = await props.onSaveExpirationEntries(line, [...existing.filter((entry) => entry.expiration_date !== trackingDate()), { expiration_date: trackingDate(), quantity }], existing);
+      } else {
+        ok = await props.onRecordTracking(line.id, {
+          identifier: trackingIdentifier(), quantity: line.tracking_type === 'serial' ? '1' : trackingQty(),
+          mode: trackingMode(), expiration_date: trackingDate() || null,
+        });
+      }
       if (ok) { setTrackingIdentifier(''); setTrackingQty('1'); setTrackingDate(''); }
     } finally { setSavingTracking(false); }
   };
@@ -431,9 +450,9 @@ export const CountingStep: Component<CountingStepProps> = (props) => {
                     <label class="space-y-1 text-xs">{t('localCount.colCode')}
                       <input aria-label={t('localCount.colCode')} class="h-9 w-full rounded-md border bg-background px-2" value={trackingCode()} onInput={(e) => setTrackingCode(e.currentTarget.value)} />
                     </label>
-                    <label class="space-y-1 text-xs">{t('localCount.identifierLabel')}
+                    <Show when={!dateOnly()}><label class="space-y-1 text-xs">{t('localCount.identifierLabel')}
                       <input aria-label={t('localCount.identifierLabel')} class="h-9 w-full rounded-md border bg-background px-2" value={trackingIdentifier()} onInput={(e) => setTrackingIdentifier(e.currentTarget.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void submitTracking(); } }} />
-                    </label>
+                    </label></Show>
                     <label class="space-y-1 text-xs">{t('common.qty')}
                       <input aria-label={t('localCount.trackingQuantity')} inputmode="decimal" class="h-9 w-full rounded-md border bg-background px-2" value={trackingLine()?.tracking_type === 'serial' ? '1' : trackingQty()} disabled={trackingLine()?.tracking_type === 'serial'} onInput={(e) => setTrackingQty(e.currentTarget.value)} />
                     </label>
@@ -441,18 +460,19 @@ export const CountingStep: Component<CountingStepProps> = (props) => {
                       <input aria-label={t('localCount.expirationDate')} type="date" class="h-9 w-full rounded-md border bg-background px-2" value={trackingDate()} onInput={(e) => setTrackingDate(e.currentTarget.value)} />
                     </label>
                   </div>
-                  <Show when={trackingCode().trim() && (!trackingLine() || !['lot', 'serial'].includes(trackingLine()!.tracking_type))}>
+                  <Show when={trackingCode().trim() && !dateOnly() && (!trackingLine() || !['lot', 'serial'].includes(trackingLine()!.tracking_type))}>
                     <p class="text-xs text-amber-700 dark:text-amber-300">{t('localCount.selectTrackedItem')}</p>
                     <Show when={trackingLine()}><Button type="button" variant="outline" size="sm" onClick={() => props.onGoToTracking(trackingLine()!.id)}>{t('localCount.step3Title')}</Button></Show>
                   </Show>
+                  <Show when={dateOnly()}><p class="text-xs text-muted-foreground">{t('localCount.expirationCaptureHelp')}</p></Show>
                   <div class="flex flex-wrap items-center gap-2">
-                    <label class="text-xs">{t('localCount.trackingAction')}{' '}
+                    <Show when={!dateOnly()}><label class="text-xs">{t('localCount.trackingAction')}{' '}
                       <select aria-label={t('localCount.trackingAction')} class="h-9 rounded-md border bg-background px-2" value={trackingMode()} onChange={(e) => setTrackingMode(e.currentTarget.value as 'count' | 'attach')}>
                         <option value="count">{t('localCount.countWithTracking')}</option>
                         <option value="attach">{t('localCount.attachAlreadyCounted')}</option>
                       </select>
-                    </label>
-                    <Button type="button" size="sm" disabled={savingTracking() || props.scanQueue.length > 0 || props.scanStopped || !trackingIdentifier().trim() || !trackingLine() || !['lot', 'serial'].includes(trackingLine()!.tracking_type)} onClick={() => void submitTracking()}>{t('localCount.saveTrackingCapture')}</Button>
+                    </label></Show>
+                    <Button type="button" size="sm" disabled={savingTracking() || props.scanQueue.length > 0 || props.scanStopped || !trackingLine() || (dateOnly() ? !trackingDate() : !trackingIdentifier().trim() || !['lot', 'serial'].includes(trackingLine()!.tracking_type))} onClick={() => void submitTracking()}>{t('localCount.saveTrackingCapture')}</Button>
                   </div>
                 </div>
               </Show>

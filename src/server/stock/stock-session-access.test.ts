@@ -10,6 +10,7 @@ import {
   getStockExportRows,
   getStockSession,
   getStockReconciliationSession,
+  getStockReferenceReview,
   listStockEvents,
   listStockSessions,
   reopenStockSession,
@@ -103,6 +104,7 @@ beforeEach(() => {
   `);
   sqlite.exec(readFileSync('migrations/0007_stock_session_contributors.sql', 'utf8'));
   sqlite.exec(readFileSync('migrations/0008_stock_tracking_expiration.sql', 'utf8'));
+  sqlite.exec(readFileSync('migrations/0009_native_snapshot_reference.sql', 'utf8'));
   sqlite.exec(readFileSync('migrations/0010_stock_dispatch_evidence.sql', 'utf8'));
   context.email = 'admin@example.com';
   context.event = {
@@ -501,6 +503,30 @@ describe('permanent stock session deletion', () => {
     expect(count('stock_count_items', "code_key = 'ITEM'")).toBe(1);
     expect((await correctStockLine(imported.session.id, detail.data.lines[0].id, takeover.data.lock_token, '2')).ok).toBe(true);
     expect(count('stock_count_contributors', `session_id = ${imported.session.id} AND actor = 'super@example.com'`)).toBe(1);
+  });
+
+  it('keeps native accounting references separate and protects imported source flags', async () => {
+    const bindings = { DB: database(), GOOGLE_CLIENT_ID: 'client', JWT_SECRET: 'a'.repeat(32), SUPERADMIN_EMAILS: 'super@example.com' } as WorkerBindings;
+    const records = [
+      { warehouse_name: 'A', snapshot_at: '2026-12-23T00:00:00Z', source_filename: 'stock.xlsx' },
+      { item_code: '001', item_name: 'Item', unit: 'PCS', expected_qty: '10', snapshot_tracking_type: 'lot', snapshot_expiration_required: '1' },
+      { item_code: '002', item_name: 'Other', unit: 'PCS', expected_qty: '2', snapshot_tracking_type: 'lot', snapshot_expiration_required: '' },
+      { kind: 'reference', source_filename: 'reference.xlsx', item_code: '001', item_name: 'Item', identity_source: 'manual' },
+      { kind: 'reference_entry', identifier: '0001', quantity: '10', expiration_date: '2027-06-30', source_row: '10' },
+      { kind: 'reference', source_filename: 'reference.xlsx', item_code: '002', item_name: 'Other', identity_source: 'report', source_group_row: '20' },
+      { kind: 'reference_entry', identifier: 'LOT-B', quantity: '2', expiration_date: '', source_row: '24' },
+    ];
+    const response = await handleStockImport(new Request('https://example.com/_warehouse/stock-import', { method: 'POST', headers: { 'content-type': 'application/x-ndjson' }, body: records.map((record) => JSON.stringify(record)).join('\n') }), bindings);
+    expect(response.status).toBe(201);
+    const imported = await response.json() as { session: { id: number }; lock_token: string };
+    const detail = await getStockSession(imported.session.id, imported.lock_token);
+    expect(detail).toMatchObject({ ok: true, data: { lines: [{ expected_qty: null, counted_qty: null, tracking_type: 'lot', expiration_required: true, tracking_entries: [], pending_issues: [] }, { expected_qty: null, counted_qty: null, tracking_entries: [] }] } });
+    if (!detail.ok) throw new Error('missing imported session');
+    const line = detail.data.lines[0];
+    expect(JSON.stringify(detail.data)).not.toContain('0001');
+    expect(await getStockReferenceReview(imported.session.id)).toMatchObject({ ok: true, data: { provenance: [{ warehouse: 'A', itemCode: '001', sourceFilename: 'reference.xlsx', identitySource: 'manual', mappedBy: 'admin@example.com', groupRow: 5 }, { itemCode: '002', groupRow: 20 }], comparisons: [{ itemCode: '001', expected: '10', reference: '10', difference: '0', report: { entries: [{ identifier: '0001', expirationDate: '2027-06-30' }] } }, { itemCode: '002', expected: '2', reference: '2', report: { entries: [{ identifier: 'LOT-B', row: 24 }] } }] } });
+    expect(await setStockTracking(imported.session.id, line.id, imported.lock_token, 'none')).toMatchObject({ ok: false, status: 409 });
+    expect(await setStockExpirationRequired(imported.session.id, line.id, imported.lock_token, false)).toMatchObject({ ok: false, status: 409 });
   });
 
   it('requires a view grant along with write to import', async () => {

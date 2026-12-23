@@ -2,6 +2,13 @@ import type * as i18n from '@solid-primitives/i18n';
 import type { Locale } from '~/domain';
 
 export const dict = {
+  nativeImport: {
+    recognized: 'Accurate warehouse report detected', warehouse: 'Choose warehouse from report', reference: 'Tracking Reference (optional)', review: 'Review report', manual: 'Use manual column mapping', native: 'Use Accurate report',
+    guidance: 'Use Modifikasi → Kolom Data to add Kode Barang and Satuan → Nama, then add them under Analisa → Baris Analisa with totals disabled. Select the same warehouse and report cutoff above.',
+    warning: 'The optional Tracking Reference could not be used. You can still count the Snapshot:', missing: 'Not provided', comparison: 'Tracking Reference comparison', difference: 'Difference', source: 'Source details', identifier: 'Identifier', date: 'Expiration date', recheck: 'Review again after changing the warehouse or cutoff.',
+    mapping: 'If the report has no item code, enter the verified Snapshot item code (never match by name)', openReview: 'Review accounting references', noIssues: 'No reference warnings',
+    mappedBy: 'Mapped by', reportIdentity: 'Item code from report',
+  },
   excelImport: {
     file: 'Excel workbook', sheet: 'Worksheet', headerRow: 'Header row',
     notMapped: 'Not mapped', blankHeader: '(blank header)', required: 'Required',
@@ -65,6 +72,8 @@ export const dict = {
     expirationAllocationsHelp: 'One date and quantity per line, for example 2028-01-31,2. This does not change the physical count.',
     saveExpirationAllocations: 'Save expiration dates',
     expirationProgress: 'Dated {{assigned}} / physical {{physical}} {{unit}}',
+    expirationCaptureHelp: 'Record dates for units already counted; this does not add to the physical count.',
+    dispatches: 'Approved dispatches (1 per line, e.g. DO-001,2)',
     savePending: 'Save dispatches',
     queued: 'Queued scans',
     discard: 'Discard failed scan after checking',

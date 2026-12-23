@@ -37,7 +37,7 @@ export default defineConfig({
           },
           noExternal: true,
         },
-        test: { name: 'opname-ui', include: ['src/pages/LocalOpname.ui-test.ts'] },
+        test: { name: 'opname-ui', include: ['src/pages/LocalOpname.ui-test.ts', 'src/components/ExcelColumnImporter.ui-test.ts'] },
       },
     ],
   },

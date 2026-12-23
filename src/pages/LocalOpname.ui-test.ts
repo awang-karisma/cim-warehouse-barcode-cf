@@ -353,4 +353,19 @@ describe('optional tracking during counting', () => {
     fireEvent.click(screen.getByText('localCount.saveExpirationAllocations'));
     await waitFor(() => expect(save).toHaveBeenCalledWith(line, [{ expiration_date: '2028-01-31', quantity: '2' }], []));
   });
+
+  it('captures expiry during counting for an unclassified item without counting twice', async () => {
+    const { CountingStep } = await vi.importActual<{ CountingStep: typeof CountingStepComponent }>('./opname/CountingStep');
+    Object.defineProperty(window, 'matchMedia', { configurable: true, value: () => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }) });
+    const save = vi.fn().mockResolvedValue(true);
+    const line = { id: 1, item_code: 'ITEM', item_name: 'Item', unit: 'pcs', tracking_type: 'unknown', expiration_required: true, counted_qty: '3', expected_qty: '3', variance: '0', tracking_entries: [], expiration_entries: [], pending_issues: [] };
+    const props = { session: { id: 1, status: 'active', is_lock_owner: true, blind_mode: false }, lines: [line], canWrite: true, canReview: false, canTakeOver: false, canPrint: false, scanQueue: [], scanStopped: false, events: [], onSaveExpirationEntries: save };
+    render(() => createComponent(CountingStep as never, props as never));
+    fireEvent.click(screen.getByText('localCount.captureTracking'));
+    fireEvent.input(await screen.findByLabelText('localCount.colCode'), { target: { value: 'ITEM' } });
+    fireEvent.input(screen.getByLabelText('localCount.expirationDate'), { target: { value: '2028-01-31' } });
+    await waitFor(() => expect(screen.getByText('localCount.saveTrackingCapture')).toBeEnabled());
+    fireEvent.click(screen.getByText('localCount.saveTrackingCapture'));
+    await waitFor(() => expect(save).toHaveBeenCalledWith(line, [{ expiration_date: '2028-01-31', quantity: '1' }], []));
+  });
 });

@@ -175,6 +175,7 @@ export const SessionStep: Component<SessionStepProps> = (props) => {
                 destination="opname"
                 submitLabel={t('localCount.import')}
                 disabled={props.isImporting}
+                nativeContext={{ warehouse: warehouse(), cutoff: snapshotAt(), onWarehouseChange: setWarehouse }}
                 onCommit={(review) => props.onImportSnapshot({ warehouse: warehouse(), snapshotAt: snapshotAt(), review })}
               />
             </div>

@@ -1,6 +1,9 @@
+import { parseNativeSnapshot, type NativeSnapshotRow } from './native-stock-report';
+import { parseNativeTracking, type NativeTrackingReport } from './native-tracking-report';
+import { reviewNativeReference, type NativeReferenceComparison } from './native-report-review';
 import { barcodeExcelRows, type BarcodeQueueRow } from './barcode-queue-row';
 import { openBarcodeQueue } from './barcode-queue-db';
-import { discoverColumns, readExcelSheet, workbookSheetNames, type ExcelDestination, type ExcelMapping, type ExcelSheet } from './excel-import';
+import { cellText, discoverColumns, readExcelSheet, workbookSheetNames, type ExcelDestination, type ExcelMapping, type ExcelSheet } from './excel-import';
 import { serializeStockRows, stockExcelRows, type MappedStockRow } from './warehouse-xlsx-parse';
 
 export type ExcelSessionRequest =
@@ -8,15 +11,17 @@ export type ExcelSessionRequest =
   | { kind: 'sheet'; sheet: string }
   | { kind: 'headers'; headerRow: number }
   | { kind: 'review'; mapping: ExcelMapping }
+  | { kind: 'native-review'; warehouse: string; cutoff: string; reference?: File; referenceItemCodes?: Record<number, string> }
   | { kind: 'commit-stock'; reviewId: number }
   | { kind: 'commit-barcode'; reviewId: number; owner: string; mode: 'append' | 'replace'; expectedRevision: number };
 
 export type ExcelPreviewRow = { row: number; value: MappedStockRow | BarcodeQueueRow };
 export interface ExcelSessionResults {
   open: { sheets: string[] };
-  sheet: { rowExtent: number };
+  sheet: { rowExtent: number; native?: { warehouses: string[] } };
   headers: { columns: { column: number; heading: string }[]; suggestions: ExcelMapping };
   review: { rowCount: number; preview: ExcelPreviewRow[]; reviewId: number };
+  'native-review': { rowCount: number; rows: NativeSnapshotRow[]; comparisons: NativeReferenceComparison[]; warning: string | null; reviewId: number };
   'commit-stock': { rows: Blob; rowCount: number };
   'commit-barcode': number;
 }
@@ -28,7 +33,7 @@ export class ExcelImportSession {
   private names: string[] = [];
   private sheet: ExcelSheet | undefined;
   private headerRow = 0;
-  private review: { id: number; mapping: ExcelMapping } | undefined;
+  private review: { id: number; mapping: ExcelMapping } | { id: number; rows: NativeSnapshotRow[]; references: Array<{ report: NativeTrackingReport; sourceFilename: string; identitySource: string }> } | undefined;
   private nextReviewId = 1;
 
   async execute(request: ExcelSessionRequest): Promise<unknown> {
@@ -52,7 +57,15 @@ export class ExcelImportSession {
         if (!this.file || !this.names.includes(request.sheet)) throw new Error('Select a workbook worksheet');
         const sheet = await readExcelSheet(this.file, request.sheet);
         this.sheet = sheet;
-        return { rowExtent: sheet.rowExtent };
+        const native = this.destination === 'opname' && (sheet.rows[1] ?? []).some((cell) => cellText(cell).trim() === 'Kuantitas Barang per Gudang');
+        if (!native) return { rowExtent: sheet.rowExtent };
+        const headers = sheet.rows[4] ?? [];
+        const subheaders = sheet.rows[5] ?? [];
+        const warehouses = headers.flatMap((cell, index) => {
+          const name = cellText(cell).trim();
+          return name && !/^total\b/i.test(name) && cellText(subheaders[index]).trim() === 'Kuantitas' ? [name] : [];
+        });
+        return { rowExtent: sheet.rowExtent, native: { warehouses } };
       }
       case 'headers': {
         this.review = undefined;
@@ -79,12 +92,51 @@ export class ExcelImportSession {
         this.review = { id, mapping };
         return { rowCount, preview, reviewId: id };
       }
+      case 'native-review': {
+        this.review = undefined;
+        if (this.destination !== 'opname' || !this.sheet) throw new Error('Select a Snapshot worksheet');
+        const { rows } = parseNativeSnapshot(this.sheet, request.warehouse, request.cutoff);
+        let references: Array<{ report: NativeTrackingReport; sourceFilename: string; identitySource: string }> = [];
+        let warning: string | null = null;
+        if (request.reference) {
+          try {
+            if (!/\.xlsx$/i.test(request.reference.name)) throw new Error('Select an .xlsx Tracking Reference');
+            const names = await workbookSheetNames(request.reference);
+            const reports = parseNativeTracking(await readExcelSheet(request.reference, names[0]), request.warehouse, request.cutoff);
+            references = reports.map((report) => {
+              const mappedCode = request.referenceItemCodes?.[report.groupRow]?.trim();
+              let identitySource = 'report';
+              if (mappedCode) {
+                if (report.itemCode && report.itemCode !== mappedCode) throw new Error('The supplied item code conflicts with the report code');
+                const matched = rows.find((row) => row.item_code === mappedCode);
+                if (!matched) throw new Error('The supplied item code is not in the Snapshot');
+                if (!report.itemCode) identitySource = 'manual';
+                report.itemCode = matched.item_code;
+              }
+              if (report.itemName.length > 240 || report.entries.length > 20000 || report.entries.some((entry) => [...entry.identifier].length > 240)) throw new Error('Tracking Reference exceeds supported limits');
+              return { report, sourceFilename: request.reference!.name, identitySource };
+            });
+          } catch (error) {
+            references = [];
+            warning = error instanceof Error ? error.message : 'Unable to read Tracking Reference';
+          }
+        }
+        const id = this.nextReviewId++;
+        this.review = { id, rows, references };
+        return { rowCount: rows.length, rows, comparisons: reviewNativeReference(rows, references), warning, reviewId: id };
+      }
       case 'commit-stock': {
         if (this.destination !== 'opname' || !this.sheet || !this.review || this.review.id !== request.reviewId) throw new Error('Review is no longer current');
-        return serializeStockRows(this.sheet, this.headerRow, this.review.mapping);
+        if ('mapping' in this.review) return serializeStockRows(this.sheet, this.headerRow, this.review.mapping);
+        const lines = this.review.rows.map((row) => JSON.stringify({ item_code: row.item_code, item_name: row.item_name, unit: row.unit, expected_qty: row.expected_qty, snapshot_tracking_type: row.trackingType, snapshot_expiration_required: row.expirationRequired === null ? '' : row.expirationRequired ? '1' : '0' }) + '\n');
+        for (const { report, sourceFilename, identitySource } of this.review.references) {
+          lines.push(JSON.stringify({ kind: 'reference', source_filename: sourceFilename, item_code: report.itemCode ?? '', item_name: report.itemName, identity_source: identitySource, source_group_row: String(report.groupRow) }) + '\n');
+          for (const entry of report.entries) lines.push(JSON.stringify({ kind: 'reference_entry', identifier: entry.identifier, quantity: entry.quantity, expiration_date: entry.expirationDate ?? '', source_row: String(entry.row) }) + '\n');
+        }
+        return { rows: new Blob(lines, { type: 'application/x-ndjson' }), rowCount: this.review.rows.length };
       }
       case 'commit-barcode': {
-        if (this.destination !== 'barcode' || !this.sheet || !this.review || this.review.id !== request.reviewId) throw new Error('Review is no longer current');
+        if (this.destination !== 'barcode' || !this.sheet || !this.review || this.review.id !== request.reviewId || !('mapping' in this.review)) throw new Error('Review is no longer current');
         const sheet = this.sheet;
         const headerRow = this.headerRow;
         const mapping = this.review.mapping;
