@@ -18,11 +18,13 @@ import {
   returnStockCountSession,
   deleteStockCountSession,
   getStockCountExportRows,
+  getStockCountReconciliationReport,
   getStockCountSessionDetail,
   getStockCountReferenceReview,
   getStockCountExportReadiness,
   listStockCountExportHistory,
   recordStockCountExport,
+  recordStockCountReconciliationReport,
   setStockCountReferenceReuse,
   listStockCountScanEvents,
   listStockCountSessions,
@@ -42,6 +44,7 @@ import type {
   SessionStatus,
   StockCountEventsResponse,
   StockCountExportRowsResponse,
+  StockReconciliationReportResponse,
   StockCountLine,
   StockCountSessionDetail,
   StockCountSessionListResponse,
@@ -167,7 +170,8 @@ export async function setStockReferenceReuse(id: number, lineId: number, token: 
   'use server';
   return executeAuthorizedCall('setStockReferenceReuse', { mutation: true }, async ({ bindings, user }) => {
     const sessionId = requirePositiveInt(id, 'id');
-    await requireVisibleSession(bindings.DB, sessionId, user, 'opname:write');
+    await requireVisibleSession(bindings.DB, sessionId, user);
+    if (!hasPermission(user, 'opname:review') && !hasPermission(user, 'opname:self-approve')) throw new DomainError(403, 'Insufficient permissions');
     return setStockCountReferenceReuse(bindings.DB, sessionId, requirePositiveInt(lineId, 'lineId'), requireBoolean(confirmed, 'confirmed'), confirmed ? requireString(confirmedUnit, 'confirmedUnit') : '', requireString(snapshotNonce, 'snapshotNonce', 409), user.email, requireString(token, 'token', 409));
   });
 }
@@ -532,6 +536,30 @@ export async function recordStockExport(id: number, revision: number, snapshotNo
     const sessionId = requirePositiveInt(id, 'id');
     await requireVisibleSession(bindings.DB, sessionId, user, 'opname:export');
     await recordStockCountExport(bindings.DB, sessionId, requirePositiveInt(revision, 'revision'), requireString(snapshotNonce, 'snapshotNonce', 409), user.email);
+    return true;
+  });
+}
+
+export async function getStockReconciliationReport(
+  id: number,
+  revision?: number,
+  snapshotNonce?: string,
+): Promise<WarehouseResult<StockReconciliationReportResponse>> {
+  'use server';
+  return executeAuthorizedCall('getStockReconciliationReport', { mutation: false }, async ({ bindings, user }) => {
+    const sessionId = requirePositiveInt(id, 'id');
+    await requireVisibleSession(bindings.DB, sessionId, user, 'opname:export');
+    if (revision === undefined || !snapshotNonce) throw new DomainError(409, 'Reconciliation Report is unavailable without the verified snapshot');
+    return getStockCountReconciliationReport(bindings.DB, sessionId, requirePositiveInt(revision, 'revision'), requireString(snapshotNonce, 'snapshotNonce', 409));
+  });
+}
+
+export async function recordStockReconciliationReport(id: number, revision: number, snapshotNonce: string) {
+  'use server';
+  return executeAuthorizedCall('recordStockReconciliationReport', { mutation: true }, async ({ bindings, user }) => {
+    const sessionId = requirePositiveInt(id, 'id');
+    await requireVisibleSession(bindings.DB, sessionId, user, 'opname:export');
+    await recordStockCountReconciliationReport(bindings.DB, sessionId, requirePositiveInt(revision, 'revision'), requireString(snapshotNonce, 'snapshotNonce', 409), user.email);
     return true;
   });
 }

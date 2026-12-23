@@ -29,4 +29,4 @@ Use the **Uncounted** filter to find items that still need a count. Make sure no
 
 If the app says this browser no longer holds the session, stop counting. Check with the person who now holds the lock.
 
-When every item has a count, go to [tracking and export](../results/).
+In Blind Mode, the expected quantities and Tracking Reference stay hidden during counting. Record what is physically present, not what you expect. Go to [tracking and export](../results/) to record dispatches and review any missing counts before submission.

@@ -25,6 +25,12 @@ An **Opname Session** awaiting verification, with its counts and recorded dispat
 **Verified Session**:
 An **Opname Session** whose reconciliation has been accepted by an authorized reviewer. Its records remain locked unless the session is returned to counting.
 
+**Accurate Import**:
+The workbook for entering a verified revision's reconciled stock into Accurate. It contains no Expiration Dates and does not prove that Accurate processed the result.
+
+**Reconciliation Report**:
+The review workbook for a verified revision, including physical counts, dispatch evidence, tracking provenance and unresolved export blockers. It is not an Accurate import file.
+
 **Session Creator**:
 The user who imports the **Snapshot** that starts an **Opname Session**; transferring the Counting Lock does not change the creator.
 

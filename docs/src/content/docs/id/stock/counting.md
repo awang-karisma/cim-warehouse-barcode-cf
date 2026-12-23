@@ -29,4 +29,4 @@ Gunakan filter **Belum dihitung** untuk menemukan barang yang belum dihitung. Pa
 
 Jika aplikasi memberi tahu bahwa browser ini tidak lagi memegang sesi, berhenti menghitung. Hubungi orang yang sekarang memegang kunci.
 
-Setelah semua barang punya jumlah, lanjutkan ke [pelacakan dan ekspor](../results/).
+Dalam Mode Buta, jumlah acuan dan Referensi Pelacakan disembunyikan selama penghitungan. Catat barang yang benar-benar ada. Lanjutkan ke [pelacakan dan ekspor](../results/) untuk mencatat pengeluaran dan memeriksa jumlah yang belum dihitung sebelum pengajuan.

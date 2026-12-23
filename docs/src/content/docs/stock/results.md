@@ -1,6 +1,6 @@
 ---
 title: "Tracking & export"
-description: "Add lot and serial numbers, record approved outgoing stock, then complete the session or reopen it."
+description: "Record tracking and dispatches, verify the session and download the correct workbook."
 ---
 
 After [counting](../counting/), open **Track & Dispatch**. Select an item and choose how it is tracked.
@@ -11,41 +11,28 @@ After [counting](../counting/), open **Track & Dispatch**. Select an item and ch
 | LOT | A unique lot number and quantity for each lot. The lot quantities must add up to the physical count. |
 | Serial | One unique serial number for each unit you counted. |
 
-Choose **Save identifiers** to save the lot or serial numbers.
+Choose **Save identifiers** to save the lot or serial numbers. If you cannot identify every unit, record only what you observed. You can verify the quantities without complete tracking. Record expiration dates separately when known; never invent a date.
 
-## Record approved outgoing stock
+## Record Pending Dispatches
 
-Sometimes goods have already physically left the warehouse with a delivery receipt, but the corresponding outgoing transaction has not yet been recorded in Accurate. You can record this for LOT and Serial items that have a count. Use **Approved Outbound Dispatches**:
+Record goods that have physically left on a Delivery Receipt but have not been posted in Accurate. You can record a dispatch for any item, even before counting it. Enter the receipt reference, recipient and quantity; notes, Lot or Serial Numbers and expiration dates are optional. If the goods left after counting, correct the Physical Quantity first to avoid counting them twice.
 
-1. Enter a unique reference from the delivery receipt and the quantity. Serial items need whole numbers.
-2. Choose **Save approved pending**.
+The proposed Reconciled Quantity adds dispatches to the Physical Quantity. Verification accepts the receipts as part of the session. Accurate Import is blocked if any required identifier allocation is unresolved; use the [Tracking Reference](../sessions/#export-stock-and-tracking-references-from-accurate-online) to investigate. Never substitute a dash for an unknown identifier or set a tracked item to None just to export it.
 
-**Export total = physical count + approved pending quantity.**
+## Submit, verify and export
 
-For example, 8 units are on the shelf and 3 more have already been delivered but have not been recorded in Accurate. Enter lot or serial numbers for the 8 units on the shelf only. The current export shows 11 and inserts a dash (-) for the pending units. **Do not upload this file unchanged if it contains such placeholders.** In an Accurate test, a dash became a real lot record, and an Excel row marked `TIDAK` for a lot-tracked item was rejected when saving Hasil Stok Opname. Replace unknown identifiers with verified actual identifiers before importing, using the [tracking reference report](../sessions/#export-stock-and-tracking-references-from-accurate-online) to investigate. The current Accurate result import template does not contain an expiration-date column.
+1. Use the **Needs Review** filter to inspect shortages, surpluses, delivery receipts, missing counts and tracking blockers. A complete physical quantity is required for verification unless the full expected quantity is covered by confirmed dispatch receipts.
+2. Select **Submit for review** while holding the Counting Lock and with **Import & Count** permission. Submission freezes physical counts, tracking entries and dispatch records.
+3. A reviewer checks the session and chooses **Verify session** to accept the reviewed differences as a whole. Legitimate shortages and surpluses remain visible. A contributor needs **Self Approve** to verify their own work; otherwise another reviewer must verify it.
+4. Choose **Return for correction** to release the lock for another operator, or **Return and edit** when you also have **Import & Count** and want to acquire the released lock yourself. Editing a Verified session invalidates its previous verification.
+5. A verified, export-ready session provides **Accurate Import** in Accurate's native template. A verified session with incomplete tracking still provides **Reconciliation Report** for review, but not the native import. Both require **Export** permission and use the exact verified revision.
+6. In **Hasil Stok Opname**, select the matching order and choose **Ambil → Impor dari Excel**. Upload **Accurate Import**, compare the preview with the verified totals and identifiers, then save Hasil. Review the differences on **Perintah Stok Opname** before choosing **Proses Opname**. Check warehouse and stock-by-number balances, including expiration dates for new lots. Post outstanding deliveries only after processing.
 
-## Complete the session
+Downloading a workbook does not prove that Accurate imported or processed it. Returning a session after an Accurate Import download shows an additional warning; reconcile any already-processed result in Accurate before importing a replacement.
 
-1. Use the **Needs attention** filter and fix every item it shows. Make sure no scans are waiting and every item has a count.
-2. Choose **Complete**. You must hold the session lock and have **Write** permission.
-3. If you have **Export** permission, choose **Download Excel result**. Compare the totals with your source records.
-4. Import and save the result against the active **Hasil Stok Opname** in Accurate Online. Open the matching **Perintah Stok Opname** and choose **Proses Opname** to generate the inventory adjustments. Check the result before resuming inventory transactions for that warehouse. See [Accurate's processing instructions](https://help.accurate.id/product/accurate-online/fitur-aol/persediaan/hasil-stok-opname/mencatat-proses-stok-opname/).
+Use the **Reconciliation Report** to compare recorded expiration dates with the Tracking Reference and investigate missing or different dates. **Accurate Import** has no expiration-date column and does not update dates in Accurate. A discrepancy is a reason to investigate, not an instruction to change the date. The report also includes quantities, variances, tracking provenance, delivery evidence and export blockers.
 
-To make a correction after completing, someone with **Review** permission can choose **Reopen**. Reopening gives them the session lock and increases the revision number. Fix the count, complete the session again, and download a new file.
-
-### Planned verification workflow (not yet available)
-
-The proposed session verification workflow separates counting from approval. After counting staff submit the session for verification, physical quantities, tracking entries and dispatch records are locked. A reviewer starts with **Needs Review**, which includes shortages, surpluses, delivery receipts and incomplete tracking. A single session verification action accepts all reviewed differences. Legitimate shortages and surpluses remain visible rather than being changed to match the Snapshot.
-
-An uncounted item may be submitted for review, but verification requires a resolved quantity for every item. An item whose entire expected quantity is accounted for by confirmed dispatch receipts does not need a separate physical zero count. Otherwise, an uncounted item requires a physical count, including an explicit zero where appropriate. Incomplete tracking alone does not prevent verification.
-
-If the Tracking Reference does not reconcile with the Snapshot, show the affected item, warehouse, expected quantity, reference quantity and difference. Counting can continue, but inconsistent references cannot be automatically reused for export. Unknown Tracking Types must also be confirmed before Accurate export.
-
-To correct a submitted or verified session, a reviewer can choose **Return for correction**, releasing the Counting Lock so eligible counting staff can resume work. A reviewer with **Import & Count** can instead choose **Return and edit**, acquiring the newly released lock without **Override Lock**. Other counting staff may still edit if they subsequently obtain the Counting Lock. Returning a verified session invalidates its approval. Any user who created or contributed to that session, including a reviewer who edits it, needs **Self Approve** authority to verify their own work; otherwise another reviewer must verify it. Accurate export requires a verified session with valid export tracking information.
-
-Two downloads are planned: **Accurate Import**, using Accurate's native result template and valid lot or serial allocations, and **Reconciliation Report**, including physical quantities, dispatches, identifiers, expiration dates, differences and verification details. The detailed report highlights missing, changed and new-lot expiration dates for follow-up in Accurate. Expiration dates are not a column in the native result template.
-
-Reopening a verified session after an Accurate export produces an additional warning. Export history identifies the session revision downloaded; a download does not establish whether the result was imported or processed in Accurate. If it was processed, reconcile changes there before importing a replacement result.
+For Serial items, the app allows native export only for a positive, unchanged set of serials supported by a matching Tracking Reference. Use the report to investigate changes or missing evidence. A download is not permission to substitute different identifiers.
 
 ## Print labels for counted items
 

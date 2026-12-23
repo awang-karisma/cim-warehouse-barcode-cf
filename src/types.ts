@@ -300,3 +300,43 @@ export interface StockCountExportRowsResponse {
   filename: string;
   rows: StockExportRow[];
 }
+
+export interface StockReconciliationReportRow {
+  item_code: string;
+  item_name: string;
+  unit: string;
+  expected_qty: string | null;
+  physical_qty: string | null;
+  physical_quantity_state: 'missing' | 'recorded_zero' | 'recorded';
+  dispatch_qty: string;
+  dispatch_quantity_state: 'none' | 'recorded';
+  reconciled_qty: string | null;
+  variance: string | null;
+  quantity_status: string;
+  tracking_type: TrackingType;
+  physical_tracking: string;
+  dispatch_tracking: string;
+  accounting_allocations: string;
+  allocation_provenance: string;
+  reference_sources: string;
+  receipts: string;
+  expiration_dates: string;
+  expiration_flags: string;
+  blockers: string;
+  warnings: string;
+}
+
+export interface StockReconciliationReportResponse {
+  filename: string;
+  revision: number;
+  snapshot_nonce: string;
+  metadata: {
+    warehouse_name: string;
+    cutoff: string;
+    source_filename: string;
+    revision: number;
+    verified_by: string | null;
+    verified_at: string | null;
+  };
+  rows: StockReconciliationReportRow[];
+}

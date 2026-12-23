@@ -115,6 +115,7 @@ const LineTrackingEditor: Component<{
   const [entriesDirty, setEntriesDirty] = createSignal(false);
   const [savingEntries, setSavingEntries] = createSignal(false);
   let draftLineId: number | undefined;
+  let draftSessionKey: string | undefined;
   let originalEntries: DraftEntry[] = [];
   let originalCount: string | null = null;
   const [expirationText, setExpirationText] = createSignal('');
@@ -134,9 +135,12 @@ const LineTrackingEditor: Component<{
   const [savingIssues, setSavingIssues] = createSignal(false);
 
   createEffect(
-    () => props.line,
-    (line) => {
-      if (line.id === draftLineId && (entriesDirty() || expirationDirty() || issuesDirty() || editingIssue() !== null || newIssueRef() || newIssueRecipient() || newIssueNotes() || newIssueIdentifier() || newIssueDate() || newIssueQty() !== '1')) return;
+    () => [props.line, props.session.id, props.session.revision, props.session.status, props.session.is_lock_owner] as const,
+    ([line, sessionId, revision, status, isLockOwner]) => {
+      const sessionKey = `${sessionId}:${revision}:${status}:${isLockOwner ? 'owner' : 'readonly'}`;
+      const contextChanged = draftSessionKey !== undefined && draftSessionKey !== sessionKey;
+      if (!contextChanged && line.id === draftLineId && (entriesDirty() || expirationDirty() || issuesDirty() || editingIssue() !== null || newIssueRef() || newIssueRecipient() || newIssueNotes() || newIssueIdentifier() || newIssueDate() || newIssueQty() !== '1')) return;
+      draftSessionKey = sessionKey;
       draftLineId = line.id;
       originalCount = line.counted_qty;
       originalExpirations = (line.expiration_entries ?? []).map((entry) => ({ ...entry }));
@@ -180,10 +184,14 @@ const LineTrackingEditor: Component<{
   const canEditPending = () => canEditLine() && !savingIssues();
 
   const readiness = createMemo(() => getLineReadiness(props.line));
+  const displayedEntries = createMemo(() => canEditLine() ? entryDrafts() : (props.line.tracking_entries ?? []).map((entry) => ({ identifier: entry.identifier, quantity: entry.quantity, expiration_date: entry.expiration_date ?? null })));
+  const displayedIssues = createMemo(() => canEditLine() ? issueDrafts() : props.line.pending_issues ?? []);
+  const displayedExpirationText = createMemo(() => canEditLine() ? expirationText() : (props.line.expiration_entries ?? []).map((entry) => `${entry.expiration_date},${entry.quantity}`).join('\n'));
+  const displayedBulkText = createMemo(() => canEditLine() ? entriesBulkText() : (props.line.tracking_entries ?? []).map((entry) => `${entry.identifier},${entry.quantity}`).join('\n'));
 
   const draftAllocation = createMemo(() => {
     let assignedMicros = 0n;
-    for (const entry of entryDrafts()) {
+    for (const entry of displayedEntries()) {
       try {
         assignedMicros += parseStockQuantity(entry.quantity);
       } catch {
@@ -524,7 +532,7 @@ const LineTrackingEditor: Component<{
         <Show when={props.line.expiration_required && (props.line.tracking_type === 'none' || props.line.tracking_type === 'unknown')}>
           <div class="space-y-2">
             <label class="block text-xs text-muted-foreground" for="expiration-allocations">{t('localCount.expirationAllocations')}</label>
-            <textarea id="expiration-allocations" aria-label={t('localCount.expirationAllocations')} class="min-h-24 w-full rounded-md border bg-background p-2 font-mono text-xs" value={expirationText()} disabled={!canEditLine() || savingExpiration()} onInput={(e) => { setExpirationText(e.currentTarget.value); setExpirationDirty(true); }} />
+            <textarea id="expiration-allocations" aria-label={t('localCount.expirationAllocations')} class="min-h-24 w-full rounded-md border bg-background p-2 font-mono text-xs" value={displayedExpirationText()} disabled={!canEditLine() || savingExpiration()} onInput={(e) => { setExpirationText(e.currentTarget.value); setExpirationDirty(true); }} />
             <p class="text-xs text-muted-foreground">{t('localCount.expirationAllocationsHelp')}</p>
             <p class="text-xs tabular-nums text-muted-foreground">{t('localCount.expirationProgress', { assigned: formatStockQuantity((props.line.expiration_entries ?? []).reduce((total, entry) => total + parseStockQuantity(entry.quantity), 0n)), physical: props.line.counted_qty ?? '—', unit: props.line.unit })}</p>
             <Show when={canEditLine()}><Button type="button" size="sm" variant="outline" disabled={savingExpiration()} onClick={() => void saveExpirationEntries()}>{t('localCount.saveExpirationAllocations')}</Button></Show>
@@ -552,7 +560,7 @@ const LineTrackingEditor: Component<{
                 </label>
                 <textarea
                   class="min-h-28 w-full rounded-md border border-input bg-background p-2.5 text-xs font-mono focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
-                  value={entriesBulkText()}
+                  value={displayedBulkText()}
                   onInput={(e) => {
                     setEntriesBulkText(e.currentTarget.value);
                     setEntriesDirty(true);
@@ -564,7 +572,7 @@ const LineTrackingEditor: Component<{
           >
             {/* Structured Row List */}
             <Show
-              when={entryDrafts().length > 0}
+              when={displayedEntries().length > 0}
               fallback={
                 <p class="rounded-md border border-dashed py-4 text-center text-xs text-muted-foreground">
                   {t('localCount.noIdentifiersYet')}
@@ -572,7 +580,7 @@ const LineTrackingEditor: Component<{
               }
             >
               <div class="divide-y rounded-md border">
-                <For each={entryDrafts()}>
+                <For each={displayedEntries()}>
                   {(entry, idx) => (
                     <div class="flex items-center justify-between gap-2 px-3 py-2 text-xs">
                       <span class="font-mono font-semibold text-foreground break-all">
@@ -715,7 +723,7 @@ const LineTrackingEditor: Component<{
           </details>
         </Show>
             <Show
-              when={issueDrafts().length > 0}
+              when={displayedIssues().length > 0}
               fallback={
                 <p class="rounded-md border border-dashed py-4 text-center text-xs text-muted-foreground">
                   {t('localCount.noDispatchesYet')}
@@ -723,7 +731,7 @@ const LineTrackingEditor: Component<{
               }
             >
               <div class="divide-y rounded-md border">
-                <For each={issueDrafts()}>
+                <For each={displayedIssues()}>
                   {(issue, idx) => (
                     <div class="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-xs">
                       <div class="min-w-0 space-y-0.5">

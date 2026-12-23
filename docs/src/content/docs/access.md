@@ -22,14 +22,19 @@ In **Role Management** (`/admin/roles`), select a role or choose **Create Role**
 | Open the label printing workspace | Barcode Printer → Active (page access) |
 | See sessions you created | Stock Opname → Own Runs → Read |
 | See all sessions, including your own | Stock Opname → All Runs → Read |
-| Import files, count stock and complete sessions | Stock Opname → Import & Count → Active, plus visibility |
-| Take over an active counting lock | Stock Opname → Override Lock → Active, plus Import & Count → Active and visibility |
-| Reopen a completed session | Stock Opname → Review → Active, plus visibility |
-| Download the stock results | Stock Opname → Export → Active, plus visibility |
+| Import files and count stock | Stock Opname → Import & Count → Active, plus visibility |
+| Submit a session for review | Stock Opname → Import & Count → Active, plus the Counting Lock |
+| Verify another contributor's session | Stock Opname → Review → Active, plus visibility |
+| Verify your own contributed session | Stock Opname → Self Approve → Active, plus visibility |
+| Return a session for correction | Review or Self Approve, depending on contribution, plus visibility |
+| Return and edit a session | Review/Self Approve, Import & Count and the released Counting Lock |
+| Download Accurate Import or Reconciliation Report | Stock Opname → Export → Active, plus visibility |
 | Delete your own visible session | No additional permission |
 | Delete another user's visible session | Stock Opname → All Runs → Delete, plus All Runs → Read |
 
-These permissions are independent: All Runs → Read alone opens Stock Opname and includes your own sessions. All Runs → Delete does not grant visibility. Deleting your own visible session is implicit and has no separate toggle. Review alone does not allow taking over an active lock; Override Lock also requires Import & Count and visibility. The built-in user can delete their own visible sessions; the built-in admin has All Runs → Read and Override Lock → Active. On upgrade, existing Delete grants become All Runs → Delete, but existing read grants are not widened.
+These permissions are independent. Review does not grant Self Approve, and Self Approve does not grant review of unrelated sessions. Override Lock is still required to take over an already-held active lock; acquiring a lock released by Return for correction does not require Override Lock.
+
+**Check permissions with a regular user.** Local sign-in bypass grants superadmin access regardless of role settings. To check restrictions, use a signed-in test user with the intended role and try both an allowed action and one that should be denied.
 
 **Barcode Printer → Active** controls access to the workspace. **Page Designs** and **Label Presets** have separate permissions for saved designs and presets. Turning off page access does not change those permissions; they remain saved and are effective only while the page is active. You can edit them while page access is inactive.
 

@@ -22,6 +22,7 @@ import type {
   StockCountSessionListResponse,
   StockCountSessionMutationResponse,
   StockCountTrackingEntry,
+  StockReconciliationReportResponse,
   TrackingType,
 } from '../../types';
 import { DomainError } from '../auth-repository';
@@ -584,7 +585,20 @@ async function readStockCountExportReadiness(db: D1Database, sessionId: number):
       if (assessed.blockers.length) assessed.allocations = [];
     }
     if (assessed.allocations.some(entry => entry.identifier !== entry.identifier.trim() || /[;\r\n]/.test(entry.identifier))) assessed.blockers.push('Tracking identifier contains an ambiguous delimiter or whitespace');
-    if (line.tracking_type === 'serial' && (!validChoice || line.proposed_reconciled_qty === '0')) assessed.blockers.push('This Serial result has not been established as compatible with Accurate');
+    if (line.tracking_type === 'serial' && !assessed.blockers.length) {
+      const group = relevant[0];
+      const expectedIds = new Set(group?.entries.map(entry => entry.identifier));
+      const unchanged = relevant.length === 1 && group.source_warehouse === detail.warehouse_name &&
+        group.source_cutoff === detail.snapshot_at.slice(0, 10) &&
+        (validChoice || group.source_unit === line.unit) &&
+        !unresolvedNames.has(stockCodeKey(line.item_name)) &&
+        line.proposed_reconciled_qty === line.expected_qty &&
+        assessed.allocations.length > 0 && expectedIds.size === group.entries.length &&
+        expectedIds.size === assessed.allocations.length &&
+        group.entries.every(entry => entry.quantity === '1') &&
+        assessed.allocations.every(entry => expectedIds.has(entry.identifier));
+      if (!unchanged) assessed.blockers.push('This Serial result has not been established as compatible with Accurate');
+    }
     if (line.proposed_reconciled_qty != null && parseStockQuantity(String(Number(line.proposed_reconciled_qty))) !== parseStockQuantity(line.proposed_reconciled_qty)) assessed.blockers.push('Reconciled Quantity cannot be represented safely in Excel');
     return { ...assessed, evidence, confirmed_by: validChoice ? choice.confirmed_by : null, confirmed_at: validChoice ? choice.confirmed_at : null };
   });
@@ -638,9 +652,6 @@ function assertNativeExportSnapshot(snapshot: InternalStockExportReadiness, revi
       quantityLength += entry.quantity.length;
     }
     if (identifierLength > 32767 || quantityLength > 32767) throw new DomainError(409, `${line.item_code}: tracking allocations exceed Excel cell limit`);
-    if (line.tracking_type === 'serial' && (!allocation.reference_confirmed || quantity === '0' || allocation.allocations.some(entry => entry.provenance !== 'reference'))) {
-      throw new DomainError(409, `${line.item_code}: this Serial result has not been established as compatible with Accurate`);
-    }
   }
 }
 
@@ -654,6 +665,99 @@ export async function getStockCountExportRows(db: D1Database, sessionId: number,
     return [line.item_name, line.item_code, line.unit, line.proposed_reconciled_qty!, line.tracking_type === 'none' ? 'TIDAK' : 'YA', line.tracking_type === 'lot' ? 'YA' : '', identifiers, line.tracking_type === 'lot' ? amounts : ''];
   });
   return { filename: `accurate-opname-${sessionId}-revision-${revision}.xlsx`, rows };
+}
+function assertReportSnapshot(snapshot: InternalStockExportReadiness, revision: number, snapshotNonce: string): void {
+  if (snapshot.detail.status !== 'verified' || snapshot.detail.verified_revision !== revision || snapshot.revision !== revision || snapshot.snapshot_nonce !== snapshotNonce) {
+    throw new DomainError(409, 'Reconciliation report is unavailable or the verified snapshot changed; refresh and review it');
+  }
+}
+
+function trackingText(entries: StockCountTrackingEntry[]): string {
+  return entries.map(entry => `${entry.identifier} (${entry.quantity}${entry.expiration_date ? `; ED ${entry.expiration_date}` : ''})`).join(' | ');
+}
+
+function sumQuantities(entries: StockCountPendingIssue[]): string {
+  let total = 0n;
+  for (const entry of entries) total += parseStockQuantity(entry.quantity);
+  return formatStockQuantity(total);
+}
+
+interface ReportReference {
+  source_filename: string;
+  item_code: string | null;
+  item_name: string;
+  identity_source: string;
+  source_warehouse: string | null;
+  source_cutoff: string | null;
+  source_unit: string | null;
+}
+
+export async function getStockCountReconciliationReport(db: D1Database, sessionId: number, revision: number, snapshotNonce: string): Promise<StockReconciliationReportResponse> {
+  const snapshot = await readStockCountExportReadiness(db, sessionId);
+  assertReportSnapshot(snapshot, revision, snapshotNonce);
+  const referenceResult = await db.prepare(`SELECT source_filename, item_code, item_name, identity_source, source_warehouse, source_cutoff, source_unit
+    FROM stock_count_reference_reports WHERE session_id = ? ORDER BY id`).bind(sessionId).all<ReportReference>();
+  const references = referenceResult.results ?? [];
+  const referencesByCode = new Map<string, ReportReference[]>();
+  for (const reference of references) {
+    if (reference.item_code === null) continue;
+    const key = stockCodeKey(reference.item_code);
+    const list = referencesByCode.get(key) ?? [];
+    list.push(reference);
+    referencesByCode.set(key, list);
+  }
+  const rows = snapshot.detail.lines.map((line, index) => {
+    const readiness = snapshot.lines[index];
+    const refs = referencesByCode.get(stockCodeKey(line.item_code)) ?? [];
+    const dispatched = line.pending_issues.flatMap(issue => issue.tracking_entries.map(entry => ({ ...entry, expiration_date: entry.expiration_date ?? issue.expiration_date })));
+    const expirationDates = [...line.expiration_entries ?? [], ...line.tracking_entries, ...dispatched].map(entry => entry.expiration_date).filter((date): date is string => Boolean(date));
+    const expirationFlags = [...readiness.blockers, ...readiness.warnings].flatMap(message => {
+      if (line.tracking_type === 'lot' && message.startsWith('New identifier:')) return ['new-lot'];
+      if (/^(Physical |Reference )?Expiration Date is missing$|^Reference Expiration Date missing:/.test(message)) return ['missing'];
+      if (/^Expiration Date differs:|^Dispatch Expiration Date conflicts:|^Tracking Reference contradicts documented Expiration Date:/.test(message)) return ['different'];
+      return [];
+    });
+    return {
+      item_code: line.item_code,
+      item_name: line.item_name,
+      unit: line.unit,
+      expected_qty: line.expected_qty,
+      physical_qty: line.counted_qty,
+      physical_quantity_state: line.counted_qty === null ? 'missing' as const : line.counted_qty === '0' ? 'recorded_zero' as const : 'recorded' as const,
+      dispatch_qty: sumQuantities(line.pending_issues),
+      dispatch_quantity_state: line.pending_issues.length ? 'recorded' as const : 'none' as const,
+      reconciled_qty: line.proposed_reconciled_qty ?? null,
+      variance: line.variance ?? null,
+      quantity_status: line.quantity_status ?? 'unresolved',
+      tracking_type: line.tracking_type,
+      physical_tracking: trackingText(line.tracking_entries),
+      dispatch_tracking: trackingText(dispatched),
+      accounting_allocations: readiness.reference_confirmed ? readiness.allocations.map(entry => `${entry.identifier} (${entry.quantity}${entry.expiration_date ? `; ED ${entry.expiration_date}` : ''})`).join(' | ') : '',
+      allocation_provenance: readiness.reference_confirmed
+        ? (readiness.allocations.length ? 'reference' : 'none')
+        : (line.tracking_entries.length || line.pending_issues.some(issue => issue.tracking_entries.length > 0) ? 'actual' : 'none'),
+      reference_sources: refs.map(ref => `${ref.source_filename}${ref.identity_source ? ` (${ref.identity_source})` : ''}${ref.source_warehouse ? `; warehouse ${ref.source_warehouse}` : ''}${ref.source_cutoff ? `; cutoff ${ref.source_cutoff}` : ''}${ref.source_unit ? `; unit ${ref.source_unit}` : ''}`).join(' | '),
+      receipts: line.pending_issues.map(issue => `${issue.reference}; qty ${issue.quantity}${issue.recipient ? `; recipient ${issue.recipient}` : ''}${issue.notes ? `; notes ${issue.notes}` : ''}${issue.approved_by ? `; approved by ${issue.approved_by}` : ''}${issue.approved_at ? `; approved at ${issue.approved_at}` : ''}${issue.recorded_by ? `; recorded by ${issue.recorded_by}` : ''}${issue.expiration_date ? `; ED ${issue.expiration_date}` : ''}${issue.tracking_entries.length ? `; tracking ${trackingText(issue.tracking_entries)}` : ''}`).join(' | '),
+      expiration_dates: [...new Set(expirationDates)].join(' | '),
+      expiration_flags: [...new Set(expirationFlags)].join(', '),
+      blockers: readiness.blockers.join(' | '),
+      warnings: readiness.warnings.join(' | '),
+    };
+  });
+  return {
+    filename: `reconciliation-report-${sessionId}-revision-${revision}.xlsx`,
+    revision,
+    snapshot_nonce: snapshotNonce,
+    metadata: {
+      warehouse_name: snapshot.detail.warehouse_name,
+      cutoff: snapshot.detail.snapshot_at,
+      source_filename: snapshot.detail.source_filename,
+      revision,
+      verified_by: snapshot.detail.verified_by ?? null,
+      verified_at: snapshot.detail.verified_at ?? null,
+    },
+    rows,
+  };
 }
 
 export async function listStockCountExportHistory(db: D1Database, sessionId: number) {
@@ -674,6 +778,12 @@ export async function recordStockCountExport(db: D1Database, sessionId: number, 
   const snapshot = await readStockCountExportReadiness(db, sessionId);
   assertNativeExportSnapshot(snapshot, revision, snapshotNonce);
   await recordVerifiedStockOutput(db, sessionId, revision, snapshotNonce, actor, 'accurate_import');
+}
+
+export async function recordStockCountReconciliationReport(db: D1Database, sessionId: number, revision: number, snapshotNonce: string, actor: string) {
+  const snapshot = await readStockCountExportReadiness(db, sessionId);
+  assertReportSnapshot(snapshot, revision, snapshotNonce);
+  await recordVerifiedStockOutput(db, sessionId, revision, snapshotNonce, actor, 'reconciliation_report');
 }
 
 export async function listStockCountScanEvents(
@@ -1444,7 +1554,7 @@ export async function setLinePendingIssues(
                json_extract(j.value, '$[2]'), json_extract(j.value, '$[3]'), json_extract(j.value, '$[4]'), json_extract(j.value, '$[5]'), ?
              FROM json_each(?) j
              WHERE EXISTS (SELECT 1 FROM stock_count_sessions WHERE id = ? AND mutation_nonce = ?)
-             ON CONFLICT(line_id, reference) DO UPDATE SET quantity_micros = excluded.quantity_micros, recipient = excluded.recipient, notes = excluded.notes, expiration_date = excluded.expiration_date, tracking_entries = excluded.tracking_entries, recorded_by = CASE WHEN stock_count_pending_issues.recipient IS NULL AND excluded.recipient IS NULL THEN stock_count_pending_issues.recorded_by ELSE excluded.recorded_by END, write_nonce = excluded.write_nonce`,
+             ON CONFLICT(line_id, reference) DO UPDATE SET quantity_micros = excluded.quantity_micros, recipient = excluded.recipient, notes = excluded.notes, expiration_date = excluded.expiration_date, tracking_entries = excluded.tracking_entries, recorded_by = CASE WHEN stock_count_pending_issues.recipient IS NOT NULL OR excluded.recipient IS NULL THEN stock_count_pending_issues.recorded_by ELSE excluded.recorded_by END, write_nonce = excluded.write_nonce`,
           )
           .bind(line.id, actor, newNonce, chunkJson, sessionId, newNonce),
       );
@@ -1599,7 +1709,9 @@ export async function canReviewStockCountSession(db: D1Database, sessionId: numb
     FROM stock_count_sessions s WHERE id = ?`).bind(actor, sessionId)
     .first<{ contributor_history_complete: number; contributed: number }>();
   if (!row) throw new DomainError(404, 'stock count session or line not found');
-  return row.contributed || !row.contributor_history_complete ? grants.selfApprove : grants.review;
+  if (row.contributed) return grants.selfApprove;
+  // An unrecorded actor on a legacy session may still have contributed.
+  return grants.review && (row.contributor_history_complete === 1 || grants.selfApprove);
 }
 
 async function transitionSession(db: D1Database, sessionId: number, revision: number, actor: string, action: 'submitted' | 'verified' | 'returned', options: { token?: string; edit?: boolean; reason?: string; grants?: ReviewGrants; exportAcknowledgement?: number } = {}): Promise<StockCountSessionMutationResponse> {

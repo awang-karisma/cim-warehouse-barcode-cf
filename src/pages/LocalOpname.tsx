@@ -15,7 +15,6 @@ import { useAuth } from '~/auth';
 import type { ExcelImportReview } from '~/components/ExcelColumnImporter';
 import {
   IconCheck,
-  IconLock,
   IconUpload,
   IconX,
 } from '~/components/icons';
@@ -291,9 +290,9 @@ const LocalOpnameWorkspace: Component = () => {
     setStep(targetStep);
 
     if (!options?.skipToast) {
-      if (detail.status === 'active' && !detail.is_lock_owner) {
+      if (detail.status === 'active' && !detail.is_lock_owner && detail.locked_by) {
         toast.warning(
-          t('localCount.readOnlyNotice', { user: detail.locked_by || '—' }),
+          t('localCount.readOnlyNotice', { user: detail.locked_by }),
           t('localCount.toastWarningTitle'),
         );
       } else if (
@@ -311,10 +310,18 @@ const LocalOpnameWorkspace: Component = () => {
   };
 
   const refreshReconciliation = async () => {
-    const id = active()?.id;
+    const session = active();
+    const id = session?.id;
     if (!id) return;
+    const request = navigationRequest;
+    const revision = session.revision;
+    const blindMode = session.blind_mode;
+    const targetStep = step();
+    const reviewPermission = auth.hasPermission('opname:review');
+    const selfApprovePermission = auth.hasPermission('opname:self-approve');
     const detail = unwrapWarehouseResult(await getStockReconciliationSession(id, readToken(id)));
-    if (active()?.id === id) setActive(detail);
+    const current = active();
+    if (request === navigationRequest && current?.id === id && current.revision === revision && current.blind_mode === blindMode && step() === targetStep && auth.hasPermission('opname:review') === reviewPermission && auth.hasPermission('opname:self-approve') === selfApprovePermission) setActive(detail);
   };
 
   const handleSelectSession = async (id: number) => {
@@ -380,7 +387,7 @@ const LocalOpnameWorkspace: Component = () => {
     lifecycleInFlight = true;
     setLifecycleBusy(true);
     try {
-      const res = await returnStockSession(session.id, session.revision, edit, reason, exportAcknowledgement);
+      const res = await returnStockSession(session.id, session.revision, edit, reason ?? '', ...(exportAcknowledgement === undefined ? [] : [exportAcknowledgement]));
       if (!res.ok) {
         if (request === navigationRequest && active()?.id === session.id) await handleConflict(session.id, res.status);
         throw new ApiError(res.status, res.message);
@@ -480,8 +487,9 @@ const LocalOpnameWorkspace: Component = () => {
       );
       throw new Error(t('localCount.required'));
     }
-    const parsedSnapshot = new Date(payload.snapshotAt);
-    if (Number.isNaN(parsedSnapshot.getTime())) {
+    const localSnapshot = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2})(?::(\d{2}))?$/.exec(payload.snapshotAt.trim());
+    const parsedSnapshot = localSnapshot ? new Date(`${localSnapshot[1]}:${localSnapshot[2] ?? '00'}Z`) : new Date(Number.NaN);
+    if (!localSnapshot || Number.isNaN(parsedSnapshot.getTime())) {
       toast.error(
         t('localCount.requestFailed'),
         t('localCount.toastErrorTitle'),
@@ -763,7 +771,7 @@ const LocalOpnameWorkspace: Component = () => {
         readToken(session.id),
         entries,
         expectedEntries,
-        derive,
+        ...(derive ? [derive] : []),
       );
       if (!res.ok) {
         await handleConflict(session.id, res.status);
@@ -1073,11 +1081,10 @@ const LocalOpnameWorkspace: Component = () => {
                   {t(`localCount.lifecycle_${session().status}`)}
                 </Badge>
                 <Badge variant="outline" class="font-normal text-[11px]">
-                  {t('localCount.lockedBy')} {session().locked_by || '—'} (
-                  {session().is_lock_owner
-                    ? t('localCount.owner')
-                    : t('localCount.readOnly')}
-                  )
+                  <Show when={session().locked_by} fallback={t('localCount.readOnly')}>
+                    {t('localCount.lockedBy')} {session().locked_by} (
+                    {session().is_lock_owner ? t('localCount.owner') : t('localCount.readOnly')})
+                  </Show>
                 </Badge>
                 <span class="text-xs text-muted-foreground tabular-nums">
                   {t('localCount.revision')} {session().revision} ·{' '}
@@ -1119,25 +1126,6 @@ const LocalOpnameWorkspace: Component = () => {
                     {t('localCount.deleteSession')}
                   </Button>
                 </Show>
-                <Show
-                  when={
-                    session().status === 'active' &&
-                    !session().is_lock_owner &&
-                    (session().locked_by ? canTakeOver() : auth.hasPermission('opname:write'))
-                  }
-                >
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    class="h-8 gap-1.5 text-xs"
-                    onClick={() => void handleTakeover()}
-                  >
-                    <IconLock class="size-3.5" />
-                    <span>{session().locked_by ? t('localCount.takeover') : t('localCount.acquireLock')}</span>
-                  </Button>
-                </Show>
-
               </div>
             </div>
           </div>

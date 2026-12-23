@@ -17,6 +17,7 @@ const state = vi.hoisted(() => ({
   remove: vi.fn(),
   submit: vi.fn(),
   reconcile: vi.fn(),
+  replaceTracking: vi.fn(),
   verify: vi.fn(),
   returnSession: vi.fn(),
   reference: vi.fn(),
@@ -24,6 +25,8 @@ const state = vi.hoisted(() => ({
   exportHistory: vi.fn(),
   exportRows: vi.fn(),
   recordExport: vi.fn(),
+  report: vi.fn(),
+  recordReport: vi.fn(),
   referenceReuse: vi.fn(),
   navigate: vi.fn(),
   toastError: vi.fn(),
@@ -47,11 +50,14 @@ vi.mock('~/lib/stock-functions', () => ({
   submitStockSession: state.submit,
   verifyStockSession: state.verify,
   returnStockSession: state.returnSession,
+  replaceStockTrackingEntries: state.replaceTracking,
   getStockReferenceReview: state.reference,
   getStockExportReadiness: state.readiness,
   getStockExportHistory: state.exportHistory,
   getStockExportRows: state.exportRows,
+  getStockReconciliationReport: state.report,
   recordStockExport: state.recordExport,
+  recordStockReconciliationReport: state.recordReport,
   setStockReferenceReuse: state.referenceReuse,
   deleteStockSession: state.remove,
 }));
@@ -67,12 +73,13 @@ vi.mock('./opname/SessionStep', () => ({
     return container;
   },
 }));
-vi.mock('./opname/CountingStep', () => ({ CountingStep: () => null }));
-vi.mock('./opname/TrackingStep', () => ({ TrackingStep: (props: { onSubmit: () => void; onVerify: () => void; onReturn: (edit: boolean) => void }) => {
+vi.mock('./opname/TrackingStep', () => ({ TrackingStep: (props: { onSubmit: () => void; onVerify: () => void; onReturn: (edit: boolean) => void; onSaveTrackingEntries: (line: typeof state.lines[number], entries: { identifier: string; quantity: string }[], expected: []) => void }) => {
   const container = document.createElement('div');
   const submit = document.createElement('button'); submit.textContent = 'Trigger submit'; submit.addEventListener('click', () => props.onSubmit());
   const verify = document.createElement('button'); verify.textContent = 'Trigger verify'; verify.addEventListener('click', () => props.onVerify());
   const returned = document.createElement('button'); returned.textContent = 'Trigger return'; returned.addEventListener('click', () => props.onReturn(false));
+  const save = document.createElement('button'); save.textContent = 'Save lot'; save.addEventListener('click', () => props.onSaveTrackingEntries(state.lines[0], [{ identifier: 'LOT-1', quantity: '1' }], []));
+  container.appendChild(save);
   container.appendChild(submit); container.appendChild(verify); container.appendChild(returned);
   return container;
 } }));
@@ -87,6 +94,7 @@ async function openSession() {
 }
 
 beforeEach(() => {
+  Object.defineProperty(window, 'matchMedia', { configurable: true, value: () => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }) });
   state.permissions = new Set(['opname:read', 'opname:write', 'opname:review']);
   state.creator = 'OWNER@example.com';
   state.email = 'owner@example.com';
@@ -99,17 +107,47 @@ beforeEach(() => {
   state.submit.mockReset();
   state.verify.mockReset();
   state.returnSession.mockReset();
+  state.replaceTracking.mockReset();
   state.reconcile.mockReset().mockImplementation(async (id: number) => ({ ok: true, data: { id, warehouse_name: id === 1 ? 'Warehouse' : 'Warehouse 2', status: state.status, created_by: state.creator, locked_by: 'Other', is_lock_owner: state.lockOwner, can_review: true, revision: 1, snapshot_nonce: 'nonce-1', source_filename: 'stock.xlsx', lines: state.lines } }));
   state.reference.mockReset();
   state.readiness.mockReset().mockResolvedValue({ ok: true, data: { revision: 1, verified_revision: null, snapshot_nonce: 'nonce-1', ready: false, lines: [] } });
   state.exportHistory.mockReset().mockResolvedValue({ ok: true, data: [] });
   state.exportRows.mockReset();
   state.recordExport.mockReset();
+  state.report.mockReset();
+  state.recordReport.mockReset();
   state.referenceReuse.mockReset();
 });
 afterEach(cleanup);
 
 describe('lifecycle concurrency', () => {
+  it('saves ordinary tracking and returns without a reason over the JSON-only transport', async () => {
+    state.lockOwner = true;
+    state.lines = [{ id: 1, item_code: 'ITEM', item_name: 'Item', unit: 'PCS', tracking_type: 'lot', counted_qty: '1', expected_qty: '1', variance: '0', tracking_entries: [], pending_issues: [] }];
+    const requireJson = (args: unknown[]) => {
+      if (args.includes(undefined)) throw new Error('Undefined positional argument');
+    };
+    state.replaceTracking.mockImplementation((...args) => {
+      requireJson(args);
+      return { ok: true, data: { ...state.lines[0], tracking_entries: args[3] } };
+    });
+    await openSession();
+    fireEvent.click(within(screen.getByRole('navigation')).getByText('localCount.step3Title'));
+    fireEvent.click(await screen.findByText('Save lot'));
+    await waitFor(() => expect(state.replaceTracking).toHaveBeenCalledOnce());
+    expect(state.toastError).not.toHaveBeenCalled();
+    cleanup();
+    state.status = 'submitted';
+    state.returnSession.mockImplementation((...args) => {
+      requireJson(args);
+      state.status = 'active';
+      return { ok: true, data: { session: { id: 1, warehouse_name: 'Warehouse', created_by: state.creator, status: 'active', revision: 2, lines: state.lines } } };
+    });
+    await openSession();
+    fireEvent.click(await screen.findByText('Trigger return'));
+    await waitFor(() => expect(state.returnSession).toHaveBeenCalledOnce());
+    expect(state.toastError).not.toHaveBeenCalled();
+  });
   it('downloads the generated workbook only after recording its verified snapshot', async () => {
     state.status = 'verified';
     state.permissions.add('opname:export');
@@ -129,6 +167,26 @@ describe('lifecycle concurrency', () => {
       expect(createUrl).toHaveBeenCalledWith(expect.any(Blob));
     } finally { createUrl.mockRestore(); revokeUrl.mockRestore(); click.mockRestore(); }
   });
+  it('downloads a reconciliation report even when Accurate Import is blocked', async () => {
+    state.status = 'verified';
+    state.permissions.add('opname:export');
+    state.readiness.mockResolvedValue({ ok: true, data: { revision: 1, verified_revision: 1, snapshot_nonce: 'nonce-1', ready: false, lines: [] } });
+    state.report.mockResolvedValue({ ok: true, data: { filename: 'reconciliation.xlsx', revision: 1, snapshot_nonce: 'nonce-1', metadata: { warehouse_name: 'Warehouse', cutoff: '2026-01-01', source_filename: 'stock.xlsx', revision: 1, verified_by: 'reviewer', verified_at: '2026-01-01' }, rows: [] } });
+    state.recordReport.mockResolvedValue({ ok: true, data: true });
+    const createUrl = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:report');
+    const revokeUrl = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    try {
+      await openSession();
+      fireEvent.click(within(screen.getByRole('navigation')).getByText('localCount.step3Title'));
+      expect(screen.getByText('localCount.downloadAccurate')).toBeDisabled();
+      fireEvent.click(await screen.findByText('localCount.downloadReconciliationReport'));
+      await waitFor(() => expect(click).toHaveBeenCalledOnce());
+      expect(state.report).toHaveBeenCalledWith(1, 1, 'nonce-1');
+      expect(state.recordReport).toHaveBeenCalledWith(1, 1, 'nonce-1');
+      expect(state.recordReport.mock.invocationCallOrder[0]).toBeLessThan(click.mock.invocationCallOrder[0]);
+    } finally { createUrl.mockRestore(); revokeUrl.mockRestore(); click.mockRestore(); }
+  });
   it('shows itemized tracking blockers separately from verification', async () => {
     state.status = 'verified';
     state.lines = [{ id: 11, item_code: 'ITEM', item_name: 'Item', unit: 'pcs', tracking_type: 'unknown', counted_qty: '1', expected_qty: '1', variance: '0', tracking_entries: [], pending_issues: [] }];
@@ -145,7 +203,7 @@ describe('lifecycle concurrency', () => {
     state.readiness.mockResolvedValueOnce({ ok: true, data: { revision: 1, verified_revision: null, snapshot_nonce: 'nonce-1', ready: false, lines: [line] } }).mockResolvedValue(confirmed);
     state.referenceReuse.mockResolvedValue(confirmed);
     await openSession();
-    fireEvent.click(screen.getByText('localCount.step3Title'));
+    fireEvent.click(within(screen.getByRole('navigation')).getByText('localCount.step3Title'));
     fireEvent.click(await screen.findByText('localCount.confirmReferenceUnit'));
     await screen.findByText('localCount.referenceConfirmed');
     expect(state.referenceReuse).toHaveBeenCalledWith(1, 11, '', true, 'pcs', 'nonce-1');
@@ -159,7 +217,7 @@ describe('lifecycle concurrency', () => {
     state.readiness.mockImplementation(async () => ({ ok: true, data: { revision: 1, verified_revision: null, snapshot_nonce: nonce, ready: false, lines: [{ line_id: 11, item_code: 'ITEM', item_name: 'Item', reference_total: '1', reference_confirmed: false, allocations: [], blockers: [], warnings: [] }] } }));
     state.referenceReuse.mockImplementation(async () => { nonce = 'nonce-2'; return { ok: false, status: 409, message: 'Session changed' }; });
     await openSession();
-    fireEvent.click(screen.getByText('localCount.step3Title'));
+    fireEvent.click(within(screen.getByRole('navigation')).getByText('localCount.step3Title'));
     fireEvent.click(await screen.findByText('localCount.confirmReferenceUnit'));
     await screen.findByText('localCount.referenceEvidenceChanged');
     expect(state.referenceReuse).toHaveBeenCalledTimes(1);
@@ -171,7 +229,7 @@ describe('lifecycle concurrency', () => {
     state.lines = [{ id: 11, item_code: 'ITEM', item_name: 'Item', unit: 'pcs', tracking_type: 'lot', counted_qty: '1', expected_qty: '1', variance: '0', tracking_entries: [], pending_issues: [] }];
     state.readiness.mockResolvedValue({ ok: true, data: { revision: 1, verified_revision: null, snapshot_nonce: 'nonce-2', ready: false, lines: [{ line_id: 11, item_code: 'ITEM', item_name: 'Item', reference_total: '1', reference_confirmed: false, allocations: [], blockers: [], warnings: [] }] } });
     await openSession();
-    fireEvent.click(screen.getByText('localCount.step3Title'));
+    fireEvent.click(within(screen.getByRole('navigation')).getByText('localCount.step3Title'));
     const confirm = await screen.findByText('localCount.confirmReferenceUnit');
     expect(confirm).toBeDisabled();
     expect(screen.getByText('localCount.refreshReadiness')).toBeInTheDocument();
@@ -182,7 +240,7 @@ describe('lifecycle concurrency', () => {
     const { promise, resolve } = Promise.withResolvers<unknown>();
     state.submit.mockReturnValue(promise);
     await openSession();
-    fireEvent.click(screen.getByText('localCount.step3Title'));
+    fireEvent.click(within(screen.getByRole('navigation')).getByText('localCount.step3Title'));
     await screen.findByText('Trigger submit');
     const readsBeforeSubmit = state.reconcile.mock.calls.length;
     fireEvent.click(screen.getByText('Trigger submit'));
@@ -273,6 +331,25 @@ describe('review and safe export', () => {
     flush();
     fireEvent.click(within(screen.getByRole('alertdialog')).getByText('common.confirm'));
     expect(returned).toHaveBeenCalledWith(false, 'Correct receipt', undefined);
+  });
+  it('does not display unsubmitted tracking drafts after the session freezes', async () => {
+    const { TrackingStep } = await vi.importActual<{ TrackingStep: typeof TrackingStepComponent }>('./opname/TrackingStep');
+    Object.defineProperty(window, 'matchMedia', { configurable: true, value: () => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }) });
+    const [status, setStatus] = createSignal<'active' | 'submitted'>('active');
+    const props = {
+      get session() { return { id: 1, revision: 1, status: status(), is_lock_owner: true, blind_mode: false }; },
+      lines: [{ id: 1, item_code: 'ITEM', item_name: 'Item', unit: 'pcs', tracking_type: 'lot', counted_qty: '1', expected_qty: '1', variance: '0', tracking_entries: [], pending_issues: [] }],
+      canWrite: true, canReview: false, canTakeOver: false, canExport: false, submitBlocked: false, referenceIssueCodes: new Set(), selectedLineId: 1,
+      onSaveTrackingEntries: vi.fn(), onValidationError: vi.fn(),
+    };
+    render(() => createComponent(TrackingStep as never, props as never));
+    await waitFor(() => expect(screen.getByText('localCount.noIdentifiersYet')).toBeInTheDocument());
+    fireEvent.input(screen.getByPlaceholderText('localCount.identifierPlaceholder'), { target: { value: 'DRAFT-1' } });
+    fireEvent.click(screen.getAllByRole('button', { name: 'localCount.addEntry' })[0]);
+    flush();
+    setStatus('submitted');
+    flush();
+    expect(screen.queryByText('DRAFT-1')).not.toBeInTheDocument();
   });
   it('warns before returning a revision with a generated Accurate workbook and allows cancellation', async () => {
     const { TrackingStep } = await vi.importActual<{ TrackingStep: typeof TrackingStepComponent }>('./opname/TrackingStep');

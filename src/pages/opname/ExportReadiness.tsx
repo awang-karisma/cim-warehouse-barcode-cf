@@ -1,8 +1,8 @@
 import { createEffect, createSignal, For, onSettled, Show, type Component } from 'solid-js';
 import { Button } from '~/components/ui/button';
 import { useI18n } from '~/i18n';
-import { getStockExportHistory, getStockExportReadiness, getStockExportRows, recordStockExport, setStockReferenceReuse } from '~/lib/stock-functions';
-import { buildExportWorkbookBlob } from '~/lib/warehouse-xlsx-export';
+import { getStockExportHistory, getStockExportReadiness, getStockExportRows, getStockReconciliationReport, recordStockExport, recordStockReconciliationReport, setStockReferenceReuse } from '~/lib/stock-functions';
+import { buildExportWorkbookBlob, buildReconciliationReportWorkbookBlob } from '~/lib/warehouse-xlsx-export';
 import type { StockExportReadiness } from '~/lib/stock-export-readiness';
 import type { StockCountLine, StockCountSessionHeader } from '~/types';
 import { readToken } from './opname-utils';
@@ -50,6 +50,29 @@ export const ExportReadiness: Component<{ session: StockCountSessionHeader; line
     } catch (error) { setError(error instanceof Error ? error.message : t('localCount.requestFailed')); }
     finally { setBusy(false); }
   }
+  async function downloadReport() {
+    const snapshot = data();
+    const id = props.session.id;
+    if (!snapshot || !props.canExport || props.session.status !== 'verified' || snapshot.revision !== props.session.revision || snapshot.verified_revision !== props.session.revision || busy()) return;
+    setBusy(true);
+    setError('');
+    try {
+      const result = await getStockReconciliationReport(id, snapshot.revision, snapshot.snapshot_nonce);
+      if (!result.ok) throw new Error(result.message);
+      const workbook = await buildReconciliationReportWorkbookBlob(result.data);
+      const recorded = await recordStockReconciliationReport(id, snapshot.revision, snapshot.snapshot_nonce);
+      if (!recorded.ok) throw new Error(recorded.message);
+      void loadHistory(id);
+      const url = URL.createObjectURL(workbook);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = result.data.filename;
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (error) { setError(error instanceof Error ? error.message : t('localCount.requestFailed')); }
+    finally { setBusy(false); }
+  }
+
   async function choose(line: StockCountLine, confirmed: boolean) {
     const id = props.session.id;
     const sequence = ++request;
@@ -89,6 +112,9 @@ export const ExportReadiness: Component<{ session: StockCountSessionHeader; line
       'Reference Expiration Dates are insufficient to compare documented dates': 'Tanggal kedaluwarsa referensi belum cukup untuk dibandingkan dengan tanggal yang dicatat',
       'Tracking Reference unit conflicts with Snapshot': 'Satuan referensi bertentangan dengan Snapshot',
       'Tracking Reference total is out of range': 'Total referensi pelacakan di luar batas',
+      'This Serial result has not been established as compatible with Accurate': 'Impor Accurate hanya tersedia untuk jumlah seri positif yang tidak berubah. Periksa nomor seri dan konfirmasi satuan pada Referensi Pelacakan yang sesuai.',
+      'Reconciled Quantity cannot be represented safely in Excel': 'Kuantitas rekonsiliasi tidak dapat disimpan secara akurat di Excel',
+      'Tracking identifier contains an ambiguous delimiter or whitespace': 'Nomor pelacakan mengandung pemisah atau spasi yang tidak valid',
     };
     const prefixes: Record<string, string> = { 'Invalid identifier allocation': 'Alokasi nomor tidak valid', 'Conflicting actual allocation': 'Alokasi aktual bertentangan', 'New identifier': 'Nomor baru', 'Expiration Date differs': 'Tanggal kedaluwarsa berbeda', 'Reference Expiration Date missing': 'Tanggal kedaluwarsa referensi tidak ada', 'Tracking Reference contradicts actual allocation': 'Referensi bertentangan dengan alokasi aktual', 'Dispatch identifiers incomplete': 'Nomor pengiriman belum lengkap', 'Dispatch identifiers exceed quantity': 'Nomor pengiriman melebihi kuantitas', 'Dispatch Expiration Date conflicts': 'Tanggal kedaluwarsa pengiriman bertentangan', 'Tracking Reference contradicts documented Expiration Date': 'Referensi bertentangan dengan tanggal kedaluwarsa yang dicatat' };
     if (translations[message]) return translations[message];
@@ -107,7 +133,11 @@ export const ExportReadiness: Component<{ session: StockCountSessionHeader; line
       <p class="text-sm">{props.session.status === 'verified' ? (value().ready ? t('localCount.verifiedTrackingReady') : t('localCount.verifiedTrackingIncomplete')) : t('localCount.proposedReadiness')}</p>
       <Show when={props.canExport && props.session.status === 'verified'}>
         <p class="text-sm text-muted-foreground">{t('localCount.exportDoesNotProcess')}</p>
-        <Button type="button" size="sm" disabled={busy() || !value().ready || value().revision !== props.session.revision || value().verified_revision !== props.session.revision} onClick={() => void download()}>{t('localCount.downloadAccurate')}</Button>
+        <div class="flex flex-wrap gap-2">
+          <Button type="button" size="sm" disabled={busy() || !value().ready || value().revision !== props.session.revision || value().verified_revision !== props.session.revision} onClick={() => void download()}>{t('localCount.downloadAccurate')}</Button>
+          <Button type="button" variant="outline" size="sm" disabled={busy() || value().revision !== props.session.revision || value().verified_revision !== props.session.revision} onClick={() => void downloadReport()}>{t('localCount.downloadReconciliationReport')}</Button>
+        </div>
+        <p class="text-xs text-muted-foreground">{t('localCount.reportDoesNotClaimAccurate')}</p>
       </Show>
       <Show when={history().length > 0}>
         <h3 class="text-sm font-medium">{t('localCount.generatedOutputs')}</h3>

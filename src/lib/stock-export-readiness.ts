@@ -32,6 +32,7 @@ export function assessAllocation(line: StockCountLine, groups: ReferenceGroup[],
   const warnings: string[] = [];
   const relevant = groups.filter(group => group.itemCode !== null && stockCodeKey(group.itemCode) === stockCodeKey(line.item_code));
   const refs = relevant.length === 1 ? relevant[0].entries : [];
+  const referenceHasIdentifiers = relevant.some(group => group.entries.length > 0);
   const result: AllocationReadiness = { line_id: line.id, item_code: line.item_code, item_name: line.item_name, reference_total: null, reference_confirmed: confirmed, allocations: [], blockers, warnings };
   const validate = (value: unknown, label: string, detail?: string): bigint | null => {
     if (typeof value === 'string') {
@@ -77,7 +78,7 @@ export function assessAllocation(line: StockCountLine, groups: ReferenceGroup[],
   for (const issue of line.pending_issues) if (issue.tracking_entries.reduce((n, entry) => n + parseStockQuantity(entry.quantity), 0n) > parseStockQuantity(issue.quantity)) blockers.push(`Dispatch identifiers exceed quantity: ${issue.reference}`);
   for (const issue of line.pending_issues) if (issue.expiration_date && issue.tracking_entries.some(entry => entry.expiration_date && entry.expiration_date !== issue.expiration_date)) blockers.push(`Dispatch Expiration Date conflicts: ${issue.reference}`);
   if (line.tracking_type === 'none') {
-    if (actual.length || refs.length) blockers.push('Tracking identifiers conflict with None');
+    if (actual.length || referenceHasIdentifiers) blockers.push('Tracking identifiers conflict with None');
     if (line.expiration_required && line.counted_qty !== null && (line.expiration_entries ?? []).reduce((n, entry) => n + parseStockQuantity(entry.quantity), 0n) !== parseStockQuantity(line.counted_qty)) blockers.push('Physical Expiration Date is missing');
     return result;
   }

@@ -10,6 +10,8 @@
   "Session Independence": "Each Opname Session starts from its own Snapshot and does not inherit counting decisions or tracking records from a previous session. The shared item catalog is for item lookup and printing.",
   "Submitted Session": "An Opname Session awaiting verification, with its counts and recorded dispatches locked against editing.",
   "Verified Session": "An Opname Session whose reconciliation has been accepted by an authorized reviewer. Its records remain locked unless the session is returned to counting.",
+  "Accurate Import": "The workbook for entering a verified revision's reconciled stock into Accurate. It contains no Expiration Dates and does not prove that Accurate processed the result.",
+  "Reconciliation Report": "The review workbook for a verified revision, including physical counts, dispatch evidence, tracking provenance and unresolved export blockers. It is not an Accurate import file.",
   "Session Creator": "The user who imports the Snapshot that starts an Opname Session; transferring the Counting Lock does not change the creator.",
   "Session Contributor": "A user who creates an Opname Session or contributes to its counting, tracking, or dispatch records. Verifying one's own contributed session requires self-approval authority.",
   "Counting Lock": "Control of edits to an active Opname Session, held by one operator and browser at a time. Its holder is not necessarily the Session Creator.",

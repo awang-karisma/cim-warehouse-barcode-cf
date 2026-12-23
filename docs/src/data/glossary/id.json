@@ -10,6 +10,8 @@
   "Independensi Sesi": "Setiap Sesi Opname dimulai dari Snapshot sendiri dan tidak mewarisi keputusan penghitungan atau catatan pelacakan dari sesi sebelumnya. Katalog barang bersama digunakan untuk pencarian barang dan pencetakan.",
   "Sesi Diajukan": "Sesi Opname yang menunggu verifikasi, dengan hasil hitung dan pengeluaran tercatat terkunci agar tidak dapat diubah.",
   "Sesi Terverifikasi": "Sesi Opname yang hasil rekonsiliasinya telah diterima oleh pemeriksa berwenang. Catatannya tetap terkunci kecuali sesi dikembalikan ke tahap penghitungan.",
+  "Impor Accurate": "Berkas untuk memasukkan stok hasil rekonsiliasi dari revisi terverifikasi ke Accurate. Berkas ini tidak memuat Tanggal Kedaluwarsa dan bukan bukti bahwa Accurate telah memproses hasilnya.",
+  "Laporan Rekonsiliasi": "Berkas peninjauan revisi terverifikasi yang memuat hasil hitung fisik, bukti pengeluaran, asal data pelacakan, dan hambatan ekspor yang belum terselesaikan. Berkas ini bukan untuk diimpor ke Accurate.",
   "Pembuat Sesi": "Pengguna yang mengimpor Snapshot untuk memulai Sesi Opname; pemindahan Kunci Penghitungan tidak mengubah pembuatnya.",
   "Kontributor Sesi": "Pengguna yang membuat Sesi Opname atau berkontribusi pada catatan penghitungan, pelacakan, atau pengeluarannya. Memverifikasi sesi yang dikerjakan sendiri membutuhkan wewenang persetujuan sendiri.",
   "Kunci Penghitungan": "Kendali pengubahan Sesi Opname aktif, dipegang oleh satu operator dan browser pada satu waktu. Pemegangnya belum tentu Pembuat Sesi.",
