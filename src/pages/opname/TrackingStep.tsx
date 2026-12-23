@@ -10,17 +10,16 @@ import {
   IconAlertTriangle,
   IconCheck,
   IconChevronLeft,
-  IconDownload,
   IconLock,
   IconPackage,
   IconPlus,
-  IconRefresh,
   IconSearch,
   IconTrash,
   IconX,
 } from '~/components/icons';
 import { Badge } from '~/components/ui/badge';
 import { Button } from '~/components/ui/button';
+import { AlertDialog, AlertDialogContent, AlertDialogDescription, AlertDialogTitle } from '~/components/ui/alert-dialog';
 import {
   Card,
   CardContent,
@@ -51,7 +50,9 @@ export interface TrackingStepProps {
   canTakeOver: boolean;
   canReview: boolean;
   canExport: boolean;
-  isExporting: boolean;
+  submitBlocked: boolean;
+  lifecycleBusy: boolean;
+  referenceIssueCodes: ReadonlySet<string>;
   onSaveTrackingType: (
     line: StockCountLine,
     trackingType: Exclude<TrackingType, 'unknown'>,
@@ -69,9 +70,9 @@ export interface TrackingStepProps {
     issues: Array<{ reference: string; quantity: string; recipient: string; notes?: string | null; expiration_date?: string | null; tracking_entries?: DraftEntry[] }>,
   ) => Promise<boolean>;
   onTakeover: () => Promise<void>;
-  onComplete: () => Promise<void>;
-  onReopen: () => Promise<void>;
-  onDownloadExport: () => Promise<void>;
+  onSubmit: () => Promise<void>;
+  onVerify: () => Promise<void>;
+  onReturn: (edit: boolean, reason?: string) => Promise<boolean>;
   onBackToCounting: () => void;
   onValidationError: (message: string) => void;
 }
@@ -845,9 +846,18 @@ export const TrackingStep: Component<TrackingStepProps> = (props) => {
 
   const [filter, setFilter] = createSignal('');
   const [trackFilter, setTrackFilter] = createSignal<
-    'all' | 'attention' | 'tracked' | 'dispatches'
-  >('all');
+    'all' | 'attention' | 'differences' | 'missing' | 'dispatches' | 'incomplete' | 'discrepancies'
+  >('attention');
   const [mobileDetailOpen, setMobileDetailOpen] = createSignal(false);
+  const [returnMode, setReturnMode] = createSignal<'release' | 'edit'>();
+  const [returnReason, setReturnReason] = createSignal('');
+  const [returning, setReturning] = createSignal(false);
+  const confirmReturn = async () => {
+    const edit = returnMode() === 'edit';
+    setReturning(true);
+    try { if (await props.onReturn(edit, returnReason().trim() || undefined)) setReturnMode(undefined); }
+    finally { setReturning(false); }
+  };
 
   const summary = createMemo(() => {
     let ready = 0;
@@ -866,19 +876,18 @@ export const TrackingStep: Component<TrackingStepProps> = (props) => {
     const q = filter().trim().toUpperCase();
     const mode = trackFilter();
     return props.lines.filter((line) => {
-      if (mode === 'attention' && !getLineReadiness(line).needsAttention) {
-        return false;
-      }
-      if (
-        mode === 'tracked' &&
-        line.tracking_type !== 'lot' &&
-        line.tracking_type !== 'serial'
-      ) {
-        return false;
-      }
-      if (mode === 'dispatches' && (line.pending_issues ?? []).length === 0) {
-        return false;
-      }
+      const readiness = getLineReadiness(line);
+      const difference = line.quantity_status === 'shortage' || line.quantity_status === 'surplus';
+      const missing = line.quantity_status === 'missing_count' || (line.counted_qty === null && line.quantity_status !== 'fully_dispatched');
+      const dispatches = (line.pending_issues ?? []).length > 0;
+      const referenceIssue = props.referenceIssueCodes.has(line.item_code.toUpperCase());
+      const discrepancy = readiness.status === 'qty_mismatch' || referenceIssue;
+      if (mode === 'attention' && !(difference || missing || dispatches || readiness.needsAttention || referenceIssue)) return false;
+      if (mode === 'differences' && !difference) return false;
+      if (mode === 'missing' && !missing) return false;
+      if (mode === 'dispatches' && !dispatches) return false;
+      if (mode === 'incomplete' && !readiness.needsAttention) return false;
+      if (mode === 'discrepancies' && !discrepancy) return false;
       if (!q) return true;
       return `${line.item_code} ${line.item_name}`.toUpperCase().includes(q);
     });
@@ -887,10 +896,10 @@ export const TrackingStep: Component<TrackingStepProps> = (props) => {
   const selectedLine = createMemo(() => {
     const id = props.selectedLineId;
     if (id !== null) {
-      const found = props.lines.find((l) => l.id === id);
+      const found = filteredLines().find((l) => l.id === id);
       if (found) return found;
     }
-    return filteredLines()[0] ?? props.lines[0];
+    return filteredLines()[0];
   });
 
   const handleSelectItem = (id: number) => {
@@ -959,9 +968,7 @@ export const TrackingStep: Component<TrackingStepProps> = (props) => {
           <span class="flex items-center gap-2">
             <IconAlertTriangle class="size-4 shrink-0 text-amber-600 dark:text-amber-400" />
             <span>
-              {t('localCount.readOnlyNotice', {
-                user: props.session.locked_by || '—',
-              })}
+              {props.session.locked_by ? t('localCount.readOnlyNotice', { user: props.session.locked_by }) : t('localCount.lockReleased')}
             </span>
           </span>
           <Show when={props.canTakeOver}>
@@ -973,7 +980,7 @@ export const TrackingStep: Component<TrackingStepProps> = (props) => {
               onClick={() => void props.onTakeover()}
             >
               <IconLock class="size-3.5" />
-              <span>{t('localCount.takeover')}</span>
+              <span>{props.session.locked_by ? t('localCount.takeover') : t('localCount.acquireLock')}</span>
             </Button>
           </Show>
         </div>
@@ -1014,54 +1021,12 @@ export const TrackingStep: Component<TrackingStepProps> = (props) => {
 
           <div class="flex flex-col gap-2 lg:flex-row lg:items-center lg:justify-between">
             <div class="inline-flex flex-wrap rounded-lg border bg-muted/50 p-1 gap-0.5">
-              <button
-                type="button"
-                onClick={() => setTrackFilter('all')}
-                class={[
-                  'rounded-md px-2.5 py-1 text-xs font-medium transition-all',
-                  trackFilter() === 'all'
-                    ? 'bg-background text-foreground shadow-sm'
-                    : 'text-muted-foreground hover:text-foreground',
-                ]}
-              >
-                {t('localCount.trackFilterAll')}
-              </button>
-              <button
-                type="button"
-                onClick={() => setTrackFilter('attention')}
-                class={[
-                  'rounded-md px-2.5 py-1 text-xs font-medium transition-all',
-                  trackFilter() === 'attention'
-                    ? 'bg-background text-foreground shadow-sm'
-                    : 'text-muted-foreground hover:text-foreground',
-                ]}
-              >
-                {t('localCount.trackFilterAttention')}
-              </button>
-              <button
-                type="button"
-                onClick={() => setTrackFilter('tracked')}
-                class={[
-                  'rounded-md px-2.5 py-1 text-xs font-medium transition-all',
-                  trackFilter() === 'tracked'
-                    ? 'bg-background text-foreground shadow-sm'
-                    : 'text-muted-foreground hover:text-foreground',
-                ]}
-              >
-                {t('localCount.trackFilterTracked')}
-              </button>
-              <button
-                type="button"
-                onClick={() => setTrackFilter('dispatches')}
-                class={[
-                  'rounded-md px-2.5 py-1 text-xs font-medium transition-all',
-                  trackFilter() === 'dispatches'
-                    ? 'bg-background text-foreground shadow-sm'
-                    : 'text-muted-foreground hover:text-foreground',
-                ]}
-              >
-                {t('localCount.trackFilterDispatches')}
-              </button>
+              <For each={['attention', 'differences', 'missing', 'dispatches', 'incomplete', 'discrepancies', 'all'] as const}>{(mode) => (
+                <button type="button" onClick={() => setTrackFilter(mode)} aria-pressed={trackFilter() === mode ? 'true' : 'false'}
+                  class={['rounded-md px-2.5 py-1 text-xs font-medium transition-all', trackFilter() === mode ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground']}>
+                  {t(`localCount.reviewFilter_${mode}`)}
+                </button>
+              )}</For>
             </div>
 
             <div class="relative flex flex-1 lg:max-w-xs items-center">
@@ -1224,59 +1189,33 @@ export const TrackingStep: Component<TrackingStepProps> = (props) => {
         </Button>
 
         <div class="flex flex-wrap items-center gap-2">
-          <Show
-            when={props.session.status === 'completed' && props.canReview}
-          >
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              class="h-9 gap-1.5 text-xs"
-              onClick={() => void props.onReopen()}
-            >
-              <IconRefresh class="size-3.5" />
-              <span>{t('localCount.reopen')}</span>
-            </Button>
+          <Show when={props.canExport}><p class="text-xs text-muted-foreground">{t('localCount.exportUnavailable')}</p></Show>
+          <Show when={props.session.status === 'submitted'}>
+            <p class="text-xs text-muted-foreground">{t('localCount.verifyBlockers', { count: props.lines.filter((line) => line.counted_qty === null && line.quantity_status !== 'fully_dispatched').length })}</p>
           </Show>
-
-          <Show
-            when={props.session.status === 'completed' && props.canExport}
-          >
-            <Button
-              type="button"
-              size="sm"
-              class="h-9 gap-1.5 text-xs"
-              disabled={props.isExporting}
-              onClick={() => void props.onDownloadExport()}
-            >
-              <IconDownload class="size-3.5" />
-              <span>
-                {props.isExporting
-                  ? t('common.loading')
-                  : t('localCount.download')}
-              </span>
-            </Button>
+          <Show when={(props.session.status === 'submitted' || props.session.status === 'verified') && !props.canReview}><p class="text-xs text-muted-foreground">{t('localCount.reviewPermissionNotice')}</p></Show>
+          <Show when={props.session.status === 'active' && props.session.is_lock_owner && props.canWrite}>
+            <Button type="button" size="sm" disabled={props.submitBlocked} onClick={() => void props.onSubmit()}>{t('localCount.submitForReview')}</Button>
+            <Show when={props.submitBlocked && !props.lifecycleBusy}><p class="text-xs text-muted-foreground">{t('localCount.resolveQueue')}</p></Show>
           </Show>
-
-          <Show
-            when={
-              props.session.status === 'active' &&
-              props.session.is_lock_owner &&
-              props.canWrite
-            }
-          >
-            <Button
-              type="button"
-              size="sm"
-              class="h-9 gap-1.5 text-xs"
-              onClick={() => void props.onComplete()}
-            >
-              <IconCheck class="size-3.5" />
-              <span>{t('localCount.complete')}</span>
-            </Button>
+          <Show when={(props.session.status === 'submitted' || props.session.status === 'verified') && props.canReview}>
+            <Button type="button" variant="outline" size="sm" disabled={props.lifecycleBusy} onClick={() => { setReturnReason(''); setReturnMode('release'); }}>{t('localCount.returnForCorrection')}</Button>
+            <Show when={props.canWrite}><Button type="button" variant="outline" size="sm" disabled={props.lifecycleBusy} onClick={() => { setReturnReason(''); setReturnMode('edit'); }}>{t('localCount.returnAndEdit')}</Button></Show>
+            <Show when={props.session.status === 'submitted'}><Button type="button" size="sm" disabled={props.lifecycleBusy || props.lines.some((line) => line.counted_qty === null && line.quantity_status !== 'fully_dispatched')} onClick={() => void props.onVerify()}>{t('localCount.verifySession')}</Button></Show>
           </Show>
         </div>
       </div>
+      <AlertDialog open={!!returnMode()} onOpenChange={(open) => { if (!open && !returning()) setReturnMode(undefined); }}>
+        <AlertDialogContent>
+          <AlertDialogTitle>{returnMode() === 'edit' ? t('localCount.returnAndEdit') : t('localCount.returnForCorrection')}</AlertDialogTitle>
+          <AlertDialogDescription>{returnMode() === 'edit' ? t('localCount.returnEditDescription') : t('localCount.returnReleaseDescription')}</AlertDialogDescription>
+          <label class="block space-y-1 text-sm"><span>{t('localCount.returnReason')}</span><textarea class="w-full rounded-md border bg-background p-2" value={returnReason()} onInput={(event) => setReturnReason(event.currentTarget.value)} /></label>
+          <div class="flex flex-wrap justify-end gap-2">
+            <Button type="button" variant="outline" disabled={returning()} onClick={() => setReturnMode(undefined)}>{t('common.cancel')}</Button>
+            <Button type="button" disabled={returning()} onClick={() => void confirmReturn()}>{t('common.confirm')}</Button>
+          </div>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 };

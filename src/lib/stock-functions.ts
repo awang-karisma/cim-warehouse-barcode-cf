@@ -10,15 +10,18 @@ import {
   requireString,
 } from '../server/request';
 import {
-  completeStockCountSession,
   assertStockSessionVisible,
+  acquireStockCountSession,
+  canReviewStockCountSession,
+  submitStockCountSession,
+  verifyStockCountSession,
+  returnStockCountSession,
   deleteStockCountSession,
   getStockCountExportRows,
   getStockCountSessionDetail,
   getStockCountReferenceReview,
   listStockCountScanEvents,
   listStockCountSessions,
-  reopenStockCountSession,
   recordLineTracking,
   setLineExpirationRequired,
   replaceLineExpirationEntries,
@@ -59,6 +62,14 @@ async function requireVisibleSession(
   if (permission && !hasPermission(user, permission)) {
     throw new DomainError(403, 'Insufficient permissions');
   }
+}
+
+function reviewGrants(user: AuthUser) {
+  return { review: hasPermission(user, 'opname:review'), selfApprove: hasPermission(user, 'opname:self-approve') };
+}
+
+async function withReviewCapability(db: D1Database, user: AuthUser, detail: StockCountSessionDetail): Promise<StockCountSessionDetail> {
+  return { ...detail, can_review: await canReviewStockCountSession(db, detail.id, user.email, reviewGrants(user)) };
 }
 
 const TrackingEntriesSchema = v.array(
@@ -112,9 +123,9 @@ export async function getStockSession(
       const sessionId = requirePositiveInt(id, 'id');
       await requireVisibleSession(bindings.DB, sessionId, user);
       const safeToken = optionalString(token, 'token');
-      return getStockCountSessionDetail(bindings.DB, sessionId, safeToken, {
+      return withReviewCapability(bindings.DB, user, await getStockCountSessionDetail(bindings.DB, sessionId, safeToken, {
         actor: user.email,
-      });
+      }));
     },
   );
 }
@@ -124,7 +135,7 @@ export async function getStockReconciliationSession(id: number, token?: string):
   return executeAuthorizedCall('getStockReconciliationSession', { mutation: false }, async ({ bindings, user }) => {
     const sessionId = requirePositiveInt(id, 'id');
     await requireVisibleSession(bindings.DB, sessionId, user);
-    return getStockCountSessionDetail(bindings.DB, sessionId, optionalString(token, 'token'), { actor: user.email, unredact: true });
+    return withReviewCapability(bindings.DB, user, await getStockCountSessionDetail(bindings.DB, sessionId, optionalString(token, 'token'), { actor: user.email, unredact: true }));
   });
 }
 
@@ -132,7 +143,8 @@ export async function getStockReferenceReview(id: number) {
   'use server';
   return executeAuthorizedCall('getStockReferenceReview', { mutation: false }, async ({ bindings, user }) => {
     const sessionId = requirePositiveInt(id, 'id');
-    await requireVisibleSession(bindings.DB, sessionId, user, 'opname:review');
+    await requireVisibleSession(bindings.DB, sessionId, user);
+    if (!hasPermission(user, 'opname:review') && !hasPermission(user, 'opname:self-approve')) throw new DomainError(403, 'Insufficient permissions');
     return getStockCountReferenceReview(bindings.DB, sessionId);
   });
 }
@@ -344,28 +356,6 @@ export async function takeOverStockSession(
   );
 }
 
-export async function completeStockSession(
-  id: number,
-  token: string,
-): Promise<WarehouseResult<StockCountSessionDetail>> {
-  'use server';
-  return executeAuthorizedCall(
-    'completeStockSession',
-    { mutation: true },
-    async ({ bindings, user }) => {
-      const sessionId = requirePositiveInt(id, 'id');
-      await requireVisibleSession(bindings.DB, sessionId, user, 'opname:write');
-      const lockToken = requireString(token, 'token', 409);
-      return completeStockCountSession(
-        bindings.DB,
-        sessionId,
-        user.email,
-        lockToken,
-      );
-    },
-  );
-}
-
 export async function deleteStockSession(
   id: number,
   expectedStatus: SessionStatus,
@@ -377,7 +367,7 @@ export async function deleteStockSession(
     async ({ bindings, user }) => {
       const sessionId = requirePositiveInt(id, 'id');
       await requireVisibleSession(bindings.DB, sessionId, user);
-      if (expectedStatus !== 'active' && expectedStatus !== 'completed') {
+      if (!['active', 'submitted', 'verified', 'completed'].includes(expectedStatus)) {
         throw new DomainError(400, 'invalid stock count session status');
       }
       await deleteStockCountSession(bindings.DB, sessionId, expectedStatus, {
@@ -444,19 +434,46 @@ export async function setStockBlindMode(
   );
 }
 
-export async function reopenStockSession(
-  id: number,
-): Promise<WarehouseResult<StockCountSessionMutationResponse>> {
+export async function submitStockSession(id: number, token: string, revision: number): Promise<WarehouseResult<StockCountSessionDetail>> {
   'use server';
-  return executeAuthorizedCall(
-    'reopenStockSession',
-    { mutation: true },
-    async ({ bindings, user }) => {
-      const sessionId = requirePositiveInt(id, 'id');
-      await requireVisibleSession(bindings.DB, sessionId, user, 'opname:review');
-      return reopenStockCountSession(bindings.DB, sessionId, user.email);
-    },
-  );
+  return executeAuthorizedCall('submitStockSession', { mutation: true }, async ({ bindings, user }) => {
+    const sessionId = requirePositiveInt(id, 'id');
+    await requireVisibleSession(bindings.DB, sessionId, user, 'opname:write');
+    const detail = await submitStockCountSession(bindings.DB, sessionId, requirePositiveInt(revision, 'revision'), user.email, requireString(token, 'token', 409));
+    return withReviewCapability(bindings.DB, user, detail);
+  });
+}
+
+export async function verifyStockSession(id: number, revision: number): Promise<WarehouseResult<StockCountSessionDetail>> {
+  'use server';
+  return executeAuthorizedCall('verifyStockSession', { mutation: true }, async ({ bindings, user }) => {
+    const sessionId = requirePositiveInt(id, 'id');
+    await requireVisibleSession(bindings.DB, sessionId, user);
+    const detail = await verifyStockCountSession(bindings.DB, sessionId, requirePositiveInt(revision, 'revision'), user.email, reviewGrants(user));
+    return withReviewCapability(bindings.DB, user, detail);
+  });
+}
+
+export async function returnStockSession(id: number, revision: number, edit: boolean, reason?: string): Promise<WarehouseResult<StockCountSessionMutationResponse>> {
+  'use server';
+  return executeAuthorizedCall('returnStockSession', { mutation: true }, async ({ bindings, user }) => {
+    const sessionId = requirePositiveInt(id, 'id');
+    await requireVisibleSession(bindings.DB, sessionId, user);
+    const wantsEdit = requireBoolean(edit, 'edit');
+    if (wantsEdit && !hasPermission(user, 'opname:write')) throw new DomainError(403, 'Import & Count permission is required to edit');
+    const result = await returnStockCountSession(bindings.DB, sessionId, requirePositiveInt(revision, 'revision'), user.email, reviewGrants(user), wantsEdit, optionalString(reason, 'reason'));
+    return { ...result, session: await withReviewCapability(bindings.DB, user, result.session) };
+  });
+}
+
+export async function acquireStockSession(id: number): Promise<WarehouseResult<StockCountSessionMutationResponse>> {
+  'use server';
+  return executeAuthorizedCall('acquireStockSession', { mutation: true }, async ({ bindings, user }) => {
+    const sessionId = requirePositiveInt(id, 'id');
+    await requireVisibleSession(bindings.DB, sessionId, user, 'opname:write');
+    const result = await acquireStockCountSession(bindings.DB, sessionId, user.email);
+    return { ...result, session: await withReviewCapability(bindings.DB, user, result.session) };
+  });
 }
 
 export async function getStockExportRows(

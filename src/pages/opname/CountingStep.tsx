@@ -272,9 +272,7 @@ export const CountingStep: Component<CountingStepProps> = (props) => {
           <span class="flex items-center gap-2">
             <IconAlertTriangle class="size-4 shrink-0 text-amber-600 dark:text-amber-400" />
             <span>
-              {t('localCount.readOnlyNotice', {
-                user: props.session.locked_by || '—',
-              })}
+              {props.session.locked_by ? t('localCount.readOnlyNotice', { user: props.session.locked_by }) : t('localCount.lockReleased')}
             </span>
           </span>
           <Show when={props.canTakeOver}>
@@ -286,7 +284,7 @@ export const CountingStep: Component<CountingStepProps> = (props) => {
               onClick={() => void props.onTakeover()}
             >
               <IconLock class="size-3.5" />
-              <span>{t('localCount.takeover')}</span>
+              <span>{props.session.locked_by ? t('localCount.takeover') : t('localCount.acquireLock')}</span>
             </Button>
           </Show>
         </div>

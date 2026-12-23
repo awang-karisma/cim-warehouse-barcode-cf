@@ -1,26 +1,34 @@
-import { createSignal, For, Show, type Component } from 'solid-js';
+import { createEffect, createSignal, For, onSettled, Show, type Component } from 'solid-js';
 import { Button } from '~/components/ui/button';
 import { useI18n } from '~/i18n';
 import { getStockReferenceReview } from '~/lib/stock-functions';
 import type { NativeReferenceComparison } from '~/lib/native-report-review';
 import { referenceMessage } from '~/lib/native-reference-message';
 
-export const ReferenceReview: Component<{ sessionId: number }> = (props) => {
+export const ReferenceReview: Component<{ sessionId: number; onIssues: (sessionId: number, codes: ReadonlySet<string>) => void }> = (props) => {
   const { t, locale } = useI18n();
   const [items, setItems] = createSignal<NativeReferenceComparison[]>();
   const [provenance, setProvenance] = createSignal<Array<{ warehouse: string; itemCode: string | null; sourceFilename: string; identitySource: string; mappedBy: string | null; groupRow: number }>>([]);
   const [error, setError] = createSignal('');
   const [loading, setLoading] = createSignal(false);
-  const load = async () => {
+  let request = 0;
+  onSettled(() => () => { request += 1; });
+  const load = async (sessionId: number) => {
+    const current = ++request;
     setLoading(true);
     setError('');
-    const result = await getStockReferenceReview(props.sessionId);
-    if (result.ok) { setItems(result.data.comparisons); setProvenance(result.data.provenance); }
-    else setError(result.message);
+    const result = await getStockReferenceReview(sessionId);
+    if (current !== request || props.sessionId !== sessionId) return;
+    if (result.ok) {
+      setItems(result.data.comparisons);
+      setProvenance(result.data.provenance);
+      props.onIssues(sessionId, new Set(result.data.comparisons.filter((item) => item.itemCode && item.issues.length > 0).map((item) => item.itemCode!.toUpperCase())));
+    } else { setError(result.message); props.onIssues(sessionId, new Set()); }
     setLoading(false);
   };
+  createEffect(() => props.sessionId, (id) => { setItems(undefined); setProvenance([]); props.onIssues(id, new Set()); void load(id); });
   return <section class="space-y-3 rounded-md border p-4">
-    <Button type="button" variant="outline" size="sm" disabled={loading()} onClick={() => void load()}>{t('nativeImport.openReview')}</Button>
+    <Button type="button" variant="outline" size="sm" disabled={loading()} onClick={() => void load(props.sessionId)}>{t('nativeImport.openReview')}</Button>
     <Show when={error()}>{(message) => <p role="alert">{message()}</p>}</Show>
     <For each={provenance()}>{(value) => <p class="text-xs">{t('nativeImport.source')}: {value.sourceFilename} · {value.warehouse} · {t('excelImport.row')} {value.groupRow} · {value.itemCode ?? t('nativeImport.missing')} · {value.identitySource === 'manual' ? t('nativeImport.mappedBy') : t('nativeImport.reportIdentity')} {value.mappedBy ?? ''}</p>}</For>
     <Show when={items()}>{(comparisons) => <div class="space-y-3">

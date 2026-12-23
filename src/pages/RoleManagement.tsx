@@ -77,7 +77,7 @@ import type { Role } from '~/types';
 type MatrixColumn = 'create' | 'read' | 'update' | 'delete' | 'active';
 const MATRIX_COLUMNS: MatrixColumn[] = ['create', 'read', 'update', 'delete', 'active'];
 type MatrixRow = {
-  labelKey?: 'ownRuns' | 'allRuns' | 'importCount' | 'review' | 'export' | 'overrideLock';
+  labelKey?: 'ownRuns' | 'allRuns' | 'importCount' | 'review' | 'selfApprove' | 'export' | 'overrideLock';
   fallbackLabel?: string;
   grants: Partial<Record<MatrixColumn, Permission>>;
 };
@@ -91,6 +91,7 @@ const RESOURCE_ROWS: Record<string, MatrixRow[]> = {
     { labelKey: 'allRuns', grants: { read: 'opname:read-all', delete: 'opname:delete-all' } },
     { labelKey: 'importCount', grants: { active: 'opname:write' } },
     { labelKey: 'review', grants: { active: 'opname:review' } },
+    { labelKey: 'selfApprove', grants: { active: 'opname:self-approve' } },
     { labelKey: 'export', grants: { active: 'opname:export' } },
     { labelKey: 'overrideLock', grants: { active: 'opname:override-lock' } },
   ],

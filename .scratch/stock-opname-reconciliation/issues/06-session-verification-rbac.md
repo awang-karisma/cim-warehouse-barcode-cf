@@ -4,7 +4,7 @@
 
 **Blocked by:** 03, 05
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 Parent: [Stock Opname reconciliation specification](../spec.md). Follow the agreed decisions and testing seams in the parent spec.
 
@@ -15,3 +15,7 @@ Parent: [Stock Opname reconciliation specification](../spec.md). Follow the agre
 - [ ] Return for correction releases lock; Return and edit additionally requires Import & Count and acquires released lock atomically, without Override Lock. Returning verified invalidates prior approval immediately and creates fresh editable revision. Subsequent editors become contributors; existing lock override applies to held active lock only. Record transitions and reasons/context where provided.
 - [ ] Existing deletion authorization and stale status guards retained; Counting/Submitted need two confirmations, Verified/legacy finished one. Cascade all session-owned data without affecting others. Replace old complete/reopen behavior for new sessions and prevent pre-verification native export.
 - [ ] Integration tests cover actor/permission matrix, visibility by ID, stale token/concurrency, scan drain, unresolved counts, full dispatch, tracking-incomplete verification, return-only versus edit, contributor changes, legacy migration and deletion; UI tests for filters, states, dialogs and permissions.
+
+## Evidence
+
+Integrated into `dev` at `53cb8bb`. The combined stock access, Stock Opname UI, importer UI and export-row run passed 78 tests, and TypeScript passed. Backend migrations 0001–0011 applied to isolated D1. Verification UI was exercised in the real Solid DOM fixture; the full browser workflow remains part of ticket 10.

@@ -25,7 +25,6 @@ import type {
 } from '../../types';
 import { DomainError } from '../auth-repository';
 import { toUtcRfc3339 } from '../time';
-import { buildExportRows, validateStockCompletion } from './export-rows';
 import { JsonTupleChunker } from './json-chunks';
 
 const PAGE_SIZE = 25;
@@ -37,7 +36,7 @@ interface SessionRow {
   warehouse_name: string;
   snapshot_at: string;
   source_filename: string;
-  status: 'active' | 'completed';
+  status: SessionStatus;
   blind_mode: number;
   revision: number;
   locked_by: string;
@@ -47,6 +46,10 @@ interface SessionRow {
   created_by: string;
   created_at: string;
   updated_at: string;
+  contributor_history_complete: number;
+  verified_by: string | null;
+  verified_at: string | null;
+  verified_revision: number | null;
 }
 
 interface LineRow {
@@ -117,6 +120,9 @@ function toSessionHeader(
       actor &&
       row.locked_by.toLowerCase() === actor.toLowerCase(),
     ),
+    verified_by: row.verified_by ?? null,
+    verified_at: row.verified_at ? toUtcRfc3339(row.verified_at) : null,
+    verified_revision: row.verified_revision ?? null,
     created_by: row.created_by,
     created_at: toUtcRfc3339(row.created_at),
     updated_at: toUtcRfc3339(row.updated_at),
@@ -195,8 +201,8 @@ function assertActiveLease(
   actor: string,
   lockToken: string | undefined,
 ): void {
-  if (session.status === 'completed') {
-    throw new DomainError(409, 'stock count session is completed');
+  if (session.status !== 'active') {
+    throw new DomainError(409, 'stock count session is frozen; refresh its status');
   }
   if (!lockToken || lockToken !== session.lock_token || session.locked_by.toLowerCase() !== actor.toLowerCase()) {
     throw new DomainError(
@@ -206,9 +212,9 @@ function assertActiveLease(
   }
 }
 
-const SESSION_SELECT_SQL = `SELECT id, warehouse_name, snapshot_at, source_filename, status, blind_mode,
+const SESSION_SELECT_SQL = `SELECT id, warehouse_name, snapshot_at, source_filename, workflow_status AS status, blind_mode,
   revision, locked_by, lock_token, mutation_nonce, locked_at, created_by,
-  created_at, updated_at
+  created_at, updated_at, contributor_history_complete, verified_by, verified_at, verified_revision
 FROM stock_count_sessions
 WHERE id = ?
 LIMIT 1`;
@@ -425,9 +431,9 @@ export async function importStockCountSession(
       SELECT id, created_by FROM stock_count_sessions WHERE lock_token = ?`).bind(lockToken),
     db
       .prepare(
-        `SELECT id, warehouse_name, snapshot_at, source_filename, status, blind_mode,
+        `SELECT id, warehouse_name, snapshot_at, source_filename, workflow_status AS status, blind_mode,
                 revision, locked_by, lock_token, mutation_nonce, locked_at, created_by,
-                created_at, updated_at
+                created_at, updated_at, contributor_history_complete, verified_by, verified_at, verified_revision
          FROM stock_count_sessions
          WHERE lock_token = ?
          LIMIT 1`,
@@ -476,9 +482,9 @@ export async function listStockCountSessions(
   const safePage = Number.isInteger(page) && page >= 1 ? page : 1;
   const offset = (safePage - 1) * PAGE_SIZE;
 
-  const sql = `SELECT id, warehouse_name, snapshot_at, source_filename, status, blind_mode,
+  const sql = `SELECT id, warehouse_name, snapshot_at, source_filename, workflow_status AS status, blind_mode,
               revision, locked_by, lock_token, mutation_nonce, locked_at, created_by,
-              created_at, updated_at
+              created_at, updated_at, contributor_history_complete, verified_by, verified_at, verified_revision
        FROM stock_count_sessions
        ${!scope.readAll ? 'WHERE created_by COLLATE NOCASE = ?' : ''}
        ORDER BY id DESC LIMIT ? OFFSET ?`;
@@ -527,20 +533,10 @@ export async function getStockCountReferenceReview(db: D1Database, sessionId: nu
 }
 
 export async function getStockCountExportRows(
-  db: D1Database,
-  sessionId: number,
+  _db: D1Database,
+  _sessionId: number,
 ): Promise<StockCountExportRowsResponse> {
-  const detail = await getStockCountSessionDetail(db, sessionId, undefined, {
-    unredact: true,
-  });
-  if (detail.status !== 'completed') {
-    throw new DomainError(409, 'complete the stock count before export');
-  }
-  const rows = buildExportRows(detail.lines);
-  return {
-    filename: `stock-opname-${detail.id}-r${detail.revision}.xlsx`,
-    rows,
-  };
+  throw new DomainError(409, 'Native stock count export is unavailable until verified export is supported');
 }
 
 export async function listStockCountScanEvents(
@@ -1355,8 +1351,8 @@ export async function takeoverStockCountSession(
     if (!session) {
       throw new DomainError(404, 'stock count session or line not found');
     }
-    if (session.status === 'completed') {
-      throw new DomainError(409, 'stock count session is completed');
+    if (session.status !== 'active') {
+      throw new DomainError(409, 'stock count session is frozen; refresh its status');
     }
 
     const newToken = generateLockToken();
@@ -1367,7 +1363,7 @@ export async function takeoverStockCountSession(
           `UPDATE stock_count_sessions
            SET locked_by = ?, lock_token = ?, mutation_nonce = ?,
                locked_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
-           WHERE id = ? AND status = 'active' AND mutation_nonce = ?`,
+           WHERE id = ? AND workflow_status = 'active' AND mutation_nonce = ?`,
         )
         .bind(actor, newToken, newNonce, sessionId, session.mutation_nonce),
       ...sessionDetailReadStmts(db, sessionId),
@@ -1425,50 +1421,6 @@ export async function setStockCountBlindMode(
   throw new DomainError(409, 'stock count session conflict');
 }
 
-export async function completeStockCountSession(
-  db: D1Database,
-  sessionId: number,
-  actor: string,
-  lockToken: string | undefined,
-): Promise<StockCountSessionDetail> {
-  for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
-    const preResults = await db.batch(sessionDetailReadStmts(db, sessionId));
-    const session = (preResults[0].results?.[0] ?? null) as SessionRow | null;
-    if (!session) {
-      throw new DomainError(404, 'stock count session or line not found');
-    }
-    assertActiveLease(session, actor, lockToken);
-
-    const lines = assembleLines(
-      (preResults[1].results ?? []) as LineRow[],
-      (preResults[2].results ?? []) as TrackingEntryRow[],
-      (preResults[3].results ?? []) as PendingIssueRow[],
-      false,
-    );
-    validateStockCompletion(lines);
-
-    const newNonce = crypto.randomUUID();
-    const results = await db.batch([
-      db
-        .prepare(
-          `UPDATE stock_count_sessions
-           SET status = 'completed', mutation_nonce = ?, updated_at = CURRENT_TIMESTAMP
-           WHERE id = ? AND mutation_nonce = ?`,
-        )
-        .bind(newNonce, sessionId, session.mutation_nonce),
-      ...sessionDetailReadStmts(db, sessionId),
-    ]);
-
-    if ((results[0].meta?.changes ?? 0) === 0) {
-      continue;
-    }
-
-    return assembleDetailFromBatch(results, 1, lockToken, false, actor);
-  }
-
-  throw new DomainError(409, 'stock count session conflict');
-}
-
 export async function deleteStockCountSession(
   db: D1Database,
   sessionId: number,
@@ -1479,7 +1431,7 @@ export async function deleteStockCountSession(
     db
       .prepare(
         `DELETE FROM stock_count_sessions
-         WHERE id = ? AND status = ? AND (? = 1 OR created_by COLLATE NOCASE = ?)`,
+         WHERE id = ? AND workflow_status = ? AND (? = 1 OR created_by COLLATE NOCASE = ?)`,
       )
       .bind(sessionId, expectedStatus, scope.deleteAll ? 1 : 0, scope.actor),
     db
@@ -1502,52 +1454,79 @@ export async function deleteStockCountSession(
   }
 }
 
-export async function reopenStockCountSession(
-  db: D1Database,
-  sessionId: number,
-  actor: string,
-): Promise<StockCountSessionMutationResponse> {
-  for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
-    const session = await db
-      .prepare(SESSION_SELECT_SQL)
-      .bind(sessionId)
-      .first<SessionRow>();
+type ReviewGrants = { review: boolean; selfApprove: boolean };
 
-    if (!session) {
-      throw new DomainError(404, 'stock count session or line not found');
+export async function canReviewStockCountSession(db: D1Database, sessionId: number, actor: string, grants: ReviewGrants): Promise<boolean> {
+  const row = await db.prepare(`SELECT contributor_history_complete,
+    EXISTS(SELECT 1 FROM stock_count_contributors WHERE session_id = s.id AND actor COLLATE NOCASE = ?) AS contributed
+    FROM stock_count_sessions s WHERE id = ?`).bind(actor, sessionId)
+    .first<{ contributor_history_complete: number; contributed: number }>();
+  if (!row) throw new DomainError(404, 'stock count session or line not found');
+  return row.contributed || !row.contributor_history_complete ? grants.selfApprove : grants.review;
+}
+
+async function transitionSession(db: D1Database, sessionId: number, revision: number, actor: string, action: 'submitted' | 'verified' | 'returned', options: { token?: string; edit?: boolean; reason?: string; grants?: ReviewGrants } = {}): Promise<StockCountSessionMutationResponse> {
+  const before = await db.batch(sessionDetailReadStmts(db, sessionId));
+  const session = (before[0].results?.[0] ?? null) as SessionRow | null;
+  if (!session) throw new DomainError(404, 'stock count session or line not found');
+  if (session.revision !== revision) throw new DomainError(409, 'Session revision changed; refresh and try again');
+  if (action === 'submitted') {
+    assertActiveLease(session, actor, options.token);
+  } else {
+    if (!options.grants || !await canReviewStockCountSession(db, sessionId, actor, options.grants)) {
+      throw new DomainError(403, 'Review requires independent Review or applicable Self Approve permission');
     }
-    if (session.status !== 'completed') {
-      throw new DomainError(409, 'stock count session conflict');
+    if (action === 'verified' ? session.status !== 'submitted' : session.status !== 'submitted' && session.status !== 'verified') {
+      throw new DomainError(409, 'Session status changed; refresh and try again');
     }
-
-    const newToken = generateLockToken();
-    const newNonce = crypto.randomUUID();
-    const results = await db.batch([
-      db
-        .prepare(
-          `UPDATE stock_count_sessions
-           SET status = 'active',
-               revision = revision + 1,
-               locked_by = ?,
-               lock_token = ?,
-               mutation_nonce = ?,
-               locked_at = CURRENT_TIMESTAMP,
-               updated_at = CURRENT_TIMESTAMP
-           WHERE id = ? AND status = 'completed' AND mutation_nonce = ?`,
-        )
-        .bind(actor, newToken, newNonce, sessionId, session.mutation_nonce),
-      ...sessionDetailReadStmts(db, sessionId),
-    ]);
-
-    if ((results[0].meta?.changes ?? 0) === 0) {
-      continue;
+    if (action === 'verified') {
+      const lines = assembleLines((before[1].results ?? []) as LineRow[], (before[2].results ?? []) as TrackingEntryRow[], (before[3].results ?? []) as PendingIssueRow[], false);
+      const unresolved = lines.find(line => line.proposed_reconciled_qty === null);
+      if (unresolved) throw new DomainError(409, `Resolve the missing count for ${unresolved.item_code} before verification`);
     }
-
-    return {
-      session: assembleDetailFromBatch(results, 1, newToken, false, actor),
-      lock_token: newToken,
-    };
   }
+  const nonce = crypto.randomUUID();
+  const token = generateLockToken();
+  const nextStatus = action === 'returned' ? 'active' : action;
+  const nextRevision = action === 'returned' ? revision + 1 : revision;
+  const lockedBy = action === 'returned' && options.edit ? actor : '';
+  const results = await db.batch([
+    db.prepare(`UPDATE stock_count_sessions SET workflow_status = ?, revision = ?, locked_by = ?, lock_token = ?, mutation_nonce = ?,
+      verified_by = CASE WHEN ? = 'verified' THEN ? ELSE NULL END,
+      verified_at = CASE WHEN ? = 'verified' THEN CURRENT_TIMESTAMP ELSE NULL END,
+      verified_revision = CASE WHEN ? = 'verified' THEN ? ELSE NULL END,
+      locked_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
+      WHERE id = ? AND workflow_status = ? AND revision = ? AND mutation_nonce = ?`)
+      .bind(nextStatus, nextRevision, lockedBy, token, nonce, action, actor, action, action, revision, sessionId, session.status, revision, session.mutation_nonce),
+    db.prepare(`INSERT INTO stock_count_session_transitions (session_id, revision, action, actor, reason)
+      SELECT id, ?, ?, ?, ? FROM stock_count_sessions WHERE id = ? AND mutation_nonce = ?`)
+      .bind(revision, action, actor, options.reason ?? null, sessionId, nonce),
+    ...sessionDetailReadStmts(db, sessionId),
+  ]);
+  if (!(results[0].meta?.changes ?? 0)) throw new DomainError(409, 'Session changed; refresh and try again');
+  return { session: assembleDetailFromBatch(results, 2, lockedBy ? token : undefined, false, actor), lock_token: lockedBy ? token : '' };
+}
 
-  throw new DomainError(409, 'stock count session conflict');
+export async function submitStockCountSession(db: D1Database, id: number, revision: number, actor: string, token: string) {
+  return (await transitionSession(db, id, revision, actor, 'submitted', { token })).session;
+}
+
+export async function verifyStockCountSession(db: D1Database, id: number, revision: number, actor: string, grants: ReviewGrants) {
+  return (await transitionSession(db, id, revision, actor, 'verified', { grants })).session;
+}
+
+export async function returnStockCountSession(db: D1Database, id: number, revision: number, actor: string, grants: ReviewGrants, edit: boolean, reason?: string) {
+  return transitionSession(db, id, revision, actor, 'returned', { grants, edit, reason });
+}
+
+export async function acquireStockCountSession(db: D1Database, id: number, actor: string): Promise<StockCountSessionMutationResponse> {
+  const token = generateLockToken();
+  const nonce = crypto.randomUUID();
+  const results = await db.batch([
+    db.prepare(`UPDATE stock_count_sessions SET locked_by = ?, lock_token = ?, mutation_nonce = ?, locked_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
+      WHERE id = ? AND workflow_status = 'active' AND locked_by = ''`).bind(actor, token, nonce, id),
+    ...sessionDetailReadStmts(db, id),
+  ]);
+  if (!(results[0].meta?.changes ?? 0)) throw new DomainError(409, 'Session is frozen or already locked; refresh and try again');
+  return { session: assembleDetailFromBatch(results, 1, token, false, actor), lock_token: token };
 }

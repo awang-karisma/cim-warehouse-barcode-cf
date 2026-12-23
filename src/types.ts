@@ -9,7 +9,7 @@ import type {
 export type { BarcodeHeight, BarcodeSymbology, FontSize, MediaTracking, QtyMode } from './domain';
 
 export type TrackingType = 'unknown' | 'none' | 'lot' | 'serial';
-export type SessionStatus = 'active' | 'completed';
+export type SessionStatus = 'active' | 'submitted' | 'verified' | 'completed';
 
 export type WarehouseResult<T> =
   | { ok: true; data: T }
@@ -210,6 +210,10 @@ export interface StockCountSessionHeader {
   blind_mode: boolean;
   locked_by: string;
   is_lock_owner: boolean;
+  can_review?: boolean;
+  verified_by?: string | null;
+  verified_at?: string | null;
+  verified_revision?: number | null;
   created_by: string;
   created_at: string;
   updated_at: string;

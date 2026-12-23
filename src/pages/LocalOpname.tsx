@@ -15,9 +15,7 @@ import { useAuth } from '~/auth';
 import type { ExcelImportReview } from '~/components/ExcelColumnImporter';
 import {
   IconCheck,
-  IconDownload,
   IconLock,
-  IconRefresh,
   IconUpload,
   IconX,
 } from '~/components/icons';
@@ -29,15 +27,16 @@ import { toast } from '~/components/ui/toast';
 import { BARCODE_PAGE_GRANT } from '~/domain';
 import { useI18n } from '~/i18n';
 import {
-  completeStockSession,
+  acquireStockSession,
+  submitStockSession,
+  verifyStockSession,
+  returnStockSession,
   deleteStockSession,
   correctStockLine,
-  getStockExportRows,
   getStockReconciliationSession,
   getStockSession,
   listStockEvents,
   listStockSessions,
-  reopenStockSession,
   recordStockTracking,
   replaceStockExpirationEntries,
   replaceStockPendingIssues,
@@ -54,7 +53,6 @@ import {
 } from '~/lib/stock-quantity';
 import { calculateStockReconciliation } from '~/lib/stock-reconciliation';
 import { ApiError, unwrapWarehouseResult } from '~/lib/warehouse-result';
-import { generateExportXlsxInWorker } from '~/lib/warehouse-xlsx-client';
 import type {
   StockCountImportResponse,
   StockCountLine,
@@ -77,6 +75,8 @@ import { TrackingStep } from './opname/TrackingStep';
 import { ReferenceReview } from './opname/ReferenceReview';
 
 type OpnameStep = 'sessions' | 'count' | 'tracking';
+
+const EMPTY_REFERENCE_ISSUES: ReadonlySet<string> = new Set();
 
 export const LocalOpname: Component = () => {
   const { t } = useI18n();
@@ -124,8 +124,11 @@ const LocalOpnameWorkspace: Component = () => {
   >(null);
 
   const [showImport, setShowImport] = createSignal(false);
+  const [referenceIssues, setReferenceIssues] = createSignal<{ sessionId: number; codes: ReadonlySet<string> }>();
+  const [lifecycleBusy, setLifecycleBusy] = createSignal(false);
+  let lifecycleInFlight = false;
+  let navigationRequest = 0;
   const [isImporting, setIsImporting] = createSignal(false);
-  const [isExporting, setIsExporting] = createSignal(false);
   const [deleteTarget, setDeleteTarget] = createSignal<{
     id: number;
     status: StockCountSessionHeader['status'];
@@ -174,7 +177,7 @@ const LocalOpnameWorkspace: Component = () => {
       status: session.status,
       warehouse: session.warehouse_name,
     });
-    setDeleteStage(session.status === 'active' ? 'unfinished' : 'confirm');
+    setDeleteStage(session.status === 'active' || session.status === 'submitted' ? 'unfinished' : 'confirm');
   };
 
   const handleDelete = async () => {
@@ -273,13 +276,18 @@ const LocalOpnameWorkspace: Component = () => {
       );
       return;
     }
-    const detail = unwrapWarehouseResult(
+    if (active()?.id !== id) setReferenceIssues(undefined);
+    const request = ++navigationRequest;
+    let detail = unwrapWarehouseResult(
       await (options?.targetStep === 'tracking' ? getStockReconciliationSession : getStockSession)(id, readToken(id)),
     );
+    const targetStep = options?.targetStep ?? (detail.status === 'active' ? 'count' : 'tracking');
+    if (!options?.targetStep && targetStep === 'tracking') detail = unwrapWarehouseResult(await getStockReconciliationSession(id, readToken(id)));
+    if (request !== navigationRequest) return;
     setActive(detail);
     setEvents([]);
     setSelectedTrackingLineId(null);
-    setStep(options?.targetStep ?? 'count');
+    setStep(targetStep);
 
     if (!options?.skipToast) {
       if (detail.status === 'active' && !detail.is_lock_owner) {
@@ -304,7 +312,7 @@ const LocalOpnameWorkspace: Component = () => {
   const handleSelectSession = async (id: number) => {
     if (isImporting()) return;
     try {
-      await loadSession(id, { targetStep: 'count' });
+      await loadSession(id);
     } catch (error) {
       notifyError(error);
     }
@@ -340,13 +348,14 @@ const LocalOpnameWorkspace: Component = () => {
     try {
       const session = active();
       if (!session) throw new Error(t('localCount.selectSession'));
-      const res = await takeOverStockSession(session.id);
+      const res = session.locked_by ? await takeOverStockSession(session.id) : await acquireStockSession(session.id);
       if (!res.ok) {
         await handleConflict(session.id, res.status);
         throw new ApiError(res.status, res.message);
       }
       saveToken(res.data.session.id, res.data.lock_token);
       setActive(res.data.session);
+      if (step() === 'tracking') await loadSession(session.id, { targetStep: 'tracking', skipToast: true });
       toast.success(
         t('localCount.sessionTakeoverToast'),
         t('localCount.toastSuccessTitle'),
@@ -356,25 +365,48 @@ const LocalOpnameWorkspace: Component = () => {
     }
   };
 
-  const handleReopen = async () => {
+  const handleReturn = async (edit: boolean, reason?: string) => {
+    const session = active();
+    if (!session || !session.can_review || lifecycleInFlight) return false;
+    const request = navigationRequest;
+    lifecycleInFlight = true;
+    setLifecycleBusy(true);
     try {
-      const session = active();
-      if (!session) throw new Error(t('localCount.selectSession'));
-      const res = await reopenStockSession(session.id);
+      const res = await returnStockSession(session.id, session.revision, edit, reason);
       if (!res.ok) {
-        await handleConflict(session.id, res.status);
+        if (request === navigationRequest && active()?.id === session.id) await handleConflict(session.id, res.status);
         throw new ApiError(res.status, res.message);
       }
-      saveToken(res.data.session.id, res.data.lock_token);
-      setActive(res.data.session);
+      clearToken(session.id);
+      if (res.data.lock_token) saveToken(session.id, res.data.lock_token);
       refetchSessions();
-      toast.success(
-        t('localCount.sessionReopenedToast'),
-        t('localCount.toastSuccessTitle'),
-      );
-    } catch (error) {
-      notifyError(error);
-    }
+      if (request !== navigationRequest || active()?.id !== session.id) return true;
+      setActive(res.data.session);
+      if (edit) setStep('count');
+      else await loadSession(session.id, { targetStep: 'tracking', skipToast: true });
+      return true;
+    } catch (error) { notifyError(error); return false; }
+    finally { lifecycleInFlight = false; setLifecycleBusy(false); }
+  };
+
+  const handleVerify = async () => {
+    const session = active();
+    if (!session || !session.can_review || session.status !== 'submitted' || lifecycleInFlight) return;
+    const request = navigationRequest;
+    lifecycleInFlight = true;
+    setLifecycleBusy(true);
+    try {
+      const res = await verifyStockSession(session.id, session.revision);
+      if (!res.ok) {
+        if (request === navigationRequest && active()?.id === session.id) await handleConflict(session.id, res.status);
+        throw new ApiError(res.status, res.message);
+      }
+      refetchSessions();
+      if (request !== navigationRequest || active()?.id !== session.id) return;
+      setActive(res.data);
+      await loadSession(session.id, { targetStep: 'tracking', skipToast: true });
+    } catch (error) { notifyError(error); }
+    finally { lifecycleInFlight = false; setLifecycleBusy(false); }
   };
 
   const handleToggleBlind = async () => {
@@ -418,47 +450,6 @@ const LocalOpnameWorkspace: Component = () => {
     }
   };
 
-  const handleDownloadExport = async () => {
-    const session = active();
-    if (!session || isExporting()) return;
-    const lines = 'lines' in session ? session.lines : [];
-    const unclassified = lines.find((line) => line.tracking_type === 'unknown');
-    if (unclassified) {
-      toast.error(`${unclassified.item_code}: ${t('localCount.exportUnclassified')}`, t('localCount.toastErrorTitle'));
-      return;
-    }
-    const dispatch = lines.find((line) => line.pending_issues.length > 0);
-    if (dispatch) {
-      toast.error(`${dispatch.item_code}: ${t('localCount.exportDispatchTracking')}`, t('localCount.toastErrorTitle'));
-      return;
-    }
-    setIsExporting(true);
-    try {
-      const exportData = unwrapWarehouseResult(
-        await getStockExportRows(session.id),
-      );
-      const blob = await generateExportXlsxInWorker(exportData.rows);
-      const url = URL.createObjectURL(blob);
-      try {
-        const anchor = document.createElement('a');
-        anchor.href = url;
-        anchor.download = exportData.filename;
-        document.body.appendChild(anchor);
-        anchor.click();
-        anchor.remove();
-      } finally {
-        setTimeout(() => URL.revokeObjectURL(url), 1000);
-      }
-      toast.success(
-        t('localCount.exportReadyToast'),
-        t('localCount.toastSuccessTitle'),
-      );
-    } catch (error) {
-      notifyError(error);
-    } finally {
-      setIsExporting(false);
-    }
-  };
 
   const handleImportSnapshot = async (payload: {
     warehouse: string;
@@ -609,7 +600,7 @@ const LocalOpnameWorkspace: Component = () => {
   const handleSubmitScan = (rawCode: string, rawQtyInput: string): boolean => {
     const session = active();
     const code = rawCode.trim();
-    if (!session || !code || scanStopped() || deleteInFlight || trackingInFlight()) return false;
+    if (!session || !code || scanStopped() || deleteInFlight || trackingInFlight() || lifecycleInFlight) return false;
     const rawQty = rawQtyInput.trim() || '1';
     let normalizedQty = '1';
     try {
@@ -811,37 +802,30 @@ const LocalOpnameWorkspace: Component = () => {
     }
   };
 
-  const handleComplete = async () => {
+  const handleSubmit = async () => {
+    const session = active();
+    if (!session || session.status !== 'active' || !session.is_lock_owner || !auth.hasPermission('opname:write') || lifecycleInFlight) return;
+    if (scanQueue().length > 0 || processingScans || scanInFlight() || trackingInFlight()) {
+      toast.warning(t('localCount.resolveQueue'), t('localCount.toastWarningTitle'));
+      return;
+    }
+    const request = navigationRequest;
+    lifecycleInFlight = true;
+    setLifecycleBusy(true);
     try {
-      const session = active();
-      if (!session) throw new Error(t('localCount.selectSession'));
-      if (scanQueue().length > 0 || trackingInFlight()) {
-        toast.warning(
-          t('localCount.resolveQueue'),
-          t('localCount.toastWarningTitle'),
-        );
-        return;
-      }
-      const res = await completeStockSession(
-        session.id,
-        readToken(session.id),
-      );
+      const res = await submitStockSession(session.id, readToken(session.id), session.revision);
       if (!res.ok) {
-        await handleConflict(session.id, res.status);
+        if (request === navigationRequest && active()?.id === session.id) await handleConflict(session.id, res.status);
         throw new ApiError(res.status, res.message);
       }
-      setActive(res.data);
+      clearToken(session.id);
       refetchSessions();
-      toast.success(
-        t('localCount.sessionCompletedToast'),
-        t('localCount.toastSuccessTitle'),
-      );
-    } catch (error) {
-      notifyError(error);
-    }
+      if (request !== navigationRequest || active()?.id !== session.id) return;
+      setActive(res.data);
+      await loadSession(session.id, { targetStep: 'tracking', skipToast: true });
+    } catch (error) { notifyError(error); }
+    finally { lifecycleInFlight = false; setLifecycleBusy(false); }
   };
-
-  let navigationRequest = 0;
   const navigateStep = async (target: OpnameStep) => {
     if (isImporting()) return;
     const current = active();
@@ -1075,12 +1059,10 @@ const LocalOpnameWorkspace: Component = () => {
                 </span>
                 <Badge
                   variant={
-                    session().status === 'completed' ? 'success' : 'warning'
+                    session().status === 'verified' || session().status === 'completed' ? 'success' : 'warning'
                   }
                 >
-                  {session().status === 'active'
-                    ? t('localCount.active')
-                    : t('localCount.completed')}
+                  {t(`localCount.lifecycle_${session().status}`)}
                 </Badge>
                 <Badge variant="outline" class="font-normal text-[11px]">
                   {t('localCount.lockedBy')} {session().locked_by || '—'} (
@@ -1093,6 +1075,9 @@ const LocalOpnameWorkspace: Component = () => {
                   {t('localCount.revision')} {session().revision} ·{' '}
                   {session().source_filename}
                 </span>
+                <Show when={session().status === 'verified' && session().verified_by}>
+                  <span class="text-xs text-muted-foreground">{t('localCount.verifiedMetadata', { user: session().verified_by ?? '', at: session().verified_at ?? '', revision: session().verified_revision ?? '' })}</span>
+                </Show>
               </div>
 
               <div class="flex flex-wrap items-center gap-2 text-xs">
@@ -1130,7 +1115,7 @@ const LocalOpnameWorkspace: Component = () => {
                   when={
                     session().status === 'active' &&
                     !session().is_lock_owner &&
-                    canTakeOver()
+                    (session().locked_by ? canTakeOver() : auth.hasPermission('opname:write'))
                   }
                 >
                   <Button
@@ -1141,49 +1126,10 @@ const LocalOpnameWorkspace: Component = () => {
                     onClick={() => void handleTakeover()}
                   >
                     <IconLock class="size-3.5" />
-                    <span>{t('localCount.takeover')}</span>
+                    <span>{session().locked_by ? t('localCount.takeover') : t('localCount.acquireLock')}</span>
                   </Button>
                 </Show>
 
-                <Show
-                  when={
-                    session().status === 'completed' &&
-                    auth.hasPermission('opname:review')
-                  }
-                >
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    class="h-8 gap-1.5 text-xs"
-                    onClick={() => void handleReopen()}
-                  >
-                    <IconRefresh class="size-3.5" />
-                    <span>{t('localCount.reopen')}</span>
-                  </Button>
-                </Show>
-
-                <Show
-                  when={
-                    session().status === 'completed' &&
-                    auth.hasPermission('opname:export')
-                  }
-                >
-                  <Button
-                    type="button"
-                    size="sm"
-                    class="h-8 gap-1.5 text-xs"
-                    disabled={isExporting()}
-                    onClick={() => void handleDownloadExport()}
-                  >
-                    <IconDownload class="size-3.5" />
-                    <span>
-                      {isExporting()
-                        ? t('common.loading')
-                        : t('localCount.download')}
-                    </span>
-                  </Button>
-                </Show>
               </div>
             </div>
           </div>
@@ -1213,7 +1159,7 @@ const LocalOpnameWorkspace: Component = () => {
               session={session()}
               lines={activeLines()}
               canWrite={auth.hasPermission('opname:write')}
-              canTakeOver={canTakeOver()}
+              canTakeOver={session().locked_by ? canTakeOver() : auth.hasPermission('opname:write')}
               canReview={auth.hasPermission('opname:review')}
               canPrint={auth.hasPermission(BARCODE_PAGE_GRANT)}
               scanQueue={scanQueue()}
@@ -1238,26 +1184,28 @@ const LocalOpnameWorkspace: Component = () => {
         <Match when={step() === 'tracking' && active()}>
           {(session) => (
             <div class="space-y-4">
-              <Show when={auth.hasPermission('opname:review')}><ReferenceReview sessionId={session().id} /></Show>
+              <Show when={auth.hasAnyPermission('opname:review', 'opname:self-approve')}><ReferenceReview sessionId={session().id} onIssues={(id, codes) => { if (active()?.id === id) setReferenceIssues({ sessionId: id, codes }); }} /></Show>
             <TrackingStep
               session={session()}
               lines={activeLines()}
               selectedLineId={selectedTrackingLineId()}
               onSelectLine={setSelectedTrackingLineId}
               canWrite={auth.hasPermission('opname:write')}
-              canTakeOver={canTakeOver()}
-              canReview={auth.hasPermission('opname:review')}
+              canTakeOver={session().locked_by ? canTakeOver() : auth.hasPermission('opname:write')}
+              canReview={!!session().can_review}
               canExport={auth.hasPermission('opname:export')}
-              isExporting={isExporting()}
+              submitBlocked={scanQueue().length > 0 || scanInFlight() || trackingInFlight() || lifecycleBusy()}
+              lifecycleBusy={lifecycleBusy()}
+              referenceIssueCodes={referenceIssues()?.sessionId === session().id ? referenceIssues()!.codes : EMPTY_REFERENCE_ISSUES}
               onSaveTrackingType={handleSaveTrackingType}
               onSaveTrackingEntries={handleSaveTrackingEntries}
               onSaveExpirationEntries={handleSaveExpirationEntries}
               onSaveExpirationRequired={handleExpirationRequired}
               onSavePendingIssues={handleSavePendingIssues}
               onTakeover={handleTakeover}
-              onComplete={handleComplete}
-              onReopen={handleReopen}
-              onDownloadExport={handleDownloadExport}
+              onSubmit={handleSubmit}
+              onVerify={handleVerify}
+              onReturn={handleReturn}
               onBackToCounting={() => navigateStep('count')}
               onValidationError={(msg) =>
                 toast.error(msg, t('localCount.toastErrorTitle'))

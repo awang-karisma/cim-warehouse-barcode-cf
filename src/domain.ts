@@ -56,7 +56,7 @@ export type LabelPrintPage = keyof typeof LABEL_PRINT_RESOURCES;
 export const PERMISSION_RESOURCES = {
   design: { label: 'Page Designs', verbs: ['read', 'create', 'update', 'delete'] },
   preset: { label: 'Label Presets', verbs: ['read', 'create', 'update', 'delete'] },
-  opname: { label: 'Stock Opname', verbs: ['read', 'read-all', 'write', 'delete-all', 'override-lock', 'review', 'export'] },
+  opname: { label: 'Stock Opname', verbs: ['read', 'read-all', 'write', 'delete-all', 'override-lock', 'review', 'self-approve', 'export'] },
   [LABEL_PRINT_RESOURCES.manual]: { label: 'Barcode Printer', verbs: ['read'] },
   user: { label: 'User Management', verbs: ['read', 'create', 'update', 'delete'] },
   role: { label: 'Role Management', verbs: ['read', 'create', 'update', 'delete'] },
