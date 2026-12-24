@@ -142,6 +142,7 @@ export async function executeAuthorizedCall<T>(
   options: {
     mutation: boolean;
     permission?: Permission | readonly Permission[];
+    pagePermission?: Permission;
   },
   work: (ctx: WarehouseRequestContext & { user: AuthUser }) => Promise<T>,
 ): Promise<WarehouseResult<T>> {
@@ -155,6 +156,9 @@ export async function executeAuthorizedCall<T>(
       ctx.responseHeaders,
       options.permission,
     );
+    if (options.pagePermission !== undefined && !hasPermission(user, options.pagePermission)) {
+      throw new DomainError(403, 'Insufficient permissions');
+    }
     return work({ ...ctx, user });
   });
 }

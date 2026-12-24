@@ -25,7 +25,7 @@ import {
   SidebarRail,
   useSidebar,
 } from '~/components/ui/sidebar';
-import { LOCALE } from '~/domain';
+import { BARCODE_PAGE_GRANT, LOCALE } from '~/domain';
 import { useI18n } from '~/i18n';
 import { AppVersion } from '~/components/app-version';
 import { APP_COMMIT } from '~/lib/version';
@@ -59,7 +59,7 @@ export const AppSidebar: Component = () => {
 
   const canManageUsers = createMemo(() => auth.hasPermission('user:read'));
   const canManageRoles = createMemo(() => auth.hasPermission('role:read'));
-  const canViewOpname = createMemo(() => auth.hasPermission('opname:read'));
+  const canViewOpname = createMemo(() => auth.hasAnyPermission('opname:read', 'opname:read-all'));
 
   const adminItems = createMemo<NavItem[]>(() => {
     const items: NavItem[] = [];
@@ -87,7 +87,7 @@ export const AppSidebar: Component = () => {
 
   const labelPrintItems = createMemo<NavItem[]>(() =>
     LABEL_PRINT_LINKS.filter(() =>
-      auth.hasPermission('label_print_manual:read'),
+      auth.hasPermission(BARCODE_PAGE_GRANT),
     ).map((link) => ({
       href: link.href,
       label: t(link.labelKey),

@@ -1,5 +1,6 @@
 import { defineConfig } from 'astro/config';
 import starlight from '@astrojs/starlight';
+import starlightStaticGlossary from 'starlight-static-glossary';
 import { resolveBuildInfo } from '../scripts/build-info.mjs';
 
 export default defineConfig({
@@ -12,6 +13,14 @@ export default defineConfig({
     starlight({
       title: 'Warehouse Barcode',
       components: { SiteTitle: './src/SiteTitle.astro' },
+      plugins: [
+        starlightStaticGlossary({
+          // Per-locale files rely on patches/starlight-static-glossary@0.3.0.patch.
+          // Keep both in step with GLOSSARY.md at the repository root.
+          data: { root: './src/data/glossary/en.json', id: './src/data/glossary/id.json' },
+          showAliases: false,
+        }),
+      ],
       social: [{ icon: 'github', label: 'GitHub', href: 'https://github.com/awang-karisma/cim-warehouse-barcode-cf' }],
       locales: {
         root: { label: 'English', lang: 'en' },
@@ -32,12 +41,12 @@ export default defineConfig({
         {
           label: 'Administration',
           translations: { id: 'Administrasi' },
-          items: ['access', 'troubleshooting'],
+          items: ['access', 'setup/install-helper', 'troubleshooting'],
         },
         {
           label: 'Development & deployment',
           translations: { id: 'Pengembangan & penerapan' },
-          items: ['setup/local', 'setup/cloudflare', 'setup/migrations', 'setup/docker'],
+          items: ['setup/local', 'setup/cloudflare', 'setup/migrations', 'setup/docker', 'setup/connect-helper'],
         },
       ],
     }),

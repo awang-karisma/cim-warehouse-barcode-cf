@@ -1,24 +1,28 @@
 ---
 title: "Penghitungan fisik"
-description: "Pindai kode barang, koreksi jumlah tersimpan, dan serahkan sesi ke petugas berikutnya."
+description: "Pindai barang, perbaiki jumlah yang salah, dan serahkan sesi ke petugas lain."
 ---
 
-Buka [sesi aktif](../sessions/) dengan izin **Write**. Hanya browser yang memegang kunci sesi yang bisa mengubah data. Jika sesi masih dipakai, sepakati serah terima dengan petugas lain sebelum memilih **Ambil alih**.
+Buka [Sesi Opname](../sessions/) aktif yang terlihat. Anda memerlukan izin **Write**. Agar tidak terjadi hitung ganda, hanya satu operator dan browser yang memegang Kunci Penghitungan dan dapat mengubah sesi pada satu waktu. Pemegangnya belum tentu Pembuat Sesi. Untuk mengambil alih kunci aktif, termasuk di tab lain dari akun yang sama, diperlukan **Write** dan **Ambil Alih Kunci**; **Review** saja tidak cukup. Sepakati serah terima sebelum memilih **Ambil alih**.
 
 ## Pindai barang
 
-1. Periksa gudang dan isi jumlah unit di **Jml**. Nilai awalnya satu.
-2. Pindai atau ketik kode persis seperti di snapshot. Tekan Enter atau pilih **Hitung**. Untuk **Pindai kamera**, izinkan akses kamera lalu pindai satu kali.
-3. Periksa jumlah tersimpan dan **Riwayat pemindaian** sebelum pindah ke lokasi berikutnya.
+1. Pastikan Anda berada di sesi gudang yang benar. Isi jumlah unit di **Jml**. Nilai awalnya 1.
+2. Pindai atau ketik kode barang persis seperti di snapshot. Tekan Enter atau pilih **Hitung**. Untuk memakai kamera perangkat, pilih **Pindai kamera**, izinkan akses kamera, lalu pindai satu barcode. Kamera akan tertutup setelah setiap pemindaian.
+3. Periksa jumlah tersimpan dan **Riwayat pemindaian** sebelum pindah ke rak atau lokasi berikutnya.
 
-## Koreksi jumlah
+## Perbaiki jumlah
 
-Setiap pemindaian **menambah** jumlah tersimpan. Jika sudah tercatat 6 lalu Anda menemukan 2 lagi, pindai 2. Jika setelah dihitung ulang ternyata totalnya hanya 5, pilih **Ubah**, masukkan 5, lalu simpan dengan tombol centang.
+Setiap pemindaian **menambah** jumlah yang sudah tersimpan. Misalnya, sudah tersimpan 6, lalu Anda menemukan 2 lagi. Cukup pindai 2.
 
-Kolom kosong berarti barang belum dihitung. Jika lokasi penyimpanan kosong, pastikan barangnya benar lalu simpan **0** melalui **Ubah**.
+Jika hasil hitung ulang berbeda, ganti jumlahnya. Misalnya, tersimpan 6 tetapi ternyata hanya ada 5. Pilih **Ubah**, isi 5, lalu pilih tanda centang untuk menyimpan.
 
-## Akhiri penghitungan
+Jumlah yang kosong berarti barang itu belum dihitung. Jika lokasinya memang kosong, pastikan barangnya benar, lalu simpan **0** melalui **Ubah**.
 
-Periksa **Belum dihitung** dan selesaikan antrean pemindaian. Jika pemindaian gagal, bandingkan rinciannya dengan jumlah tersimpan sebelum mencoba lagi. Jika kunci berpindah, berhenti dan hubungi petugas yang memegang sesi.
+## Selesaikan penghitungan
 
-Setelah semua baris terisi, [periksa pelacakan dan ekspor hasil](../results/).
+Gunakan filter **Belum dihitung** untuk menemukan barang yang belum dihitung. Pastikan tidak ada pemindaian yang masih menunggu di antrean. Jika pemindaian gagal, bandingkan dengan jumlah tersimpan sebelum memindai lagi agar tidak terhitung dua kali.
+
+Jika aplikasi memberi tahu bahwa browser ini tidak lagi memegang sesi, berhenti menghitung. Hubungi orang yang sekarang memegang kunci.
+
+Setelah semua barang punya jumlah, lanjutkan ke [pelacakan dan ekspor](../results/).

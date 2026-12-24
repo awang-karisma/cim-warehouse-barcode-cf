@@ -1,9 +1,9 @@
 ---
 title: "Local development"
-description: "Run the Solid application with a local Worker and D1, then test code or documentation changes."
+description: "Run the app on your computer with a local Worker and database, then check code or documentation changes."
 ---
 
-Use Node.js 24 and pnpm 12. Run commands from the root of the [repository](https://github.com/awang-karisma/cim-warehouse-barcode-cf).
+You need Node.js 24 and pnpm 12. Run all commands from the root folder of the [repository](https://github.com/awang-karisma/cim-warehouse-barcode-cf).
 
 ## Start the app
 
@@ -13,27 +13,29 @@ pnpm db:migrate:local
 pnpm dev
 ```
 
-Open [localhost:3000](http://localhost:3000) or the URL printed by Vite. Wrangler stores local D1 state separately from remote databases.
+Open [localhost:3000](http://localhost:3000), or the address Vite prints. Wrangler keeps your local database separate from the online databases.
 
-:::danger[Keep the local bypass private]
-Without `GOOGLE_CLIENT_ID`, requests receive superadmin access without sign-in. Use only localhost and test data in this mode. Configure authentication before sharing a deployment.
+:::danger[Without sign-in, everyone is an admin]
+If `GOOGLE_CLIENT_ID` is not set, the app skips sign-in and gives every visitor full superadmin access. Use this only on your own computer with test data. Set up sign-in before anyone else can reach the app.
 :::
 
-## Test sign-in
+## Set up sign-in
 
-In a Google OAuth web client, authorize the exact JavaScript origin, including the port. Set these values in the ignored `.dev.vars` file and restart Vite:
+In Google Cloud, create an OAuth web client and add the exact address you use as an authorized JavaScript origin, including the port. Put these values in the `.dev.vars` file (git ignores it), then restart Vite:
 
 | Key | Value |
 | --- | --- |
-| `GOOGLE_CLIENT_ID` | Web client ID, not the client secret |
-| `JWT_SECRET` | A fresh secret of at least 32 bytes. Generate one with `openssl rand -base64 48`. |
-| `SUPERADMIN_EMAILS` | Comma-separated admin email addresses, including the first administrator |
+| `GOOGLE_CLIENT_ID` | The web client ID. Don't use the client secret. |
+| `JWT_SECRET` | A new random secret of at least 32 bytes. Create one with `openssl rand -base64 48`. |
+| `SUPERADMIN_EMAILS` | Email addresses of the administrators, separated by commas. Include the first administrator. |
 
-Use different secrets for each environment. Verify the signed-in email before [managing access](../../access/).
+If `GOOGLE_CLIENT_ID` is set but `JWT_SECRET` is missing or too short, the app won't sign anyone in. Use a different secret for each environment. Sign in and check your email address before you [manage access](../../access/).
 
-## Check changes
+## Check your changes
 
-The Solid UI lives in `src/pages/` and `src/routes/`. Start with `src/api.ts` for requests and `src/server/` for server logic. Database changes belong in [numbered migrations](../migrations/).
+The screens are in `src/pages/` and `src/routes/`. Requests to the server start in `src/api.ts`, and server code is in `src/server/`. Database changes go in [numbered migration files](../migrations/).
+
+Before you commit, run:
 
 ```sh
 pnpm lint
@@ -44,6 +46,6 @@ pnpm build
 
 ## Edit these docs
 
-`pnpm dev` builds a searchable copy at `/docs/` before the app starts. For live editing, run `pnpm --dir docs dev` and open the URL Astro prints.
+`pnpm dev` builds a searchable copy of the docs at `/docs/` before it starts the app. To see your edits live, run `pnpm --dir docs dev` and open the address Astro prints.
 
-Edit Markdown in `docs/src/content/docs/` and its matching translation under `id/`. Add new paths to `docs/astro.config.mjs`. Run `pnpm --dir docs build` to refresh the app's copy and search index. The next `pnpm build` bundles both automatically.
+The English pages are Markdown files in `docs/src/content/docs/`. Each one has an Indonesian version at the same path under `id/`. Update both. If you add a new page, add it to the sidebar in `docs/astro.config.mjs`. Run `pnpm --dir docs build` to update the copy and search index that the app serves. `pnpm build` also does this for you.

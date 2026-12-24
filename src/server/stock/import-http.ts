@@ -1,7 +1,7 @@
 import 'server-only';
 import { DomainError } from '../auth-repository';
 import type { WorkerBindings } from '../env';
-import { assertSameOriginMutation, authorizeWarehouse } from '../request';
+import { assertSameOriginMutation, authorizeWarehouse, hasPermission } from '../request';
 import { parseStockImport } from './import-ndjson';
 import { importStockCountSession } from './repository';
 
@@ -48,6 +48,9 @@ export async function handleStockImport(
       responseHeaders,
       'opname:write',
     );
+    if (!hasPermission(user, ['opname:read', 'opname:read-all'])) {
+      throw new DomainError(403, 'Insufficient permissions');
+    }
 
     if (!isNdjsonContentType(request.headers.get('content-type'))) {
       return jsonErrorResponse(

@@ -2,6 +2,7 @@ import {
   createEffect,
   createMemo,
   createSignal,
+  onCleanup,
   For,
   Show,
   type Component,
@@ -46,6 +47,7 @@ export interface CountingStepProps {
   session: StockCountSessionDetail | StockCountSessionHeader;
   lines: StockCountLine[];
   canWrite: boolean;
+  canTakeOver: boolean;
   canReview: boolean;
   canPrint: boolean;
   scanQueue: Array<{ code: string; qty: string }>;
@@ -64,6 +66,14 @@ export interface CountingStepProps {
 
 export const CountingStep: Component<CountingStepProps> = (props) => {
   const { t } = useI18n();
+  // Tailwind's default md breakpoint is 48rem.
+  const mobileQuery = typeof window === 'undefined' ? undefined : window.matchMedia('(width < 48rem)');
+  const [isMobile, setIsMobile] = createSignal(mobileQuery?.matches ?? false);
+  if (mobileQuery) {
+    const onChange = (event: MediaQueryListEvent) => setIsMobile(event.matches);
+    mobileQuery.addEventListener('change', onChange);
+    onCleanup(() => mobileQuery.removeEventListener('change', onChange));
+  }
 
   const [scan, setScan] = createSignal('');
   const [scanQty, setScanQty] = createSignal('1');
@@ -225,7 +235,7 @@ export const CountingStep: Component<CountingStepProps> = (props) => {
               })}
             </span>
           </span>
-          <Show when={props.canWrite}>
+          <Show when={props.canTakeOver}>
             <Button
               type="button"
               variant="outline"
@@ -315,11 +325,12 @@ export const CountingStep: Component<CountingStepProps> = (props) => {
         </CardHeader>
 
         <CardContent class="p-4 pt-0 space-y-3">
-          {/* Barcode Scan Bar */}
-          <Show when={canMutate()}>
-            <div class="rounded-lg border bg-muted/20 p-3 space-y-2.5">
-              <div class="flex flex-col gap-2 sm:flex-row sm:items-center">
-                <div class="flex flex-1 items-center gap-2">
+          <div class="sticky top-0 z-20 -mx-4 space-y-2 border-b bg-card px-4 py-2 shadow-sm">
+            {/* Barcode Scan Bar */}
+            <Show when={canMutate()}>
+              <div class="space-y-2">
+              <div class="flex items-center gap-2">
+                <div class="flex min-w-0 flex-1 items-center gap-2">
                   <input
                     ref={qtyInputRef}
                     type="text"
@@ -339,9 +350,9 @@ export const CountingStep: Component<CountingStepProps> = (props) => {
                         scanInputRef?.focus();
                       }
                     }}
-                    class="h-10 sm:h-9 w-20 shrink-0 rounded-md border border-input bg-background px-2 text-center text-sm font-mono tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    class="h-10 w-16 shrink-0 rounded-md border border-input bg-background px-2 text-center text-sm font-mono tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:h-9 sm:w-20"
                   />
-                  <div class="relative flex flex-1 items-center">
+                  <div class="relative flex min-w-0 flex-1 items-center">
                     <IconBarcode class="pointer-events-none absolute left-2.5 size-4 text-muted-foreground" />
                     <input
                       ref={scanInputRef}
@@ -363,7 +374,7 @@ export const CountingStep: Component<CountingStepProps> = (props) => {
                     />
                   </div>
                 </div>
-                <div class="flex items-center gap-2">
+                <div class="flex shrink-0 items-center gap-2">
                   <Button
                     type="button"
                     variant="outline"
@@ -379,7 +390,7 @@ export const CountingStep: Component<CountingStepProps> = (props) => {
                   <Button
                     type="button"
                     size="sm"
-                    class="h-10 sm:h-9 flex-1 sm:flex-initial shrink-0 text-xs"
+                    class="h-10 shrink-0 px-2 text-xs sm:h-9 sm:px-3"
                     disabled={props.scanStopped || !scan().trim()}
                     onClick={submitScanBar}
                   >
@@ -389,7 +400,7 @@ export const CountingStep: Component<CountingStepProps> = (props) => {
               </div>
 
               <Show when={props.scanQueue.length > 0}>
-                <p class="text-xs text-muted-foreground font-mono tabular-nums">
+                <p class="truncate text-xs text-muted-foreground font-mono tabular-nums">
                   {t('localCount.queued')}:{' '}
                   {props.scanQueue
                     .map((item) =>
@@ -422,8 +433,29 @@ export const CountingStep: Component<CountingStepProps> = (props) => {
                   </Button>
                 </div>
               </Show>
+              </div>
+            </Show>
+            <div class="relative flex flex-1 sm:max-w-xs items-center">
+              <IconSearch class="pointer-events-none absolute left-2.5 size-4 text-muted-foreground" />
+              <input
+                type="search"
+                class="h-10 sm:h-9 w-full rounded-md border border-input bg-background pl-8 pr-8 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                placeholder={t('localCount.filter')}
+                value={filter()}
+                onInput={(e) => setFilter(e.currentTarget.value)}
+              />
+              <Show when={filter().length > 0}>
+                <button
+                  type="button"
+                  aria-label={t('localCount.clearFilter')}
+                  onClick={() => setFilter('')}
+                  class="absolute right-2 rounded p-1 text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  <IconX class="size-4" />
+                </button>
+              </Show>
             </div>
-          </Show>
+          </div>
 
           {/* Toggleable Recent Scan History */}
           <Show when={showHistory()}>
@@ -469,9 +501,8 @@ export const CountingStep: Component<CountingStepProps> = (props) => {
             </div>
           </Show>
 
-          {/* Filter & Count Status Pills */}
-          <div class="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-            <div class="inline-flex rounded-lg border bg-muted/50 p-1">
+          {/* Count Status Pills */}
+          <div class="inline-flex rounded-lg border bg-muted/50 p-1">
               <button
                 type="button"
                 onClick={() => setCountTab('all')}
@@ -512,28 +543,6 @@ export const CountingStep: Component<CountingStepProps> = (props) => {
                   count: countStats().counted,
                 })}
               </button>
-            </div>
-
-            <div class="relative flex flex-1 sm:max-w-xs items-center">
-              <IconSearch class="pointer-events-none absolute left-2.5 size-4 text-muted-foreground" />
-              <input
-                type="search"
-                class="h-10 sm:h-9 w-full rounded-md border border-input bg-background pl-8 pr-8 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                placeholder={t('localCount.filter')}
-                value={filter()}
-                onInput={(e) => setFilter(e.currentTarget.value)}
-              />
-              <Show when={filter().length > 0}>
-                <button
-                  type="button"
-                  aria-label={t('localCount.clearFilter')}
-                  onClick={() => setFilter('')}
-                  class="absolute right-2 rounded p-1 text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                >
-                  <IconX class="size-4" />
-                </button>
-              </Show>
-            </div>
           </div>
 
           {/* Lines List */}
@@ -545,8 +554,10 @@ export const CountingStep: Component<CountingStepProps> = (props) => {
               </p>
             }
           >
-            {/* Mobile Stacked Cards (< md) */}
-            <div class="md:hidden space-y-2.5">
+            <Show
+              when={!isMobile()}
+              fallback={
+            <div class="space-y-2.5">
               <Show when={props.canPrint}>
                 <label class="flex items-center gap-2 px-1 py-1 text-xs text-muted-foreground cursor-pointer">
                   <input
@@ -691,9 +702,11 @@ export const CountingStep: Component<CountingStepProps> = (props) => {
                 }}
               </For>
             </div>
+              }
+            >
 
             {/* Desktop DataTable (>= md) */}
-            <div class="hidden md:block">
+            <div>
               <DataTable>
                 <TableHeader>
                   <TableRow>
@@ -860,6 +873,7 @@ export const CountingStep: Component<CountingStepProps> = (props) => {
                 </TableBody>
               </DataTable>
             </div>
+            </Show>
           </Show>
         </CardContent>
       </Card>

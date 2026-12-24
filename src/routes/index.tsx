@@ -2,7 +2,7 @@ import { createEffect, Show, type Component } from 'solid-js';
 import { useNavigate } from '@solidjs/router';
 import { useAuth } from '~/auth';
 import { Alert, AlertDescription, AlertTitle } from '~/components/ui/alert';
-import { USER_ROLE } from '~/domain';
+import { BARCODE_PAGE_GRANT, USER_ROLE } from '~/domain';
 import { useI18n } from '~/i18n';
 import { ROUTES } from '~/routes';
 
@@ -13,7 +13,8 @@ const ConsoleLanding: Component = () => {
 
   const fallback = [
     [ROUTES.opname, 'opname:read'],
-    [ROUTES.barcode, 'label_print_manual:read'],
+    [ROUTES.opname, 'opname:read-all'],
+    [ROUTES.barcode, BARCODE_PAGE_GRANT],
     [ROUTES.users, 'user:read'],
     [ROUTES.roles, 'role:read'],
   ] as const;

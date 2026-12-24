@@ -1,32 +1,32 @@
 ---
 title: "Troubleshooting"
-description: "Resolve missing menus, camera failures, incorrect counts, missing queues and misaligned prints."
+description: "Fix common problems: missing menus, the camera not opening, wrong counts, an empty print queue and misaligned labels."
 ---
 
-## A workspace is missing
+## I can't see a workspace in the menu
 
-Check the signed-in email first. If approval is complete, ask an administrator to check **Read** access for the workspace under [Users & roles](../access/). Switching language does not change access.
+Check that you signed in with the right email address. If your account is already approved, ask an administrator to check that your role has **Read** permission for that workspace. See [Users & roles](../access/). Changing the language doesn't change what you can access.
 
-## The camera will not open
+## The camera won't open
 
-Use the HTTPS app address or localhost. Allow camera access for that site in your browser. If the device has no usable camera, enter the exact code manually or use a keyboard scanner.
+The camera only works when the app is opened over HTTPS or on localhost. Allow camera access for the app in your browser settings. If your device has no working camera, type the code by hand or use a barcode scanner that types into the field like a keyboard.
 
 ## A scan is missing or counted twice
 
-Check the session, lock owner, scan history and queued scans before scanning again. Confirm the saved total against the bin. Use [Adjust](../stock/counting/) for corrections.
+Before you scan again, check the session, who holds the lock, the scan history and any scans still waiting in the queue. Compare the saved total with what is on the shelf. If it is wrong, use [Adjust](../stock/counting/) to set the right total.
 
-## Quick Scan cannot find an item
+## Quick Scan can't find an item
 
-Check for missing leading zeros. The catalog comes from [imported snapshots](../stock/sessions/). If the item is absent, enter a row manually and verify the encoded value in the preview.
+Check whether the code has lost its leading zeros. The catalog only includes items from [imported snapshots](../stock/sessions/). If the item isn't there, add a row by hand and check the barcode in the print preview.
 
 ## My print queue is empty
 
-Return to the original browser profile and account. On a different device, [restore a cloud copy](../labels/queue/) only after checking for local work. Unsynced rows are not available from the server.
+The queue is saved in one browser only. Go back to the browser and account you used before. On a different device, you can [restore your cloud copy](../labels/queue/), but check first whether this device has queue rows you still need. Rows that were never saved to the cloud can't be recovered from the server.
 
-## Stickers drift out of alignment
+## Labels don't line up with the stickers
 
-Check paper dimensions, 100% scale, margins and browser headers. If the preview itself is wrong, check the [preset and layout](../labels/design/) and skipped positions. Test one sheet after each change.
+In the browser's print window, check the paper size, 100% scale, margins and headers. If the print preview is already wrong, check the [preset and layout](../labels/design/) and the number of skipped positions. Print one test sheet after each change.
 
-## The wrong deployment shows my changes
+## My changes don't show on the expected server
 
-Check the version and commit at `/health`. For schema changes, [list pending migrations](../setup/migrations/) for the intended environment before applying anything.
+Open `/health` on that server to see which version and commit it is running. For database changes, [list the pending migrations](../setup/migrations/) on the right environment before you apply anything.

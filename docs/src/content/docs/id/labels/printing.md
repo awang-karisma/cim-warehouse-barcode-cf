@@ -1,22 +1,29 @@
 ---
 title: "Pratinjau dan cetak"
-description: "Atur jumlah salinan, lewati stiker terpakai, dan cetak per batch pada ukuran sebenarnya."
+description: "Atur jumlah label, lewati stiker yang sudah terpakai, dan cetak pekerjaan besar per batch dengan ukuran sebenarnya."
 ---
 
-Pilih baris di [antrean](../queue/) dan cocokkan [preset](../design/) dengan media di printer.
+Sebelum mulai, centang baris yang ingin dicetak di [antrean cetak](../queue/), dan pastikan [preset](../design/) sesuai dengan label yang terpasang di printer.
 
-## Atur salinan dan posisi awal
+## Atur jumlah label dan posisi awal
 
-Di **Pengaturan cetak**, pilih **Sesuai Qty (N)** untuk mengikuti jumlah tiap baris atau **Tunggal (1x)** untuk satu label per baris terpilih. Untuk lembar yang sudah terpakai sebagian, isi jumlah posisi terpakai di **Lewati Slot Terpakai pada Lembar**. Isi nol untuk lembar baru.
+Di **Desainer Label**, buka **Pengaturan cetak**:
 
-Periksa total dan peta posisi lembar pertama di **Rencana Cetak**. Buka **Pratinjau Cetak** untuk memeriksa kode dan teks sebenarnya.
+- **Label per barang:** pilih **Sesuai Qty (N)** untuk mencetak sesuai jumlah di setiap baris, atau **Tunggal (1x)** untuk mencetak satu label per baris yang dicentang.
+- **Lewati Slot Terpakai pada Lembar:** jika lembar stiker sudah terpakai sebagian, isi jumlah stiker yang sudah terpakai (maksimal 50). Pencetakan dimulai setelahnya. Isi 0 untuk lembar baru.
 
-## Bagi pekerjaan besar
+Lalu pilih **Gunakan untuk pekerjaan ini** agar pengaturan tersebut dipakai.
 
-Atur **Lembar pertama** dan **Lembar terakhir** sesuai lembar fisik yang diinginkan. Batas tiap batch adalah **500 slot**, termasuk posisi kosong dan yang dilewati. Misalnya, susunan 4 × 10 berisi 40 slot per lembar. Cetak maksimal 12 lembar per batch (480 slot). Pilih **Batch berikutnya** untuk melanjutkan.
+Di tab **Antrean Cetak**, **Rencana Cetak** menampilkan total label dan peta lembar pertama. Buka **Pratinjau Cetak** untuk memeriksa kode dan teks yang akan dicetak.
 
-## Uji hasil cetak
+## Cetak pekerjaan besar per batch
 
-1. Tampilkan lembar pertama saja dan pilih **Cetak Label**.
-2. Dalam dialog cetak browser, pilih printer dan kertas yang sesuai, gunakan **ukuran sebenarnya (100%)**, nonaktifkan kepala dan kaki halaman, lalu hilangkan margin tambahan.
-3. Periksa posisi awal dan akhir pada kertas lalu pindai barcode hasil cetak. Jika keduanya sesuai, lanjutkan dengan rentang berikutnya tanpa mengulang lembar yang sudah dicetak.
+Setiap batch memuat paling banyak **500 posisi label**, termasuk posisi kosong dan yang dilewati. Misalnya, lembar dengan 4 kolom dan 10 baris punya 40 posisi, jadi satu batch memuat paling banyak 12 lembar (480 posisi).
+
+Atur **Lembar pertama** dan **Lembar terakhir** untuk memilih lembar yang akan dicetak. Setelah satu batch tercetak, pilih **Batch berikutnya** untuk lanjut.
+
+## Cetak lembar uji terlebih dahulu
+
+1. Atur rentang hanya untuk lembar pertama, lalu pilih **Cetak Label**.
+2. Di jendela cetak browser, pilih printer dan ukuran kertas yang sesuai. Atur skala ke **ukuran sebenarnya (100%)**, matikan header dan footer, dan atur margin ke tidak ada.
+3. Pastikan label pertama dan terakhir pas dengan stikernya, lalu pindai satu barcode hasil cetak. Jika keduanya sesuai, cetak sisanya. Mulai dari lembar berikutnya agar lembar uji tidak tercetak dua kali.

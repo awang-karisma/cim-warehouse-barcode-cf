@@ -11,7 +11,7 @@ import {
   Switch,
   type Component,
 } from 'solid-js';
-import { PermissionGuard, useAuth } from '~/auth';
+import { useAuth } from '~/auth';
 import type { ExcelImportReview } from '~/components/ExcelColumnImporter';
 import {
   IconCheck,
@@ -26,9 +26,11 @@ import { AlertDialog, AlertDialogContent, AlertDialogDescription, AlertDialogTit
 import { Badge } from '~/components/ui/badge';
 import { Button } from '~/components/ui/button';
 import { toast } from '~/components/ui/toast';
+import { BARCODE_PAGE_GRANT } from '~/domain';
 import { useI18n } from '~/i18n';
 import {
   completeStockSession,
+  deleteStockSession,
   correctStockLine,
   getStockExportRows,
   getStockSession,
@@ -61,6 +63,7 @@ import { useBarcodeWorkspace } from '~/stores/barcodeWorkspace';
 import { CountingStep } from './opname/CountingStep';
 import {
   getLineReadiness,
+  clearToken,
   readToken,
   saveToken,
 } from './opname/opname-utils';
@@ -71,9 +74,10 @@ type OpnameStep = 'sessions' | 'count' | 'tracking';
 
 export const LocalOpname: Component = () => {
   const { t } = useI18n();
+  const auth = useAuth();
   return (
-    <PermissionGuard
-      permission="opname:read"
+    <Show
+      when={auth.hasAnyPermission('opname:read', 'opname:read-all')}
       fallback={
         <Alert variant="destructive">
           <AlertTitle>{t('labelPrinting.accessDeniedTitle')}</AlertTitle>
@@ -82,7 +86,7 @@ export const LocalOpname: Component = () => {
       }
     >
       <LocalOpnameWorkspace />
-    </PermissionGuard>
+    </Show>
   );
 };
 
@@ -90,6 +94,14 @@ const LocalOpnameWorkspace: Component = () => {
   const auth = useAuth();
   const { t } = useI18n();
   const navigate = useNavigate();
+  const canTakeOver = createMemo(() =>
+    auth.hasPermission('opname:write') && auth.hasPermission('opname:override-lock'),
+  );
+  const canDeleteSession = (session: StockCountSessionHeader) => {
+    const email = auth.user()?.email;
+    return auth.hasPermission('opname:delete-all') ||
+      (!!email && session.created_by.toLowerCase() === email.toLowerCase());
+  };
   const ws = useBarcodeWorkspace();
 
   const [page, setPage] = createSignal(1);
@@ -108,6 +120,18 @@ const LocalOpnameWorkspace: Component = () => {
   const [showImport, setShowImport] = createSignal(false);
   const [isImporting, setIsImporting] = createSignal(false);
   const [isExporting, setIsExporting] = createSignal(false);
+  const [deleteTarget, setDeleteTarget] = createSignal<{
+    id: number;
+    status: StockCountSessionHeader['status'];
+    warehouse: string;
+  }>();
+  const [deleteStage, setDeleteStage] = createSignal<'unfinished' | 'confirm'>(
+    'confirm',
+  );
+  const [deleting, setDeleting] = createSignal(false);
+  const [scanInFlight, setScanInFlight] = createSignal(false);
+  let deleteInFlight = false;
+  let deleteCancelButton: HTMLButtonElement | undefined;
 
   const [events, setEvents] = createSignal<StockCountScanEvent[]>([]);
   const [scanQueue, setScanQueue] = createSignal<
@@ -120,6 +144,77 @@ const LocalOpnameWorkspace: Component = () => {
   const refetchSessions = () => {
     affects(sessionsData);
     refresh(sessionsData);
+  };
+
+  const clearDeletedSession = (id: number) => {
+    clearToken(id);
+    if (active()?.id !== id) return;
+    setActive(undefined);
+    setEvents([]);
+    setScanQueue([]);
+    setScanStopped(false);
+    setSelectedTrackingLineId(null);
+    setStep('sessions');
+    if (lastWarnedSessionId === id) lastWarnedSessionId = null;
+  };
+
+  const beginDelete = (
+    session: StockCountSessionHeader | StockCountSessionDetail,
+  ) => {
+    if (processingScans || deleteInFlight) return;
+    setDeleteTarget({
+      id: session.id,
+      status: session.status,
+      warehouse: session.warehouse_name,
+    });
+    setDeleteStage(session.status === 'active' ? 'unfinished' : 'confirm');
+  };
+
+  const handleDelete = async () => {
+    const target = deleteTarget();
+    if (!target || deleteInFlight || processingScans) return;
+    deleteInFlight = true;
+    setDeleting(true);
+    try {
+      const result = await deleteStockSession(target.id, target.status);
+      if (!result.ok) {
+        if (result.status === 404 || result.status === 409) {
+          setDeleteTarget(undefined);
+          refetchSessions();
+          if (result.status === 404) {
+            clearDeletedSession(target.id);
+          } else if (active()?.id === target.id) {
+            const current = await getStockSession(
+              target.id,
+              readToken(target.id),
+            );
+            if (current.ok && active()?.id === target.id) {
+              setActive(current.data);
+            } else if (!current.ok && current.status === 404) {
+              clearDeletedSession(target.id);
+            }
+          }
+        }
+        throw new ApiError(
+          result.status,
+          result.status === 409
+            ? t('localCount.deleteStatusChanged')
+            : result.message,
+        );
+      }
+      setDeleteTarget(undefined);
+      clearDeletedSession(target.id);
+      refetchSessions();
+      toast.success(
+        t('localCount.sessionDeletedToast'),
+        t('localCount.toastSuccessTitle'),
+      );
+    } catch (error) {
+      notifyError(error);
+    } finally {
+      deleteInFlight = false;
+      setDeleting(false);
+    }
   };
 
   const activeLines = createMemo((): StockCountLine[] => {
@@ -425,7 +520,8 @@ const LocalOpnameWorkspace: Component = () => {
   };
 
   const processScans = async (sessionID: number) => {
-    if (processingScans || scanStopped()) return;
+    if (processingScans || scanStopped() || deleteInFlight) return;
+    setScanInFlight(true);
     processingScans = true;
     try {
       while (true) {
@@ -485,13 +581,14 @@ const LocalOpnameWorkspace: Component = () => {
       }
     } finally {
       processingScans = false;
+      setScanInFlight(false);
     }
   };
 
   const handleSubmitScan = (rawCode: string, rawQtyInput: string): boolean => {
     const session = active();
     const code = rawCode.trim();
-    if (!session || !code || scanStopped()) return false;
+    if (!session || !code || scanStopped() || deleteInFlight) return false;
     const rawQty = rawQtyInput.trim() || '1';
     let normalizedQty = '1';
     try {
@@ -936,11 +1033,23 @@ const LocalOpnameWorkspace: Component = () => {
                   })}
                 </span>
 
+                <Show when={canDeleteSession(session())}>
+                  <Button
+                    type="button"
+                    variant="destructive"
+                    size="sm"
+                    class="h-8 text-xs"
+                    disabled={scanInFlight() || deleting()}
+                    onClick={() => beginDelete(session())}
+                  >
+                    {t('localCount.deleteSession')}
+                  </Button>
+                </Show>
                 <Show
                   when={
                     session().status === 'active' &&
                     !session().is_lock_owner &&
-                    auth.hasPermission('opname:write')
+                    canTakeOver()
                   }
                 >
                   <Button
@@ -1023,8 +1132,9 @@ const LocalOpnameWorkspace: Component = () => {
               session={session()}
               lines={activeLines()}
               canWrite={auth.hasPermission('opname:write')}
+              canTakeOver={canTakeOver()}
               canReview={auth.hasPermission('opname:review')}
-              canPrint={auth.hasPermission('label_print_manual:read')}
+              canPrint={auth.hasPermission(BARCODE_PAGE_GRANT)}
               scanQueue={scanQueue()}
               scanStopped={scanStopped()}
               events={events()}
@@ -1049,6 +1159,7 @@ const LocalOpnameWorkspace: Component = () => {
               selectedLineId={selectedTrackingLineId()}
               onSelectLine={setSelectedTrackingLineId}
               canWrite={auth.hasPermission('opname:write')}
+              canTakeOver={canTakeOver()}
               canReview={auth.hasPermission('opname:review')}
               canExport={auth.hasPermission('opname:export')}
               isExporting={isExporting()}
@@ -1067,6 +1178,67 @@ const LocalOpnameWorkspace: Component = () => {
           )}
         </Match>
       </Switch>
+
+      <AlertDialog
+        open={!!deleteTarget()}
+        onOpenChange={(open) => {
+          if (!open && !deleteInFlight) setDeleteTarget(undefined);
+        }}
+      >
+        <AlertDialogContent class="max-h-[calc(100dvh-2rem)] overflow-y-auto">
+          <AlertDialogTitle>
+            {deleteStage() === 'unfinished'
+              ? t('localCount.deleteUnfinishedTitle')
+              : t('localCount.deleteConfirmTitle')}
+          </AlertDialogTitle>
+          <AlertDialogDescription>
+            {deleteStage() === 'unfinished'
+              ? t('localCount.deleteUnfinishedDescription', {
+                  warehouse: deleteTarget()?.warehouse ?? '',
+                })
+              : t('localCount.deleteConfirmDescription', {
+                  warehouse: deleteTarget()?.warehouse ?? '',
+                })}
+          </AlertDialogDescription>
+          <div class="mt-4 flex flex-col gap-2 sm:flex-row sm:justify-end">
+            <Button
+              ref={deleteCancelButton}
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={deleting()}
+              onClick={() => setDeleteTarget(undefined)}
+            >
+              {t('common.cancel')}
+            </Button>
+            <Show
+              when={deleteStage() === 'unfinished'}
+              fallback={
+                <Button
+                  type="button"
+                  variant="destructive"
+                  size="sm"
+                  disabled={deleting() || scanInFlight()}
+                  onClick={() => void handleDelete()}
+                >
+                  {deleting() ? t('common.loading') : t('localCount.deleteSession')}
+                </Button>
+              }
+            >
+              <Button
+                type="button"
+                size="sm"
+                onClick={() => {
+                  setDeleteStage('confirm');
+                  deleteCancelButton?.focus();
+                }}
+              >
+                {t('localCount.deleteContinue')}
+              </Button>
+            </Show>
+          </div>
+        </AlertDialogContent>
+      </AlertDialog>
 
       <AlertDialog open={!!pendingPrint()} onOpenChange={(open) => { if (!open && !printing()) setPendingPrint(undefined); }}>
         <AlertDialogContent class="max-h-[calc(100dvh-2rem)] overflow-y-auto">

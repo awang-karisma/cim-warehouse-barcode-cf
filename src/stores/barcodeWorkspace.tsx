@@ -1,6 +1,7 @@
 import {
   affects,
   createContext,
+  createEffect,
   createMemo,
   createSignal,
   refresh,
@@ -17,8 +18,10 @@ import {
 import { useAuth } from '~/auth';
 import {
   BARCODE_HEIGHT,
+  BARCODE_PAGE_GRANT,
   BARCODE_SYMBOLOGY,
   FONT_SIZE,
+  MEDIA_TRACKING,
   QTY_MODE,
 } from '~/domain';
 import { useI18n } from '~/i18n';
@@ -35,6 +38,40 @@ import type {
 import { createBarcodeQueue } from './barcodeQueue';
 
 export const SERVER_PRESET_PREFIX = 'server-';
+export const ACTIVE_PRESET_STORAGE_KEY = 'warehouse-barcode-active-preset';
+
+function readActivePresetKey(): string | null {
+  if (typeof localStorage === 'undefined') return null;
+  try {
+    return localStorage.getItem(ACTIVE_PRESET_STORAGE_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function writeActivePresetKey(key: string): void {
+  if (typeof localStorage === 'undefined') return;
+  try {
+    localStorage.setItem(ACTIVE_PRESET_STORAGE_KEY, key);
+  } catch {
+    // A blocked storage area must not prevent printing.
+  }
+}
+
+function clearActivePresetKey(): void {
+  if (typeof localStorage === 'undefined') return;
+  try {
+    localStorage.removeItem(ACTIVE_PRESET_STORAGE_KEY);
+  } catch {
+    // A blocked storage area must not prevent printing.
+  }
+}
+
+export function resolveActivePresetKey(storedKey: string | null, serverKeys: readonly string[]): string {
+  if (storedKey && (Object.hasOwn(PRESETS, storedKey) || serverKeys.includes(storedKey))) return storedKey;
+  return 'tj-108';
+}
+
 
 export const PRESETS = {
   'tj-108': {
@@ -119,6 +156,7 @@ export const DEFAULT_BARCODE_PRESET_SETTINGS: BarcodePresetSettings = {
   barcode_height: BARCODE_HEIGHT.MEDIUM,
   font_size: FONT_SIZE.MEDIUM,
   qty_mode: QTY_MODE.MULTIPLY,
+  media_tracking: MEDIA_TRACKING.CONTINUOUS,
   skip_count: 0,
   show_screen_border: true,
   zoom: 1,
@@ -336,7 +374,9 @@ function createBarcodeWorkspaceState() {
   const auth = useAuth();
   const { t } = useI18n();
   const queue = createBarcodeQueue(auth);
-  const [active, setActive] = createSignal({ key: 'tj-108', temporary: false, value: builtinDesign(PRESETS['tj-108']) });
+  const storedPresetKey = readActivePresetKey();
+  const initialPresetKey = resolveActivePresetKey(storedPresetKey, []);
+  const [active, setActive] = createSignal({ key: initialPresetKey, temporary: false, value: builtinDesign(PRESETS[initialPresetKey as keyof typeof PRESETS]) });
   const [editor, setEditor] = createSignal<DesignDraft>();
   const [statusMessage, setStatusMessage] = createSignal<StatusMessage | null>(null);
   const [isSaving, setIsSaving] = createSignal(false);
@@ -346,7 +386,7 @@ function createBarcodeWorkspaceState() {
   let deleting = false;
 
   const serverDesignsResult = createMemo(async () => {
-    if (!auth.hasPermission('design:read')) return { designs: [] as PageDesign[], error: null };
+    if (!auth.hasPermission(BARCODE_PAGE_GRANT) || !auth.hasPermission('design:read')) return { designs: [] as PageDesign[], error: null };
     const res = await getPageDesigns();
     return res.ok ? { designs: res.data.designs, error: null } : { designs: [] as PageDesign[], error: res.message };
   });
@@ -368,8 +408,24 @@ function createBarcodeWorkspaceState() {
   };
   const selectPreset = (key: string) => {
     const value = findDesign(key);
-    if (value) setActive({ key, temporary: false, value });
+    if (value) {
+      setActive({ key, temporary: false, value });
+      writeActivePresetKey(key);
+    }
   };
+
+  let restoredStoredPreset = false;
+  createEffect(
+    () => serverDesignsResult(),
+    (result) => {
+      if (restoredStoredPreset || !result) return;
+      restoredStoredPreset = true;
+      if (!storedPresetKey) return;
+      const key = resolveActivePresetKey(storedPresetKey, result.designs.map((design) => `${SERVER_PRESET_PREFIX}${design.id}`));
+      if (key === storedPresetKey) selectPreset(key);
+      else clearActivePresetKey();
+    },
+  );
 
   const draft = () => editor()?.value ?? active().value;
   const draftKey = () => editor()?.key ?? (active().key.startsWith(SERVER_PRESET_PREFIX) ? active().key : '');
@@ -535,6 +591,7 @@ function createBarcodeWorkspaceState() {
     symbology: () => active().value.settings.symbology,
     barcodeHeight: () => active().value.settings.barcode_height,
     fontSize: () => active().value.settings.font_size,
+    mediaTracking: () => active().value.settings.media_tracking,
     qtyMode: () => active().value.settings.qty_mode,
     skipCount: () => active().value.settings.skip_count,
     showScreenBorder: () => active().value.settings.show_screen_border,

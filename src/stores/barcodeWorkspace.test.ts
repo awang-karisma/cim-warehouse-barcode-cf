@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createDefaultLayout, deserializeLayout, serializeLayout } from './barcodeWorkspace';
+import { createDefaultLayout, deserializeLayout, resolveActivePresetKey, serializeLayout } from './barcodeWorkspace';
 
 describe('historical barcode layouts', () => {
   it('removes price while preserving every other valid element', () => {
@@ -13,4 +13,16 @@ describe('historical barcode layouts', () => {
     expect(deserializeLayout('[{"type":"price"}]', 30, 15)).toEqual(createDefaultLayout(30, 15));
     expect(createDefaultLayout(30, 15).find((element) => element.type === 'itemCode')?.w).toBeCloseTo(21.6);
   });
+
+describe('selected barcode preset persistence', () => {
+  it('restores built-ins and available server presets', () => {
+    expect(resolveActivePresetKey('tj-121', [])).toBe('tj-121');
+    expect(resolveActivePresetKey('server-7', ['server-7'])).toBe('server-7');
+  });
+
+  it('falls back to the default when the stored preset was deleted', () => {
+    expect(resolveActivePresetKey('server-7', ['server-8'])).toBe('tj-108');
+    expect(resolveActivePresetKey('missing', [])).toBe('tj-108');
+  });
+});
 });

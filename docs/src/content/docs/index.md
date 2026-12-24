@@ -1,23 +1,23 @@
 ---
 title: "Getting started"
-description: "Sign in to Warehouse Barcode and find the right guide for counting stock, printing labels or managing access."
+description: "Sign in to Warehouse Barcode and find the guide you need for counting stock, printing labels or managing access."
 ---
 
-Warehouse Barcode lets you count stock against an Excel snapshot and print barcode labels on sheets or rolls. You can also print labels without starting a count.
+Warehouse Barcode helps you count stock and print barcode labels. For a stock count, you load the expected stock from an Excel file, scan what is on the shelves, and download the results. You can also print labels on sticker sheets or label rolls without doing a stock count.
 
-## Choose a task
+## What do you want to do?
 
-- **Count stock:** [Open or import a session](./stock/sessions/), [record counts](./stock/counting/), then [check and export results](./stock/results/).
-- **Print labels:** [Build a queue](./labels/queue/), [choose a layout](./labels/design/) and [print a test sheet](./labels/printing/).
-- **Manage access:** [Approve accounts and assign roles](./access/).
-- **Run the app:** [Start locally](./setup/local/), [deploy to Cloudflare](./setup/cloudflare/) or [self-host with Docker](./setup/docker/).
+- **Count stock:** [Open or import a session](./stock/sessions/), [count the items](./stock/counting/), then [check and download the results](./stock/results/).
+- **Print labels:** [Add items to the print queue](./labels/queue/), [choose a label layout](./labels/design/), then [print a test sheet](./labels/printing/).
+- **Manage access:** [Approve new users and give them roles](./access/).
+- **Run the app:** [Run it on your computer](./setup/local/), [deploy it to Cloudflare](./setup/cloudflare/) or [host it yourself with Docker](./setup/docker/).
 
-## Sign in for a shift
+## Sign in
 
-1. Open the app address from your administrator, not this documentation site. Choose your work Google account.
-2. If you see **Approval Pending**, send your administrator the email shown and the workspace you need. After approval, select **Check Status Again**.
-3. Open the sidebar to find your workspace. On a phone, use the menu in the header. **Change language** switches the app between English and Bahasa Indonesia.
+1. Open the app link your administrator gave you. This documentation site is separate from the app. Sign in with your work Google account.
+2. If you see **Approval Pending**, your account is waiting for an administrator. Send them the email address shown on the screen and tell them which part of the app you need. After they approve you, select **Check Status Again**.
+3. Use the sidebar to move between workspaces. On a phone, tap the menu button at the top of the screen to open it. To switch between English and Bahasa Indonesia, use **Change language** in the top bar.
 
-Choose **Documentation** at the bottom of the app sidebar to open these guides in a new tab without leaving your workspace.
+To open these guides from the app, choose **Documentation** at the bottom of the sidebar. The guides open in a new tab, so you don't lose your place in the app.
 
-On a shared device, sign out from the avatar menu at the end of your shift.
+If other people use the same device, sign out when you finish. Click your profile picture in the top bar and choose **Sign Out**.

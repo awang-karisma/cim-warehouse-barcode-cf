@@ -1,48 +1,48 @@
 ---
 title: "Migrasi D1"
-description: "Tinjau dan terapkan perubahan skema D1 lokal, pengembangan, atau produksi tanpa salah memilih lingkungan."
+description: "Periksa dan terapkan perubahan database di lingkungan lokal, pengembangan, atau produksi tanpa tertukar."
 ---
 
-[Alur kerja Cloudflare](../cloudflare/) menjalankan migrasi tertunda sebelum menerapkan Worker. Docker menjalankannya saat aplikasi dimulai. Untuk migrasi manual, jalankan perintah dari direktori utama repositori dan periksa tujuan terlebih dahulu.
+Migrasi adalah berkas yang mengubah struktur database. [Alur kerja Cloudflare](../cloudflare/) menerapkan migrasi baru sebelum setiap penerapan, dan Docker menerapkannya setiap kali aplikasi dimulai. Untuk menjalankannya sendiri, bekerjalah dari folder utama repositori dan pastikan dulu database mana yang akan diubah.
 
-:::caution[Periksa ID basis data]
-`pnpm db:migrate:remote` menargetkan basis data **produksi** bawaan, bukan dev. Jika CI memakai `D1_DATABASE_ID`, pastikan entri yang sesuai di `wrangler.jsonc` menunjuk ke basis data yang sama sebelum menjalankan perintah dari komputer Anda.
+:::caution[Pastikan database yang akan diubah]
+`pnpm db:migrate:remote` mengubah database bawaan, yaitu **produksi**, bukan pengembangan. Jika CI mengatur `D1_DATABASE_ID`, pastikan `wrangler.jsonc` menunjuk ke database yang sama sebelum menjalankan perintah apa pun dari komputer Anda.
 :::
 
-## Lingkungan pengembangan
+## Database pengembangan
 
-Masuk dengan `pnpm exec wrangler login`. Tampilkan migrasi yang tertunda untuk `warehouse-barcode-dev`:
+Masuk dengan `pnpm exec wrangler login`. Tampilkan migrasi yang belum diterapkan ke `warehouse-barcode-dev`:
 
 ```sh wrap
 pnpm exec wrangler d1 migrations list DB --remote --env dev --config wrangler.jsonc
 ```
 
-Periksa daftar dan lanjutkan hanya jika Wrangler menampilkan basis data pengembangan yang benar:
+Periksa daftarnya. Terapkan migrasi hanya jika Wrangler menampilkan database pengembangan:
 
 ```sh wrap
 pnpm exec wrangler d1 migrations apply DB --remote --env dev --config wrangler.jsonc
 ```
 
-Ulangi perintah pertama untuk memastikan tidak ada migrasi yang tertunda.
+Jalankan lagi perintah daftar untuk memastikan tidak ada yang tersisa.
 
-## Pengembangan lokal
+## Database lokal
 
-Jalankan `pnpm db:migrate:local`. Perintah ini hanya mengubah basis data D1 lokal milik Wrangler.
+Jalankan `pnpm db:migrate:local`. Perintah ini hanya mengubah database di komputer Anda.
 
-## Lingkungan produksi
+## Database produksi
 
-Pastikan tersedia titik pemulihan. Tampilkan migrasi yang tertunda untuk `warehouse-barcode`:
+Pastikan Anda punya cadangan yang bisa dipulihkan. Tampilkan migrasi yang belum diterapkan ke `warehouse-barcode`:
 
 ```sh wrap
 pnpm exec wrangler d1 migrations list DB --remote --env prod --config wrangler.jsonc
 ```
 
-Periksa berkas dan terapkan pada waktu rilis yang disepakati:
+Periksa berkasnya, lalu terapkan pada jadwal rilis yang sudah direncanakan:
 
 ```sh wrap
 pnpm exec wrangler d1 migrations apply DB --remote --env prod --config wrangler.jsonc
 ```
 
-## Tambahkan perubahan skema
+## Tambahkan perubahan database
 
-Tambahkan berkas SQL dengan nomor berikutnya di `migrations/`. Jangan mengubah migrasi yang sudah diterapkan. Uji secara lokal lalu di dev. Sebagai contoh, `0002` menambahkan penyimpanan antrean cloud dan `0003` mengisi satuan katalog dari snapshot stok.
+Jangan pernah mengubah migrasi yang sudah diterapkan. Sebagai gantinya, tambahkan berkas SQL baru di `migrations/` dengan nomor berikutnya. Uji di komputer Anda, lalu di pengembangan. Contohnya, `0002` menambah penyimpanan untuk salinan cloud antrean cetak, dan `0003` mengisi satuan barang dari snapshot stok sebelumnya.

@@ -28,4 +28,5 @@ overrides:
 
 patchedDependencies:
   read-excel-file@9.3.25: patches/read-excel-file@9.3.25.patch
+  starlight-static-glossary@0.3.0: patches/starlight-static-glossary@0.3.0.patch
   write-excel-file@4.1.8: patches/write-excel-file@4.1.8.patch

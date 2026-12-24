@@ -22,6 +22,23 @@ export default defineConfig({
     globals: false,
     setupFiles: ['./vitest-setup.ts'],
     environment: 'node',
-    include: ['src/**/*.test.ts'],
+    projects: [
+      {
+        extends: true,
+        test: { name: 'unit', include: ['src/**/*.test.ts'] },
+      },
+      {
+        extends: true,
+        resolve: { conditions: ['browser', 'development'] },
+        ssr: {
+          resolve: {
+            conditions: ['browser', 'development'],
+            externalConditions: ['browser', 'development'],
+          },
+          noExternal: true,
+        },
+        test: { name: 'opname-ui', include: ['src/pages/LocalOpname.ui-test.ts'] },
+      },
+    ],
   },
 });

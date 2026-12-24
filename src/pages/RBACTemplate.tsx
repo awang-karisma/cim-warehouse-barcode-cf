@@ -41,17 +41,23 @@ import type { WarehouseResult } from '~/types';
 
 type Verb =
   | 'read'
+  | 'read-all'
   | 'create'
   | 'update'
   | 'delete'
+  | 'delete-all'
+  | 'override-lock'
   | 'write'
   | 'review'
   | 'export';
 const ALL_VERBS: Verb[] = [
   'read',
+  'read-all',
   'create',
   'update',
   'delete',
+  'delete-all',
+  'override-lock',
   'write',
   'review',
   'export',
@@ -123,16 +129,19 @@ export const RBACTemplate: Component = () => {
   const getVerbIcon = (verb: Verb) => {
     switch (verb) {
       case 'read':
+      case 'read-all':
       case 'review':
         return <IconEye class="size-3.5" />;
       case 'create':
         return <IconPlus class="size-3.5" />;
       case 'update':
       case 'write':
+      case 'override-lock':
         return <IconPencil class="size-3.5" />;
       case 'export':
         return <IconDownload class="size-3.5" />;
       case 'delete':
+      case 'delete-all':
         return <IconTrash class="size-3.5" />;
     }
   };
