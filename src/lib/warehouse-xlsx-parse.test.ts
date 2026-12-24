@@ -142,7 +142,7 @@ describe('parseWarehouseWorkbook & buildExportWorkbookBlob', () => {
     const base = await makeWorkbookBytes([
       HEADERS,
       ['1', 'Barang Satu', '000123', 1, 'UNIT', 9],
-      ['2', 'Barang Dua', 'CIM-002', 2, 'PCS', '15.250000'],
+      ['2', 'Barang Dua', 'CIM-002', '15.250000', 'PCS', 2],
     ]);
 
     const rich = patchZipXml(base, (files) => {
@@ -159,7 +159,7 @@ describe('parseWarehouseWorkbook & buildExportWorkbookBlob', () => {
     expect(parsed.rowCount).toBe(2);
     const lines = (await parsed.rows.text()).trim().split('\n').map((l) => JSON.parse(l));
     expect(lines).toEqual([
-      { item_code: '000123', item_name: 'Barang Satu', unit: 'UNIT', expected_qty: '9' },
+      { item_code: '000123', item_name: 'Barang Satu', unit: 'UNIT', expected_qty: '1' },
       { item_code: 'CIM-002', item_name: 'Barang Dua', unit: 'PCS', expected_qty: '15.25' },
     ]);
   });
@@ -174,8 +174,8 @@ describe('parseWarehouseWorkbook & buildExportWorkbookBlob', () => {
     );
   });
 
-  it('rejects formulas in B, C, E, and F on data rows', async () => {
-    for (const colLetter of ['B', 'C', 'E', 'F'] as const) {
+  it('rejects formulas in mapped stock columns', async () => {
+    for (const colLetter of ['B', 'C', 'D', 'E'] as const) {
       const base = await makeWorkbookBytes([
         HEADERS,
         ['1', 'Barang Satu', 'SKU-1', 1, 'PCS', 9],
@@ -192,7 +192,7 @@ describe('parseWarehouseWorkbook & buildExportWorkbookBlob', () => {
         );
       });
       await expect(parseWarehouseWorkbook(withFormula)).rejects.toThrow(
-        /row 2 column [BCEF].*Paste Values/,
+        /row 2 column [BCDE].*Paste Values/,
       );
     }
   });
@@ -205,6 +205,21 @@ describe('parseWarehouseWorkbook & buildExportWorkbookBlob', () => {
     const sheet = await readExcelSheet(bytes, 'Daftar Gudang');
     const result = serializeStockRows(sheet, 3, { unit: 1, expected_qty: 2, item_code: 3, item_name: 4 });
     expect(await result.rows.text()).toBe('{"item_code":"000123","item_name":"Test SKU","unit":"PCS","expected_qty":"9.125"}\n');
+  });
+
+  it('ignores lookup-only rows but validates partial items at their original row numbers', async () => {
+    const rows = [
+      ['Kode Barang', 'Nama Merek Barang'],
+      ['A', 'Brand', 'No.', 'Nama Barang', 'Kode Barang', 'Merk Barang', 'Kuantitas', 'Satuan'],
+      ['B', 'Brand', 1, 'Widget', '000123', 'Brand', -3, 'PCS'],
+      ['C', 'Brand'],
+    ];
+    const sheet = await readExcelSheet(await makeWorkbookBytes(rows), 'Daftar Gudang');
+    const { suggestions } = discoverColumns(sheet, 2, 'opname');
+    const result = serializeStockRows(sheet, 2, suggestions);
+    expect(await result.rows.text()).toBe('{"item_code":"000123","item_name":"Widget","unit":"PCS","expected_qty":"-3"}\n');
+    const partial = await readExcelSheet(await makeWorkbookBytes([...rows, ['D', 'Brand', 2, 'Missing code']]), 'Daftar Gudang');
+    expect(() => serializeStockRows(partial, 2, suggestions)).toThrow(/row 5 column E.*Required/);
   });
 
   it('rejects case/trim duplicate item codes', async () => {

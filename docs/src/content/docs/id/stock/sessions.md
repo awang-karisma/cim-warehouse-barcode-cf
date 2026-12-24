@@ -56,6 +56,7 @@ Anda memerlukan izin **Stok Opname → Impor & Hitung** dan akses melihat sesi. 
 
 1. Pilih **Impor snapshot gudang**. Isi nama gudang serta tanggal dan jam data stok tersebut, bukan waktu Anda mengunggah berkas.
 2. Pilih berkas. Untuk laporan Accurate yang dikenali, periksa gudang, batas waktu dan Referensi Pelacakan jika ada. Untuk format lain, pilih lembar kerja dan baris judul, lalu cocokkan setiap kolom isian dengan kolom yang sesuai di berkas.
+   Untuk **Daftar Gudang**, gunakan **Kuantitas** sebagai stok sistem, bukan **Stok dapat dijual**. Jika ada tabel referensi merek di samping daftar stok, pilih baris judul dan kolom **Kode Barang** dari daftar stok. Baris yang hanya berisi data di kolom yang tidak dipetakan akan diabaikan.
 3. Periksa contoh data. Jika `000781` tampil sebagai `781`, angka nol di depannya sudah hilang di Excel. Ketik ulang kode lengkap sebagai teks di Excel, lalu muat ulang berkas. Mengubah format sel menjadi teks saja tidak akan mengembalikan angka nol yang hilang.
 4. Pilih **Impor snapshot**. Pastikan sesi baru menampilkan gudang dan jumlah barang yang benar, lalu [mulai menghitung](../counting/).
 

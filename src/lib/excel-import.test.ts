@@ -10,7 +10,7 @@ describe('Excel worksheet inspection', () => {
       [],
       ['SKU', 'Item Name', 'Kuantitas', 'Stok dapat dijual', 'Unit'].map((value) => ({ value, type: String })),
       [],
-      [{ value: '000123', type: String }, { value: 'Widget', type: String }, null, { value: 9.125, type: Number }, { value: 'Pcs', type: String }],
+      [{ value: '000123', type: String }, { value: 'Widget', type: String }, { value: 9.125, type: Number }, { value: 0, type: Number }, { value: 'Pcs', type: String }],
     ];
     const input = await writeXlsxFile([{ sheet: 'First', data: first }, { sheet: 'Second', data: second }]).toBlob();
     expect(await workbookSheetNames(input)).toEqual(['First', 'Second']);
@@ -22,14 +22,14 @@ describe('Excel worksheet inspection', () => {
         { column: 3, heading: 'Kuantitas' }, { column: 4, heading: 'Stok dapat dijual' },
         { column: 5, heading: 'Unit' },
       ],
-      suggestions: { item_code: 1, item_name: 2, expected_qty: 4, unit: 5 },
+      suggestions: { item_code: 1, item_name: 2, expected_qty: 3, unit: 5 },
     });
     expect(sheet.rows[4][0]).toBe('000123');
-    expect(sheet.rows[4][3]).toEqual({ raw: '9.125' });
+    expect(sheet.rows[4][2]).toEqual({ raw: '9.125' });
   });
 
-  it('does not suggest ambiguous headings or quantity for stock', async () => {
-    const input = await writeXlsxFile([['SKU', 'SKU', 'Quantity'].map((value) => ({ value, type: String }))]).toBlob();
+  it('does not suggest ambiguous headings or sellable stock as the total', async () => {
+    const input = await writeXlsxFile([['SKU', 'SKU', 'Quantity', 'Stok dapat dijual'].map((value) => ({ value, type: String }))]).toBlob();
     const [name] = await workbookSheetNames(input);
     expect(discoverColumns(await readExcelSheet(input, name), 1, 'opname').suggestions).toEqual({});
   });

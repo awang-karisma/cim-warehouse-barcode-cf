@@ -56,6 +56,7 @@ You need **Stock Opname → Import & Count** and session visibility. For other E
 
 1. Choose **Import warehouse snapshot**. Enter the warehouse name and the date and time the stock figures are from, not the time you upload the file.
 2. Select the file. For a recognized Accurate report, review the selected warehouse, cutoff and optional Tracking Reference. For other formats, select the worksheet and header row, then match each field to the right column.
+   For **Daftar Gudang**, use **Kuantitas** for expected quantity, not **Stok dapat dijual**. If a brand lookup sits next to the stock list, select the stock list's header row and **Kode Barang** column. Rows with data only in unmapped columns are ignored.
 3. Check the sample rows. If `000781` shows as `781`, the leading zeros were lost in Excel. Type the full code again as text in Excel and reload the file. Changing the cell format to text won't bring back the missing zeros.
 4. Choose **Import snapshot**. Check that the new session shows the right warehouse and number of items, then [start counting](../counting/).
 
