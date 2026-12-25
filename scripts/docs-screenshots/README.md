@@ -272,8 +272,16 @@ what is missing (`seedPlan`). A seeded Data Usaha gets no new record; an
 interrupted seed finishes what it left out. Never change a `SEED_RECORDS` text:
 the seed would no longer recognise its records and add them again.
 
-While seeding, the request guard lets a write through only when it names the
-docs Data Usaha's session (`_dsi`); captures before and after abort every write.
+The request guard (`isWriteRequest`, `allowRequest` in `accurate.ts`) is an
+allow-list: every non-GET request is a write unless it is one of the Accurate
+read endpoints in `READ_ENDPOINTS` (module definitions, lists and lookups,
+dashboard, report output, reading an Excel file into an unsaved form). Requests
+to other sites (analytics) count as writes too. While seeding, a write goes
+through only when it names the docs Data Usaha's session (`_dsi`); during
+captures every write is aborted. When a screen breaks because Accurate moved to
+a new read endpoint, add that path to `READ_ENDPOINTS` (and its test) only after
+checking it changes nothing. Creating the empty docs Data Usaha
+(`createDocsDataUsaha`) is the only write before the guard starts.
 A failed seed skips every Accurate entry with
 `seeding the docs Data Usaha failed (…)` and never fails the build.
 
@@ -306,7 +314,8 @@ from `main()` in `capture.ts` after the app entries):
 3. Opens that card only, checks that Accurate's header names the docs Data
    Usaha, and closes it otherwise.
 4. Seeds it if anything is missing (see above), the only time it saves.
-5. Aborts every save, delete, import or process request from then on, opens each
+5. Aborts every write request (any non-GET request that is not a known read)
+   from then on, opens each
    entry's module in a fresh page, runs its steps and captures it below the top
    bar, with the account holder's name and email painted over.
 

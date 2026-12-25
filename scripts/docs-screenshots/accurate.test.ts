@@ -94,22 +94,61 @@ describe('classifyLogin', () => {
 });
 
 describe('isWriteRequest', () => {
-  it('blocks Accurate save, delete and process calls', () => {
-    expect(isWriteRequest('POST', 'https://odin.accurate.id/accurate/api/stock-opname-order/save.do')).toBe(true);
-    expect(isWriteRequest('POST', 'https://odin.accurate.id/accurate/api/stock-opname-order/delete.do')).toBe(true);
-    expect(isWriteRequest('POST', 'https://odin.accurate.id/accurate/api/stock-opname-order/process-opname.do')).toBe(true);
+  const odin = (path: string) => `https://odin.accurate.id/accurate/${path}`;
+
+  it('treats every non-GET request as a write unless it is a known read endpoint', () => {
+    expect(isWriteRequest('POST', odin('api/stock-opname-order/save.do'))).toBe(true);
+    expect(isWriteRequest('POST', odin('inventory/bg-save-stock-opname-order.do'))).toBe(true);
+    expect(isWriteRequest('POST', odin('report/memorize-report.do'))).toBe(true);
+    // Names the old deny-list never knew: unknown means write.
+    expect(isWriteRequest('POST', odin('update-global-search.do'))).toBe(true);
+    expect(isWriteRequest('POST', odin('company/save-data-setup.do'))).toBe(true);
+    expect(isWriteRequest('POST', odin('inventory/frobnicate-item.do'))).toBe(true);
+    expect(isWriteRequest('PUT', odin('inventory/search-item.do'))).toBe(true);
+    expect(isWriteRequest('DELETE', odin('inventory/item.do'))).toBe(true);
   });
 
-  it('blocks Accurate imports, uploads and memorized reports', () => {
-    expect(isWriteRequest('POST', 'https://odin.accurate.id/accurate/inventory/execute-import-item.do')).toBe(true);
-    expect(isWriteRequest('POST', 'https://odin.accurate.id/accurate/data-import/upload.do')).toBe(true);
-    expect(isWriteRequest('POST', 'https://odin.accurate.id/accurate/report/memorize-report.do')).toBe(true);
-    expect(isWriteRequest('POST', 'https://odin.accurate.id/accurate/inventory/bg-save-stock-opname-order.do')).toBe(true);
+  it('treats non-GET requests to other sites (analytics, tracking) as writes', () => {
+    expect(isWriteRequest('POST', 'https://www.google.com/g/collect')).toBe(true);
+    expect(isWriteRequest('POST', 'https://accurate.id/cdn-cgi/rum')).toBe(true);
+    expect(isWriteRequest('POST', 'https://evil.example/accurate/inventory/search-item.do')).toBe(true);
   });
 
-  it('lets screens load', () => {
-    expect(isWriteRequest('POST', 'https://odin.accurate.id/accurate/api/stock-opname-order/list.do')).toBe(false);
-    expect(isWriteRequest('GET', 'https://odin.accurate.id/accurate/api/stock-opname-order/detail.do?id=1')).toBe(false);
+  it('lets GET requests through', () => {
+    expect(isWriteRequest('GET', odin('api/stock-opname-order/detail.do?id=1'))).toBe(false);
+    expect(isWriteRequest('HEAD', odin('init.do'))).toBe(false);
+  });
+
+  it('lets the read endpoints the capture loads screens, lists, lookups and reports with through', () => {
+    for (const path of [
+      'init.do',
+      'dashboard.do',
+      'widget/sales-widget.do',
+      'company/news-page.do',
+      'company/data-setup.do',
+      'company/set-time-zone-offset.do',
+      'inventory/search-item.do',
+      'inventory/search-due-stock-opname-order.do',
+      'inventory/init-stock-opname-order.do',
+      'inventory/stock-opname-order.do',
+      'inventory/stock-opname-result.do',
+      'inventory/detail-stock-opname-order.do',
+      'company/access-privilege.do',
+      'inventory/create-detail-item-list-opname-order.do',
+      'report/search-report.do',
+      'report/report.do',
+      'report/report-input.do',
+      'report/report-modify.do',
+      'dynamic-filter.do',
+    ]) {
+      expect(isWriteRequest('POST', odin(path)), path).toBe(false);
+    }
+    expect(isWriteRequest('POST', 'https://odin-report.accurate.id/accurate/report/bg-execute-report.do')).toBe(false);
+  });
+
+  it('lets an Excel file be read into an unsaved form', () => {
+    expect(isWriteRequest('POST', odin('inventory/item-list-from-excel.do'))).toBe(false);
+    expect(isWriteRequest('POST', odin('inventory/item-properties-from-excel.do'))).toBe(false);
   });
 });
 
@@ -139,6 +178,17 @@ describe('allowRequest', () => {
 
   it('lets screens load while capturing', () => {
     expect(allowRequest('POST', 'https://odin.accurate.id/accurate/inventory/search-item.do', 'keywords=', { seeding: false, dsi: docs })).toBe(true);
+  });
+
+  it('aborts an unknown non-GET request while capturing, even one naming the docs Data Usaha', () => {
+    expect(allowRequest('POST', 'https://odin.accurate.id/accurate/update-global-search.do', docsBody, { seeding: false, dsi: docs })).toBe(false);
+  });
+
+  it('lets the seed read through any list, and write when it names the docs Data Usaha', () => {
+    const seeding = { seeding: true, dsi: docs };
+    expect(allowRequest('POST', 'https://odin.accurate.id/accurate/inventory/search-warehouse.do', docsBody, seeding)).toBe(true);
+    expect(allowRequest('POST', 'https://odin.accurate.id/accurate/inventory/execute-import-item.do', docsBody, seeding)).toBe(true);
+    expect(allowRequest('POST', 'https://www.google.com/g/collect', '', seeding)).toBe(false);
   });
 });
 

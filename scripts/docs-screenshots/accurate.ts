@@ -89,11 +89,47 @@ export function classifyLogin(state: LoginState): LoginOutcome {
   return { ok: false, reason: `Accurate login did not finish (still on ${url.pathname})` };
 }
 
-/** Requests that would change Accurate data; the capture aborts them. */
+/**
+ * Accurate's read endpoints: the non-GET requests the captured screens load
+ * their modules, lists, lookups, dashboard and reports with (observed in a
+ * capture run of every Accurate entry). Paths on an Accurate host
+ * (`*.accurate.id`); everything not listed here counts as a write, including
+ * update-global-search.do (recently used menus), which the screens do without.
+ */
+const READ_ENDPOINTS: readonly RegExp[] = [
+  // Start page: session, dashboard and its widgets, news, chat badge.
+  /^\/accurate\/(init|dashboard|latest-chat|dynamic-filter)\.do$/,
+  /^\/accurate\/widget\/[a-z-]+-widget\.do$/,
+  /^\/accurate\/company\/(news-page|data-setup)\.do$/,
+  // The browser's time zone for this login session (no Data Usaha record):
+  // Accurate opens no module without it.
+  /^\/accurate\/company\/set-time-zone-offset\.do$/,
+  // Lists and lookups (search-item, …), module definitions (init-…) and an opened record (detail-…).
+  /^\/accurate\/[a-z]+\/(search|init|detail)-[a-z-]+\.do$/,
+  // Opening the Stock Opname and Hak Akses modules (saving is save-…/bg-save-…).
+  /^\/accurate\/inventory\/stock-opname-(order|result)\.do$/,
+  /^\/accurate\/company\/access-privilege\.do$/,
+  // Opening a saved Perintah Stok Opname: Accurate builds its Rincian/selisih
+  // list from the order (body: orderId only). The order screens need it.
+  /^\/accurate\/inventory\/create-detail-item-list-opname-order\.do$/,
+  // Reports: parameters, output, the Modifikasi dialog (opened, never saved) and background execution.
+  /^\/accurate\/report\/(report|report-input|report-modify|bg-execute-report)\.do$/,
+  /^\/accurate\/company\/bg-proc-response\.do$/,
+  // Impor dari Excel into an unsaved form: Accurate reads the workbook and returns the rows.
+  /^\/accurate\/inventory\/(item-list|item-properties)-from-excel\.do$/,
+];
+
+/**
+ * Requests that could change data; the capture aborts them. An allow-list:
+ * every non-GET request is a write unless it is a READ_ENDPOINTS path on an
+ * Accurate host, so an unknown Accurate action is blocked, not let through.
+ */
 export function isWriteRequest(method: string, url: string): boolean {
   if (method === 'GET' || method === 'HEAD' || method === 'OPTIONS') return false;
-  const action = new URL(url).pathname.split('/').pop() ?? '';
-  return /save|delete|process|import|upload|memorize|approve|void|close|duplicate/i.test(action);
+  if (method !== 'POST') return true;
+  const { hostname, pathname } = new URL(url);
+  if (hostname !== 'accurate.id' && !hostname.endsWith('.accurate.id')) return true;
+  return !READ_ENDPOINTS.some((endpoint) => endpoint.test(pathname));
 }
 
 /** The Data Usaha session ids (`_dsi`) a request names, in its URL, form body or multipart body. */
@@ -269,8 +305,10 @@ async function runSession(
     const app = await openDocsDataUsaha(context, account, settings.dataUsaha);
     if (typeof app === 'string') return skipAll(app);
 
-    // From here on, nothing may change Accurate data: abort every write request,
-    // except the seed's own writes to this, the docs, Data Usaha.
+    // From here on, nothing may change Accurate data: abort every write request
+    // (any non-GET request that is not a known read, isWriteRequest), except the
+    // seed's own writes to this, the docs, Data Usaha. Before this point the
+    // only write is createDocsDataUsaha.
     const guard: WriteGuardState = { seeding: false, dsi: new URL(app.url()).searchParams.get('_dsi') ?? '' };
     await context.route('**/*', (route) => {
       const request = route.request();
@@ -393,22 +431,34 @@ async function dataUsahaNames(page: Page): Promise<string[]> {
 async function ensureDocsDataUsaha(page: Page, name: string): Promise<'ok' | string> {
   let count = (await dataUsahaNames(page)).filter((candidate) => candidate === name).length;
   if (count === 0) {
-    console.log(`Accurate: creating the docs Data Usaha "${name}"`);
-    await page.locator('.btn-create-db').click();
-    const dialog = page.locator('#databaseDialog');
-    await dialog.getByText('Accurate Online', { exact: true }).click();
-    await dialog.getByRole('button', { name: 'Selanjutnya' }).click();
-    await dialog.locator('#companyName').fill(name);
-    await dialog.locator('#alias').fill(name);
-    for (const [field, value] of Object.entries(NEW_DATA_USAHA)) await dialog.locator(`#${field}`).selectOption(value);
-    await dialog.getByRole('button', { name: 'Buat Data Usaha' }).click();
-    await page.getByText(`Data Usaha "${name}" berhasil disimpan`).waitFor({ timeout: 60_000 });
-    await page.reload({ waitUntil: 'load' });
+    await createDocsDataUsaha(page, name);
     count = (await dataUsahaNames(page)).filter((candidate) => candidate === name).length;
   }
   if (count === 0) return `the docs Data Usaha "${name}" could not be created`;
   if (count > 1) return `the account has ${count} Data Usaha named "${name}"; refusing to guess which is the docs one`;
   return 'ok';
+}
+
+/**
+ * The only write before the request guard is on: creating the empty docs Data
+ * Usaha on the account's Data Usaha list (account.accurate.id), with the docs
+ * name only, called only when no Data Usaha has that name. The guard cannot cover
+ * it, because it starts once that Data Usaha is opened (it needs its `_dsi`).
+ * Everything else before the guard is the login and opening the list.
+ */
+async function createDocsDataUsaha(page: Page, name: string) {
+  if (!name.startsWith(DOCS_NAME_PREFIX)) throw new Error(`refusing to create a Data Usaha named "${name}"`);
+  console.log(`Accurate: creating the docs Data Usaha "${name}"`);
+  await page.locator('.btn-create-db').click();
+  const dialog = page.locator('#databaseDialog');
+  await dialog.getByText('Accurate Online', { exact: true }).click();
+  await dialog.getByRole('button', { name: 'Selanjutnya' }).click();
+  await dialog.locator('#companyName').fill(name);
+  await dialog.locator('#alias').fill(name);
+  for (const [field, value] of Object.entries(NEW_DATA_USAHA)) await dialog.locator(`#${field}`).selectOption(value);
+  await dialog.getByRole('button', { name: 'Buat Data Usaha' }).click();
+  await page.getByText(`Data Usaha "${name}" berhasil disimpan`).waitFor({ timeout: 60_000 });
+  await page.reload({ waitUntil: 'load' });
 }
 
 /** Opens only the Data Usaha whose name is exactly `name`, and checks Accurate opened that one. */
