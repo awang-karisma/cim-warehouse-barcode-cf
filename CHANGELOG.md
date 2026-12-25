@@ -1,3 +1,9 @@
+## [0.4.0-dev.2](https://github.com/awang-karisma/cim-warehouse-barcode-cf/compare/v0.4.0-dev.1...v0.4.0-dev.2) (2026-12-25)
+
+### Features
+
+* **docs:** commit the docs screenshots, refreshing only changed pictures ([5c985bc](https://github.com/awang-karisma/cim-warehouse-barcode-cf/commit/5c985bc628e0e5bd3d5116c6e7b999938e3cc91c))
+
 ## [0.4.0-dev.1](https://github.com/awang-karisma/cim-warehouse-barcode-cf/compare/v0.3.1-dev.2...v0.4.0-dev.1) (2026-12-25)
 
 ### Features
