@@ -1,7 +1,7 @@
 // `pnpm docs:screenshots`: captures every capture-list entry into the gitignored
 // screenshot folder and prints a captured/skipped report. A skipped screenshot is
 // a warning, never a failure: the docs then render without that image.
-import { mkdirSync, rmSync } from 'node:fs';
+import { appendFileSync, mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Browser, Page } from 'playwright';
@@ -102,17 +102,33 @@ function firstLine(error: unknown): string {
   return (error instanceof Error ? error.message : String(error)).split('\n')[0].trim();
 }
 
+// In GitHub Actions a warning becomes a workflow annotation, and the report also
+// goes to the job summary (Actions shows only the first 10 annotations per step).
+const inGitHubActions = process.env.GITHUB_ACTIONS === 'true';
+
+function warn(message: string) {
+  if (!inGitHubActions) return console.warn(`warning: ${message}`);
+  const escaped = message.replaceAll('%', '%25').replaceAll('\r', '%0D').replaceAll('\n', '%0A');
+  console.warn(`::warning title=Docs screenshots::${escaped}`);
+}
+
 function report(results: Result[]) {
   const skipped = results.filter((result) => result.skipped);
+  const summary = `docs screenshots: ${results.length - skipped.length} captured, ${skipped.length} skipped`;
   for (const result of results) {
-    if (result.skipped) console.warn(`warning: skipped screenshot ${result.file}: ${result.skipped}`);
+    if (result.skipped) warn(`skipped screenshot ${result.file}: ${result.skipped}`);
     else console.log(`captured screenshot ${result.file}`);
   }
-  console.log(`docs screenshots: ${results.length - skipped.length} captured, ${skipped.length} skipped`);
+  console.log(summary);
+  const summaryFile = process.env.GITHUB_STEP_SUMMARY;
+  if (inGitHubActions && summaryFile) {
+    const lines = skipped.map((result) => `- \`${result.file}\`: ${result.skipped}`);
+    appendFileSync(summaryFile, [`### ${summary}`, '', ...lines, ''].join('\n'));
+  }
 }
 
 try {
   report(await main());
 } catch (error) {
-  console.warn(`warning: docs screenshots skipped: ${firstLine(error)}`);
+  warn(`docs screenshots skipped: ${firstLine(error)}`);
 }

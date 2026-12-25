@@ -34,12 +34,9 @@ jobs:
       - name: Run unit tests
         run: pnpm test --run
 
-      - name: Verify production build (PR)
-        if: github.event_name == 'pull_request'
-        run: pnpm build
-
+  # Runs alongside verify: docs needs the planned version before tests finish.
+  # image and deploy still require verify.
   plan:
-    needs: verify
     if: >-
       github.event_name != 'pull_request' &&
       (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/dev') &&
@@ -64,9 +61,47 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.REPOSITORY_PUSH_ACCESS || github.token }}
         run: node scripts/release.mjs plan
 
+  # Screenshots and the Astro docs, built once and shipped by both image and
+  # deploy (artifact "docs", passed to them via DOCS_PREBUILT_DIR / the Docker
+  # build context). Pull requests: app screenshots only, package version.
+  # Releases: the planned version. A skipped screenshot is a warning; a failed
+  # Astro build fails this job and so stops image and deploy.
+  docs:
+    name: Screenshots & docs
+    needs: plan
+    if: >-
+      !cancelled() &&
+      (github.event_name == 'pull_request' || (needs.plan.result == 'success' && needs.plan.outputs.version != ''))
+    runs-on: ubuntu-latest
+    env:
+      APP_VERSION: ${{ needs.plan.outputs.version }}
+      # Release-only capture settings (e.g. Accurate credentials) go here,
+      # guarded by github.event_name != 'pull_request'.
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+      - name: Install Chromium for screenshots
+        # A missing browser only skips the screenshots (with warnings).
+        continue-on-error: true
+        run: pnpm exec playwright install --with-deps chromium
+      - name: Capture screenshots and build docs
+        run: pnpm docs:build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: docs
+          path: public/docs/
+          if-no-files-found: error
+          retention-days: 7
+          overwrite: true
+      - name: Verify production build (PR)
+        if: github.event_name == 'pull_request'
+        env:
+          DOCS_PREBUILT_DIR: public/docs
+        run: pnpm build
+
   image:
     name: Stage Docker image by digest
-    needs: plan
+    needs: [verify, plan, docs]
     if: needs.plan.outputs.version != ''
     runs-on: ubuntu-latest
     permissions:
@@ -77,6 +112,11 @@ jobs:
       digest: ${{ steps.build.outputs.digest }}
     steps:
       - uses: actions/checkout@v4
+      # The Dockerfile uses prebuilt-docs/ from the build context when present.
+      - uses: actions/download-artifact@v4
+        with:
+          name: docs
+          path: prebuilt-docs
       - id: meta
         run: echo "image=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
       - uses: docker/setup-qemu-action@v3
@@ -108,7 +148,7 @@ jobs:
 
   deploy:
     name: Deploy Worker (${{ needs.plan.outputs.target }})
-    needs: [plan, image]
+    needs: [verify, plan, docs, image]
     runs-on: ubuntu-latest
     environment: ${{ needs.plan.outputs.target }}
     env:
@@ -118,6 +158,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup
+      - uses: actions/download-artifact@v4
+        with:
+          name: docs
+          path: prebuilt-docs
       - name: Configure environment overrides
         env:
           OVERRIDE_D1_ID: ${{ vars.D1_DATABASE_ID }}
@@ -159,6 +203,7 @@ jobs:
       - name: Build application with semver
         env:
           CLOUDFLARE_ENV: ${{ needs.plan.outputs.target }}
+          DOCS_PREBUILT_DIR: prebuilt-docs
         run: pnpm build
 
       - name: Apply D1 migrations
@@ -269,9 +314,9 @@ jobs:
 
   release-pr:
     name: Maintain dev → main PR
-    needs: [plan, publish]
+    needs: [verify, plan, publish]
     if: >-
-      !cancelled() && github.ref == 'refs/heads/dev' && needs.plan.result == 'success' &&
+      !cancelled() && github.ref == 'refs/heads/dev' && needs.verify.result == 'success' && needs.plan.result == 'success' &&
       (needs.plan.outputs.version == '' || needs.publish.result == 'success')
     runs-on: ubuntu-latest
     permissions:

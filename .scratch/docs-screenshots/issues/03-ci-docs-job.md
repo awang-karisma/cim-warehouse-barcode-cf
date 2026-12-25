@@ -4,12 +4,12 @@
 
 **Blocked by:** 01 (First app screenshot, end to end)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] `plan` no longer depends on `verify`; `image` and `deploy` still require `verify` to pass
-- [ ] `pnpm build` skips its docs step when prebuilt docs are supplied; `deploy` uses that
-- [ ] The Dockerfile uses prebuilt docs from its build context when present, and builds docs without screenshots (with a warning) when absent; the build stage gains no browser
-- [ ] A skipped screenshot is a job warning; a failed Astro build fails `docs` and stops `image` and `deploy`
-- [ ] The docs header shows the planned release version on dev/main releases
-- [ ] Skipped-capture report appears as CI warnings
-- [ ] Self-hosting and local-development docs updated (EN and ID) for the prebuilt-docs behaviour
+- [x] `plan` no longer depends on `verify`; `image` and `deploy` still require `verify` to pass
+- [x] `pnpm build` skips its docs step when prebuilt docs are supplied; `deploy` uses that
+- [x] The Dockerfile uses prebuilt docs from its build context when present, and builds docs without screenshots (with a warning) when absent; the build stage gains no browser
+- [x] A skipped screenshot is a job warning; a failed Astro build fails `docs` and stops `image` and `deploy`
+- [x] The docs header shows the planned release version on dev/main releases
+- [x] Skipped-capture report appears as CI warnings
+- [x] Self-hosting and local-development docs updated (EN and ID) for the prebuilt-docs behaviour

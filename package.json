@@ -5,7 +5,8 @@
   "type": "module",
   "scripts": {
     "dev": "pnpm --dir docs build && vite",
-    "build": "pnpm docs:screenshots && pnpm --dir docs build && vite build",
+    "build": "pnpm docs:build && vite build",
+    "docs:build": "node scripts/docs-build.ts",
     "docs:screenshots": "node scripts/docs-screenshots/capture.ts",
     "preview": "vite preview",
     "deploy": "pnpm build && wrangler deploy",

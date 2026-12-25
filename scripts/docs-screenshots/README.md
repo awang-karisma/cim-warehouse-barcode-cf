@@ -115,10 +115,13 @@ script. See `.scratch/docs-screenshots/issues/02-mock-dataset-and-app-seed.md`.
 
 ## CI
 
-The CI `docs` job runs the capture and the docs build alongside the tests and
-reports skipped screenshots as job warnings. See
-`.scratch/docs-screenshots/issues/03-ci-docs-job.md` and
-`.github/workflows/ci-deploy.yml`.
+The CI `docs` job in `.github/workflows/ci-deploy.yml` runs `pnpm docs:build`
+(capture, then the Astro build) alongside the tests and uploads the result as
+the `docs` artifact. Skipped screenshots show as job annotations and in the job
+summary. On pull requests download that artifact to check your images; it
+holds app screenshots only. On releases `deploy` and `image` reuse it: they set
+`DOCS_PREBUILT_DIR` or put it in `prebuilt-docs/`, so `pnpm build` and the
+Dockerfile skip the capture.
 
 ## Consistency test
 
