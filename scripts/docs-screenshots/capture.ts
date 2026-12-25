@@ -14,6 +14,7 @@ import {
   type DocsLanguage,
 } from '../../docs/src/screenshots.ts';
 import { startLocalApp, type LocalApp } from './local-app.ts';
+import { seedApp, type StorageState } from './seed-app.ts';
 
 const REPO_ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const OUTPUT_DIR = join(REPO_ROOT, SCREENSHOT_DIR);
@@ -48,10 +49,16 @@ async function main(): Promise<Result[]> {
   let app: LocalApp | undefined;
   try {
     app = await startLocalApp(REPO_ROOT);
+    let storageState: StorageState;
+    try {
+      storageState = await seedApp(browser, app.url);
+    } catch (error) {
+      return skipAll(`the mock data could not be loaded (${firstLine(error)})`);
+    }
     const results: Result[] = [];
     for (const { entry, lang, file } of shots) {
       try {
-        await captureApp(browser, app.url, entry, lang, join(OUTPUT_DIR, file));
+        await captureApp(browser, app.url, storageState, entry, lang, join(OUTPUT_DIR, file));
         results.push({ file });
       } catch (error) {
         results.push({ file, skipped: `capture failed (${firstLine(error)})` });
@@ -66,8 +73,8 @@ async function main(): Promise<Result[]> {
   }
 }
 
-async function captureApp(browser: Browser, baseUrl: string, entry: AppScreenshot, lang: DocsLanguage, path: string) {
-  const context = await browser.newContext({ viewport: VIEWPORT, colorScheme: 'light', locale: lang === 'id' ? 'id-ID' : 'en-US' });
+async function captureApp(browser: Browser, baseUrl: string, storageState: StorageState, entry: AppScreenshot, lang: DocsLanguage, path: string) {
+  const context = await browser.newContext({ viewport: VIEWPORT, colorScheme: 'light', locale: lang === 'id' ? 'id-ID' : 'en-US', storageState });
   try {
     const page = await context.newPage();
     await page.goto(new URL(entry.screen.path, baseUrl).href, { waitUntil: 'networkidle' });

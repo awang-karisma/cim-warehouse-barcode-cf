@@ -1,0 +1,1546 @@
+{
+  "company": "PT Contoh Alkes Nusantara",
+  "cutoff": "2026-11-30",
+  "warehouses": [
+    "GUDANG PUSAT",
+    "GUDANG CABANG BARAT",
+    "GUDANG CABANG TIMUR"
+  ],
+  "items": [
+    {
+      "code": "LFN485",
+      "name": "Alkohol Swab Steril",
+      "unit": "BOX",
+      "unitCost": 28000,
+      "tracking": "lot",
+      "expirationRequired": true,
+      "stock": {
+        "GUDANG PUSAT": {
+          "quantity": 49,
+          "numbers": [
+            {
+              "identifier": "5K3513R29917",
+              "quantity": 31,
+              "expirationDate": "2027-08-14"
+            },
+            {
+              "identifier": "X14AWT536",
+              "quantity": 18,
+              "expirationDate": "2029-04-08"
+            }
+          ]
+        },
+        "GUDANG CABANG BARAT": {
+          "quantity": 20,
+          "numbers": [
+            {
+              "identifier": "1A8792T71625",
+              "quantity": 20,
+              "expirationDate": "2027-09-23"
+            }
+          ]
+        },
+        "GUDANG CABANG TIMUR": {
+          "quantity": 25,
+          "numbers": [
+            {
+              "identifier": "59326",
+              "quantity": 25,
+              "expirationDate": "2028-01-01"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "code": "KEJ662",
+      "name": "Analyzer Hematologi 3 Diff",
+      "unit": "UNIT",
+      "unitCost": 98000000,
+      "tracking": "serial",
+      "expirationRequired": false,
+      "stock": {
+        "GUDANG PUSAT": {
+          "quantity": 3,
+          "numbers": [
+            {
+              "identifier": "LYN2YLZ4ZM76367606",
+              "quantity": 1,
+              "expirationDate": null
+            },
+            {
+              "identifier": "QNG8YKP4SW53208237",
+              "quantity": 1,
+              "expirationDate": null
+            },
+            {
+              "identifier": "CSV1HGQ8HS03561808",
+              "quantity": 1,
+              "expirationDate": null
+            }
+          ]
+        },
+        "GUDANG CABANG BARAT": {
+          "quantity": 1,
+          "numbers": [
+            {
+              "identifier": "HTR9PIS7HJ95469473",
+              "quantity": 1,
+              "expirationDate": null
+            }
+          ]
+        },
+        "GUDANG CABANG TIMUR": {
+          "quantity": 3,
+          "numbers": [
+            {
+              "identifier": "PJK3JTG3UL78258763",
+              "quantity": 1,
+              "expirationDate": null
+            },
+            {
+              "identifier": "XJL0LTE2GR47814465",
+              "quantity": 1,
+              "expirationDate": null
+            },
+            {
+              "identifier": "XJF3IKT7LL31527569",
+              "quantity": 1,
+              "expirationDate": null
+            }
+          ]
+        }
+      }
+    },
+    {
+      "code": "180258",
+      "name": "Antisera Golongan Darah A 10 mL",
+      "unit": "VIAL",
+      "unitCost": 95000,
+      "tracking": "lot",
+      "expirationRequired": true,
+      "stock": {
+        "GUDANG PUSAT": {
+          "quantity": 63,
+          "numbers": [
+            {
+              "identifier": "56732103",
+              "quantity": 26,
+              "expirationDate": "2028-07-06"
+            },
+            {
+              "identifier": "04767",
+              "quantity": 17,
+              "expirationDate": "2028-08-27"
+            },
+            {
+              "identifier": "K79HBG064",
+              "quantity": 20,
+              "expirationDate": "2028-11-01"
+            }
+          ]
+        },
+        "GUDANG CABANG BARAT": {
+          "quantity": 59,
+          "numbers": [
+            {
+              "identifier": "8K5964L17166",
+              "quantity": 3,
+              "expirationDate": "2027-05-25"
+            },
+            {
+              "identifier": "86064067",
+              "quantity": 28,
+              "expirationDate": "2027-08-15"
+            },
+            {
+              "identifier": "7D4075L15916",
+              "quantity": 28,
+              "expirationDate": "2029-05-05"
+            }
+          ]
+        },
+        "GUDANG CABANG TIMUR": {
+          "quantity": 82,
+          "numbers": [
+            {
+              "identifier": "83010165",
+              "quantity": 20,
+              "expirationDate": "2028-02-21"
+            },
+            {
+              "identifier": "61552",
+              "quantity": 22,
+              "expirationDate": "2028-05-15"
+            },
+            {
+              "identifier": "21063177",
+              "quantity": 40,
+              "expirationDate": "2029-02-26"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "code": "OAQ117",
+      "name": "Apron Plastik (10 pcs)",
+      "unit": "PACK",
+      "unitCost": 18000,
+      "tracking": "none",
+      "expirationRequired": false,
+      "stock": {
+        "GUDANG PUSAT": {
+          "quantity": 49
+        },
+        "GUDANG CABANG BARAT": {
+          "quantity": 54
+        },
+        "GUDANG CABANG TIMUR": {
+          "quantity": 22
+        }
+      }
+    },
+    {
+      "code": "QM115",
+      "name": "Cairan Desinfektan Permukaan 1 L",
+      "unit": "BOTOL",
+      "unitCost": 64000,
+      "tracking": "none",
+      "expirationRequired": false,
+      "stock": {
+        "GUDANG PUSAT": {
+          "quantity": 56
+        },
+        "GUDANG CABANG BARAT": {
+          "quantity": 22
+        },
+        "GUDANG CABANG TIMUR": {
+          "quantity": 37
+        }
+      }
+    },
+    {
+      "code": "RMI087",
+      "name": "Centrifuge Mikro 12 Tabung",
+      "unit": "UNIT",
+      "unitCost": 14500000,
+      "tracking": "serial",
+      "expirationRequired": false,
+      "stock": {
+        "GUDANG PUSAT": {
+          "quantity": 1,
+          "numbers": [
+            {
+              "identifier": "WPA9DLO6BC83125994",
+              "quantity": 1,
+              "expirationDate": null
+            }
+          ]
+        },
+        "GUDANG CABANG BARAT": {
+          "quantity": 2,
+          "numbers": [
+            {
+              "identifier": "WME7YLE1BT87975591",
+              "quantity": 1,
+              "expirationDate": null
+            },
+            {
+              "identifier": "DKQ4LNW3QS61930902",
+              "quantity": 1,
+              "expirationDate": null
+            }
+          ]
+        },
+        "GUDANG CABANG TIMUR": {
+          "quantity": 1,
+          "numbers": [
+            {
+              "identifier": "LPU1VRW4PZ13209488",
+              "quantity": 1,
+              "expirationDate": null
+            }
+          ]
+        }
+      }
+    },
+    {
+      "code": "VGM772",
+      "name": "Kasa Steril 16 x 16 cm",
+      "unit": "PACK",
+      "unitCost": 22000,
+      "tracking": "none",
+      "expirationRequired": false,
+      "stock": {
+        "GUDANG PUSAT": {
+          "quantity": 39
+        },
+        "GUDANG CABANG BARAT": {
+          "quantity": 50
+        },
+        "GUDANG CABANG TIMUR": {
+          "quantity": 17
+        }
+      }
+    },
+    {
+      "code": "273819",
+      "name": "Kertas Printer Thermal 57 mm",
+      "unit": "ROLL",
+      "unitCost": 12000,
+      "tracking": "none",
+      "expirationRequired": false,
+      "stock": {
+        "GUDANG PUSAT": {
+          "quantity": 18
+        },
+        "GUDANG CABANG BARAT": {
+          "quantity": 4
+        },
+        "GUDANG CABANG TIMUR": {
+          "quantity": 42
+        }
+      }
+    },
+    {
+      "code": "281405",
+      "name": "Masker Medis 3 Ply (50 pcs)",
+      "unit": "BOX",
+      "unitCost": 35000,
+      "tracking": "none",
+      "expirationRequired": false,
+      "stock": {
+        "GUDANG PUSAT": {
+          "quantity": 43
+        },
+        "GUDANG CABANG BARAT": {
+          "quantity": 38
+        },
+        "GUDANG CABANG TIMUR": {
+          "quantity": 58
+        }
+      }
+    },
+    {
+      "code": "765603",
+      "name": "Rak Tabung Reaksi 40 Lubang",
+      "unit": "PCS",
+      "unitCost": 85000,
+      "tracking": "none",
+      "expirationRequired": false,
+      "stock": {
+        "GUDANG PUSAT": {
+          "quantity": 8
+        },
+        "GUDANG CABANG BARAT": {
+          "quantity": 48
+        },
+        "GUDANG CABANG TIMUR": {
+          "quantity": 41
+        }
+      }
+    },
+    {
+      "code": "364973",
+      "name": "Reagen Hematologi Diluent 20 L",
+      "unit": "BOTOL",
+      "unitCost": 1350000,
+      "tracking": "lot",
+      "expirationRequired": true,
+      "stock": {
+        "GUDANG PUSAT": {
+          "quantity": 64,
+          "numbers": [
+            {
+              "identifier": "1W3855B76391",
+              "quantity": 24,
+              "expirationDate": "2027-04-19"
+            },
+            {
+              "identifier": "N46HKY361",
+              "quantity": 8,
+              "expirationDate": "2027-06-22"
+            },
+            {
+              "identifier": "12231",
+              "quantity": 32,
+              "expirationDate": "2028-12-27"
+            }
+          ]
+        },
+        "GUDANG CABANG BARAT": {
+          "quantity": 19,
+          "numbers": [
+            {
+              "identifier": "1F5106Y56689",
+              "quantity": 4,
+              "expirationDate": "2029-02-08"
+            },
+            {
+              "identifier": "Y24BMF330",
+              "quantity": 15,
+              "expirationDate": "2029-05-06"
+            }
+          ]
+        },
+        "GUDANG CABANG TIMUR": {
+          "quantity": 13,
+          "numbers": [
+            {
+              "identifier": "41926469",
+              "quantity": 8,
+              "expirationDate": "2027-09-28"
+            },
+            {
+              "identifier": "24314291",
+              "quantity": 5,
+              "expirationDate": "2028-05-28"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "code": "EVO572",
+      "name": "Reagen Kimia Klinik ALT 200 T",
+      "unit": "KIT",
+      "unitCost": 960000,
+      "tracking": "lot",
+      "expirationRequired": true,
+      "stock": {
+        "GUDANG PUSAT": {
+          "quantity": 24,
+          "numbers": [
+            {
+              "identifier": "18326489",
+              "quantity": 24,
+              "expirationDate": "2028-04-17"
+            }
+          ]
+        },
+        "GUDANG CABANG BARAT": {
+          "quantity": 30,
+          "numbers": [
+            {
+              "identifier": "38311504",
+              "quantity": 30,
+              "expirationDate": "2028-08-01"
+            }
+          ]
+        },
+        "GUDANG CABANG TIMUR": {
+          "quantity": 43,
+          "numbers": [
+            {
+              "identifier": "1Y1505X34626",
+              "quantity": 14,
+              "expirationDate": "2028-01-02"
+            },
+            {
+              "identifier": "U34FEP223",
+              "quantity": 29,
+              "expirationDate": "2028-07-09"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "code": "418372",
+      "name": "Sarung Tangan Nitril M (100 pcs)",
+      "unit": "BOX",
+      "unitCost": 75000,
+      "tracking": "none",
+      "expirationRequired": false,
+      "stock": {
+        "GUDANG PUSAT": {
+          "quantity": 5
+        },
+        "GUDANG CABANG BARAT": {
+          "quantity": 20
+        },
+        "GUDANG CABANG TIMUR": {
+          "quantity": 11
+        }
+      }
+    },
+    {
+      "code": "RV555",
+      "name": "Serum Kontrol Normal 5 x 5 mL",
+      "unit": "KIT",
+      "unitCost": 720000,
+      "tracking": "lot",
+      "expirationRequired": true,
+      "stock": {
+        "GUDANG PUSAT": {
+          "quantity": 27,
+          "numbers": [
+            {
+              "identifier": "75900",
+              "quantity": 15,
+              "expirationDate": "2028-04-01"
+            },
+            {
+              "identifier": "56429747",
+              "quantity": 12,
+              "expirationDate": "2028-06-25"
+            }
+          ]
+        },
+        "GUDANG CABANG BARAT": {
+          "quantity": 47,
+          "numbers": [
+            {
+              "identifier": "98403445",
+              "quantity": 18,
+              "expirationDate": "2028-07-17"
+            },
+            {
+              "identifier": "33334321",
+              "quantity": 29,
+              "expirationDate": "2029-05-02"
+            }
+          ]
+        },
+        "GUDANG CABANG TIMUR": {
+          "quantity": 29,
+          "numbers": [
+            {
+              "identifier": "2Q0051U35366",
+              "quantity": 29,
+              "expirationDate": "2028-08-27"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "code": "EIM088",
+      "name": "Spuit Sekali Pakai 3 mL",
+      "unit": "BOX",
+      "unitCost": 110000,
+      "tracking": "lot",
+      "expirationRequired": true,
+      "stock": {
+        "GUDANG PUSAT": {
+          "quantity": 18,
+          "numbers": [
+            {
+              "identifier": "8X5546U43679",
+              "quantity": 18,
+              "expirationDate": "2029-05-12"
+            }
+          ]
+        },
+        "GUDANG CABANG BARAT": {
+          "quantity": 58,
+          "numbers": [
+            {
+              "identifier": "4W0718Z66179",
+              "quantity": 27,
+              "expirationDate": "2028-09-12"
+            },
+            {
+              "identifier": "4W4071F89691",
+              "quantity": 2,
+              "expirationDate": "2028-12-02"
+            },
+            {
+              "identifier": "69302310",
+              "quantity": 29,
+              "expirationDate": "2029-01-28"
+            }
+          ]
+        },
+        "GUDANG CABANG TIMUR": {
+          "quantity": 23,
+          "numbers": [
+            {
+              "identifier": "73175",
+              "quantity": 23,
+              "expirationDate": "2028-11-04"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "code": "QN408",
+      "name": "Strip Uji Glukosa Darah (50 T)",
+      "unit": "BOX",
+      "unitCost": 185000,
+      "tracking": "lot",
+      "expirationRequired": true,
+      "stock": {
+        "GUDANG PUSAT": {
+          "quantity": 37,
+          "numbers": [
+            {
+              "identifier": "05773",
+              "quantity": 19,
+              "expirationDate": "2027-07-18"
+            },
+            {
+              "identifier": "4H3514K63882",
+              "quantity": 18,
+              "expirationDate": "2027-08-24"
+            }
+          ]
+        },
+        "GUDANG CABANG BARAT": {
+          "quantity": 3,
+          "numbers": [
+            {
+              "identifier": "16789",
+              "quantity": 3,
+              "expirationDate": "2028-08-29"
+            }
+          ]
+        },
+        "GUDANG CABANG TIMUR": {
+          "quantity": 16,
+          "numbers": [
+            {
+              "identifier": "24728269",
+              "quantity": 16,
+              "expirationDate": "2028-09-10"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "code": "957461",
+      "name": "Strip Uji Kolesterol (25 T)",
+      "unit": "BOX",
+      "unitCost": 240000,
+      "tracking": "lot",
+      "expirationRequired": true,
+      "stock": {
+        "GUDANG PUSAT": {
+          "quantity": 84,
+          "numbers": [
+            {
+              "identifier": "71586",
+              "quantity": 35,
+              "expirationDate": "2028-02-20"
+            },
+            {
+              "identifier": "91985",
+              "quantity": 17,
+              "expirationDate": "2028-09-08"
+            },
+            {
+              "identifier": "8G1160W73593",
+              "quantity": 32,
+              "expirationDate": "2028-12-18"
+            }
+          ]
+        },
+        "GUDANG CABANG BARAT": {
+          "quantity": 38,
+          "numbers": [
+            {
+              "identifier": "06771",
+              "quantity": 38,
+              "expirationDate": "2029-04-23"
+            }
+          ]
+        },
+        "GUDANG CABANG TIMUR": {
+          "quantity": 67,
+          "numbers": [
+            {
+              "identifier": "8O1439X61845",
+              "quantity": 18,
+              "expirationDate": "2027-11-07"
+            },
+            {
+              "identifier": "63938",
+              "quantity": 35,
+              "expirationDate": "2027-12-05"
+            },
+            {
+              "identifier": "D65MDV137",
+              "quantity": 14,
+              "expirationDate": "2028-12-15"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "code": "PU457",
+      "name": "Tabung Vakum EDTA 3 mL",
+      "unit": "PACK",
+      "unitCost": 160000,
+      "tracking": "none",
+      "expirationRequired": false,
+      "stock": {
+        "GUDANG PUSAT": {
+          "quantity": 38
+        },
+        "GUDANG CABANG BARAT": {
+          "quantity": 21
+        },
+        "GUDANG CABANG TIMUR": {
+          "quantity": 4
+        }
+      }
+    },
+    {
+      "code": "280708",
+      "name": "Tensimeter Digital Lengan",
+      "unit": "UNIT",
+      "unitCost": 650000,
+      "tracking": "serial",
+      "expirationRequired": false,
+      "stock": {
+        "GUDANG PUSAT": {
+          "quantity": 3,
+          "numbers": [
+            {
+              "identifier": "AHV4HMT9DF17646834",
+              "quantity": 1,
+              "expirationDate": null
+            },
+            {
+              "identifier": "KNE1DXH5TG75757896",
+              "quantity": 1,
+              "expirationDate": null
+            },
+            {
+              "identifier": "DNL1UYL6TW39759076",
+              "quantity": 1,
+              "expirationDate": null
+            }
+          ]
+        },
+        "GUDANG CABANG BARAT": {
+          "quantity": 3,
+          "numbers": [
+            {
+              "identifier": "RVB4SPX5UY09787489",
+              "quantity": 1,
+              "expirationDate": null
+            },
+            {
+              "identifier": "HNN1GRK1SF59934621",
+              "quantity": 1,
+              "expirationDate": null
+            },
+            {
+              "identifier": "PNJ0GJR8YW15738408",
+              "quantity": 1,
+              "expirationDate": null
+            }
+          ]
+        },
+        "GUDANG CABANG TIMUR": {
+          "quantity": 2,
+          "numbers": [
+            {
+              "identifier": "YMA9DRA2JQ91502427",
+              "quantity": 1,
+              "expirationDate": null
+            },
+            {
+              "identifier": "XHN6LLV3XV52019683",
+              "quantity": 1,
+              "expirationDate": null
+            }
+          ]
+        }
+      }
+    },
+    {
+      "code": "831079",
+      "name": "UPS 1200 VA",
+      "unit": "UNIT",
+      "unitCost": 2100000,
+      "tracking": "serial",
+      "expirationRequired": false,
+      "stock": {
+        "GUDANG PUSAT": {
+          "quantity": 3,
+          "numbers": [
+            {
+              "identifier": "FKE6VWK9IX47463982",
+              "quantity": 1,
+              "expirationDate": null
+            },
+            {
+              "identifier": "KYV0DZH3QT70672008",
+              "quantity": 1,
+              "expirationDate": null
+            },
+            {
+              "identifier": "YXO7CAS6IL75680150",
+              "quantity": 1,
+              "expirationDate": null
+            }
+          ]
+        },
+        "GUDANG CABANG BARAT": {
+          "quantity": 2,
+          "numbers": [
+            {
+              "identifier": "DWQ5IIP5RH28335184",
+              "quantity": 1,
+              "expirationDate": null
+            },
+            {
+              "identifier": "MLV8LTB6CU34678238",
+              "quantity": 1,
+              "expirationDate": null
+            }
+          ]
+        },
+        "GUDANG CABANG TIMUR": {
+          "quantity": 3,
+          "numbers": [
+            {
+              "identifier": "IZB0UYA9GW59507922",
+              "quantity": 1,
+              "expirationDate": null
+            },
+            {
+              "identifier": "MJO3LHJ0GL21251920",
+              "quantity": 1,
+              "expirationDate": null
+            },
+            {
+              "identifier": "RYW5IFF3AX70821014",
+              "quantity": 1,
+              "expirationDate": null
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "app": {
+    "sessions": [
+      {
+        "warehouse": "GUDANG PUSAT",
+        "state": "counting",
+        "counts": [
+          {
+            "code": "LFN485",
+            "quantity": 19,
+            "numbers": [
+              {
+                "identifier": "5K3513R29917",
+                "quantity": 1,
+                "expirationDate": "2027-08-14"
+              },
+              {
+                "identifier": "X14AWT536",
+                "quantity": 18,
+                "expirationDate": "2029-04-08"
+              }
+            ]
+          },
+          {
+            "code": "KEJ662",
+            "quantity": 3,
+            "numbers": [
+              {
+                "identifier": "LYN2YLZ4ZM76367606",
+                "quantity": 1,
+                "expirationDate": null
+              },
+              {
+                "identifier": "QNG8YKP4SW53208237",
+                "quantity": 1,
+                "expirationDate": null
+              },
+              {
+                "identifier": "CSV1HGQ8HS03561808",
+                "quantity": 1,
+                "expirationDate": null
+              }
+            ]
+          },
+          {
+            "code": "OAQ117",
+            "quantity": 49
+          },
+          {
+            "code": "QM115",
+            "quantity": 39
+          },
+          {
+            "code": "VGM772",
+            "quantity": 39
+          },
+          {
+            "code": "273819",
+            "quantity": 18
+          },
+          {
+            "code": "765603",
+            "quantity": 8
+          },
+          {
+            "code": "364973",
+            "quantity": 64,
+            "numbers": [
+              {
+                "identifier": "1W3855B76391",
+                "quantity": 24,
+                "expirationDate": "2027-04-19"
+              },
+              {
+                "identifier": "N46HKY361",
+                "quantity": 8,
+                "expirationDate": "2027-06-22"
+              },
+              {
+                "identifier": "12231",
+                "quantity": 32,
+                "expirationDate": "2028-12-27"
+              }
+            ]
+          },
+          {
+            "code": "418372",
+            "quantity": 4
+          },
+          {
+            "code": "RV555",
+            "quantity": 27,
+            "numbers": [
+              {
+                "identifier": "75900",
+                "quantity": 15,
+                "expirationDate": "2028-04-01"
+              },
+              {
+                "identifier": "56429747",
+                "quantity": 12,
+                "expirationDate": "2028-06-25"
+              }
+            ]
+          },
+          {
+            "code": "QN408",
+            "quantity": 37,
+            "numbers": [
+              {
+                "identifier": "05773",
+                "quantity": 19,
+                "expirationDate": "2027-07-18"
+              },
+              {
+                "identifier": "4H3514K63882",
+                "quantity": 18,
+                "expirationDate": "2027-08-24"
+              }
+            ]
+          },
+          {
+            "code": "957461",
+            "quantity": 84,
+            "numbers": [
+              {
+                "identifier": "71586",
+                "quantity": 35,
+                "expirationDate": "2028-02-20"
+              },
+              {
+                "identifier": "91985",
+                "quantity": 17,
+                "expirationDate": "2028-09-08"
+              },
+              {
+                "identifier": "8G1160W73593",
+                "quantity": 32,
+                "expirationDate": "2028-12-18"
+              }
+            ]
+          },
+          {
+            "code": "280708",
+            "quantity": 3,
+            "numbers": [
+              {
+                "identifier": "AHV4HMT9DF17646834",
+                "quantity": 1,
+                "expirationDate": null
+              },
+              {
+                "identifier": "KNE1DXH5TG75757896",
+                "quantity": 1,
+                "expirationDate": null
+              },
+              {
+                "identifier": "DNL1UYL6TW39759076",
+                "quantity": 1,
+                "expirationDate": null
+              }
+            ]
+          },
+          {
+            "code": "831079",
+            "quantity": 3,
+            "numbers": [
+              {
+                "identifier": "FKE6VWK9IX47463982",
+                "quantity": 1,
+                "expirationDate": null
+              },
+              {
+                "identifier": "KYV0DZH3QT70672008",
+                "quantity": 1,
+                "expirationDate": null
+              },
+              {
+                "identifier": "YXO7CAS6IL75680150",
+                "quantity": 1,
+                "expirationDate": null
+              }
+            ]
+          }
+        ],
+        "pendingDispatches": [
+          {
+            "code": "LFN485",
+            "reference": "SJ/2026/11/0168",
+            "recipient": "Laboratorium Contoh Diagnostika",
+            "quantity": 30,
+            "notes": null,
+            "numbers": [
+              {
+                "identifier": "5K3513R29917",
+                "quantity": 30,
+                "expirationDate": "2027-08-14"
+              }
+            ]
+          },
+          {
+            "code": "QM115",
+            "reference": "SJ/2026/11/0169",
+            "recipient": "Laboratorium Contoh Diagnostika",
+            "quantity": 17,
+            "notes": "Dikirim sebelum cutoff, faktur belum dibuat"
+          }
+        ]
+      },
+      {
+        "warehouse": "GUDANG CABANG BARAT",
+        "state": "submitted",
+        "counts": [
+          {
+            "code": "LFN485",
+            "quantity": 8,
+            "numbers": [
+              {
+                "identifier": "1A8792T71625",
+                "quantity": 8,
+                "expirationDate": "2027-09-23"
+              }
+            ]
+          },
+          {
+            "code": "KEJ662",
+            "quantity": 1,
+            "numbers": [
+              {
+                "identifier": "HTR9PIS7HJ95469473",
+                "quantity": 1,
+                "expirationDate": null
+              }
+            ]
+          },
+          {
+            "code": "180258",
+            "quantity": 59,
+            "numbers": [
+              {
+                "identifier": "8K5964L17166",
+                "quantity": 3,
+                "expirationDate": "2027-05-25"
+              },
+              {
+                "identifier": "86064067",
+                "quantity": 28,
+                "expirationDate": "2027-08-15"
+              },
+              {
+                "identifier": "7D4075L15916",
+                "quantity": 28,
+                "expirationDate": "2029-05-05"
+              }
+            ]
+          },
+          {
+            "code": "OAQ117",
+            "quantity": 54
+          },
+          {
+            "code": "QM115",
+            "quantity": 22
+          },
+          {
+            "code": "RMI087",
+            "quantity": 2,
+            "numbers": [
+              {
+                "identifier": "WME7YLE1BT87975591",
+                "quantity": 1,
+                "expirationDate": null
+              },
+              {
+                "identifier": "DKQ4LNW3QS61930902",
+                "quantity": 1,
+                "expirationDate": null
+              }
+            ]
+          },
+          {
+            "code": "VGM772",
+            "quantity": 50
+          },
+          {
+            "code": "273819",
+            "quantity": 4
+          },
+          {
+            "code": "281405",
+            "quantity": 37
+          },
+          {
+            "code": "765603",
+            "quantity": 48
+          },
+          {
+            "code": "364973",
+            "quantity": 19,
+            "numbers": [
+              {
+                "identifier": "1F5106Y56689",
+                "quantity": 4,
+                "expirationDate": "2029-02-08"
+              },
+              {
+                "identifier": "Y24BMF330",
+                "quantity": 15,
+                "expirationDate": "2029-05-06"
+              }
+            ]
+          },
+          {
+            "code": "EVO572",
+            "quantity": 30,
+            "numbers": [
+              {
+                "identifier": "38311504",
+                "quantity": 30,
+                "expirationDate": "2028-08-01"
+              }
+            ]
+          },
+          {
+            "code": "418372",
+            "quantity": 18
+          },
+          {
+            "code": "RV555",
+            "quantity": 47,
+            "numbers": [
+              {
+                "identifier": "98403445",
+                "quantity": 18,
+                "expirationDate": "2028-07-17"
+              },
+              {
+                "identifier": "33334321",
+                "quantity": 29,
+                "expirationDate": "2029-05-02"
+              }
+            ]
+          },
+          {
+            "code": "EIM088",
+            "quantity": 58,
+            "numbers": [
+              {
+                "identifier": "4W0718Z66179",
+                "quantity": 27,
+                "expirationDate": "2028-09-12"
+              },
+              {
+                "identifier": "4W4071F89691",
+                "quantity": 2,
+                "expirationDate": "2028-12-02"
+              },
+              {
+                "identifier": "69302310",
+                "quantity": 29,
+                "expirationDate": "2029-01-28"
+              }
+            ]
+          },
+          {
+            "code": "QN408",
+            "quantity": 3,
+            "numbers": [
+              {
+                "identifier": "16789",
+                "quantity": 3,
+                "expirationDate": "2028-08-29"
+              }
+            ]
+          },
+          {
+            "code": "957461",
+            "quantity": 38,
+            "numbers": [
+              {
+                "identifier": "06771",
+                "quantity": 38,
+                "expirationDate": "2029-04-23"
+              }
+            ]
+          },
+          {
+            "code": "PU457",
+            "quantity": 21
+          },
+          {
+            "code": "280708",
+            "quantity": 3,
+            "numbers": [
+              {
+                "identifier": "RVB4SPX5UY09787489",
+                "quantity": 1,
+                "expirationDate": null
+              },
+              {
+                "identifier": "HNN1GRK1SF59934621",
+                "quantity": 1,
+                "expirationDate": null
+              },
+              {
+                "identifier": "PNJ0GJR8YW15738408",
+                "quantity": 1,
+                "expirationDate": null
+              }
+            ]
+          },
+          {
+            "code": "831079",
+            "quantity": 2,
+            "numbers": [
+              {
+                "identifier": "DWQ5IIP5RH28335184",
+                "quantity": 1,
+                "expirationDate": null
+              },
+              {
+                "identifier": "MLV8LTB6CU34678238",
+                "quantity": 1,
+                "expirationDate": null
+              }
+            ]
+          }
+        ],
+        "pendingDispatches": [
+          {
+            "code": "LFN485",
+            "reference": "SJ/2026/11/0170",
+            "recipient": "Klinik Contoh Sehat",
+            "quantity": 12,
+            "notes": null,
+            "numbers": [
+              {
+                "identifier": "1A8792T71625",
+                "quantity": 12,
+                "expirationDate": "2027-09-23"
+              }
+            ]
+          },
+          {
+            "code": "418372",
+            "reference": "SJ/2026/11/0171",
+            "recipient": "Laboratorium Contoh Diagnostika",
+            "quantity": 2,
+            "notes": "Dikirim sebelum cutoff, faktur belum dibuat"
+          }
+        ]
+      },
+      {
+        "warehouse": "GUDANG CABANG TIMUR",
+        "state": "verified",
+        "counts": [
+          {
+            "code": "LFN485",
+            "quantity": 2,
+            "numbers": [
+              {
+                "identifier": "59326",
+                "quantity": 2,
+                "expirationDate": "2028-01-01"
+              }
+            ]
+          },
+          {
+            "code": "KEJ662",
+            "quantity": 3,
+            "numbers": [
+              {
+                "identifier": "PJK3JTG3UL78258763",
+                "quantity": 1,
+                "expirationDate": null
+              },
+              {
+                "identifier": "XJL0LTE2GR47814465",
+                "quantity": 1,
+                "expirationDate": null
+              },
+              {
+                "identifier": "XJF3IKT7LL31527569",
+                "quantity": 1,
+                "expirationDate": null
+              }
+            ]
+          },
+          {
+            "code": "180258",
+            "quantity": 82,
+            "numbers": [
+              {
+                "identifier": "83010165",
+                "quantity": 20,
+                "expirationDate": "2028-02-21"
+              },
+              {
+                "identifier": "61552",
+                "quantity": 22,
+                "expirationDate": "2028-05-15"
+              },
+              {
+                "identifier": "21063177",
+                "quantity": 40,
+                "expirationDate": "2029-02-26"
+              }
+            ]
+          },
+          {
+            "code": "OAQ117",
+            "quantity": 22
+          },
+          {
+            "code": "QM115",
+            "quantity": 12
+          },
+          {
+            "code": "RMI087",
+            "quantity": 1,
+            "numbers": [
+              {
+                "identifier": "LPU1VRW4PZ13209488",
+                "quantity": 1,
+                "expirationDate": null
+              }
+            ]
+          },
+          {
+            "code": "VGM772",
+            "quantity": 17
+          },
+          {
+            "code": "273819",
+            "quantity": 42
+          },
+          {
+            "code": "281405",
+            "quantity": 58
+          },
+          {
+            "code": "765603",
+            "quantity": 41
+          },
+          {
+            "code": "364973",
+            "quantity": 13,
+            "numbers": [
+              {
+                "identifier": "41926469",
+                "quantity": 8,
+                "expirationDate": "2027-09-28"
+              },
+              {
+                "identifier": "24314291",
+                "quantity": 5,
+                "expirationDate": "2028-05-28"
+              }
+            ]
+          },
+          {
+            "code": "EVO572",
+            "quantity": 43,
+            "numbers": [
+              {
+                "identifier": "1Y1505X34626",
+                "quantity": 14,
+                "expirationDate": "2028-01-02"
+              },
+              {
+                "identifier": "U34FEP223",
+                "quantity": 29,
+                "expirationDate": "2028-07-09"
+              }
+            ]
+          },
+          {
+            "code": "418372",
+            "quantity": 10
+          },
+          {
+            "code": "RV555",
+            "quantity": 29,
+            "numbers": [
+              {
+                "identifier": "2Q0051U35366",
+                "quantity": 29,
+                "expirationDate": "2028-08-27"
+              }
+            ]
+          },
+          {
+            "code": "EIM088",
+            "quantity": 23,
+            "numbers": [
+              {
+                "identifier": "73175",
+                "quantity": 23,
+                "expirationDate": "2028-11-04"
+              }
+            ]
+          },
+          {
+            "code": "QN408",
+            "quantity": 16,
+            "numbers": [
+              {
+                "identifier": "24728269",
+                "quantity": 16,
+                "expirationDate": "2028-09-10"
+              }
+            ]
+          },
+          {
+            "code": "957461",
+            "quantity": 67,
+            "numbers": [
+              {
+                "identifier": "8O1439X61845",
+                "quantity": 18,
+                "expirationDate": "2027-11-07"
+              },
+              {
+                "identifier": "63938",
+                "quantity": 35,
+                "expirationDate": "2027-12-05"
+              },
+              {
+                "identifier": "D65MDV137",
+                "quantity": 14,
+                "expirationDate": "2028-12-15"
+              }
+            ]
+          },
+          {
+            "code": "PU457",
+            "quantity": 4
+          },
+          {
+            "code": "280708",
+            "quantity": 2,
+            "numbers": [
+              {
+                "identifier": "YMA9DRA2JQ91502427",
+                "quantity": 1,
+                "expirationDate": null
+              },
+              {
+                "identifier": "XHN6LLV3XV52019683",
+                "quantity": 1,
+                "expirationDate": null
+              }
+            ]
+          },
+          {
+            "code": "831079",
+            "quantity": 3,
+            "numbers": [
+              {
+                "identifier": "IZB0UYA9GW59507922",
+                "quantity": 1,
+                "expirationDate": null
+              },
+              {
+                "identifier": "MJO3LHJ0GL21251920",
+                "quantity": 1,
+                "expirationDate": null
+              },
+              {
+                "identifier": "RYW5IFF3AX70821014",
+                "quantity": 1,
+                "expirationDate": null
+              }
+            ]
+          }
+        ],
+        "pendingDispatches": [
+          {
+            "code": "LFN485",
+            "reference": "SJ/2026/11/0172",
+            "recipient": "Klinik Contoh Sehat",
+            "quantity": 23,
+            "notes": null,
+            "numbers": [
+              {
+                "identifier": "59326",
+                "quantity": 23,
+                "expirationDate": "2028-01-01"
+              }
+            ]
+          },
+          {
+            "code": "QM115",
+            "reference": "SJ/2026/11/0173",
+            "recipient": "RSU Contoh Medika",
+            "quantity": 25,
+            "notes": "Dikirim sebelum cutoff, faktur belum dibuat"
+          }
+        ]
+      }
+    ],
+    "printQueue": [
+      {
+        "code": "LFN485",
+        "quantity": 3
+      },
+      {
+        "code": "QM115",
+        "quantity": 9
+      },
+      {
+        "code": "281405",
+        "quantity": 8
+      },
+      {
+        "code": "418372",
+        "quantity": 7
+      },
+      {
+        "code": "957461",
+        "quantity": 10
+      }
+    ]
+  }
+}
