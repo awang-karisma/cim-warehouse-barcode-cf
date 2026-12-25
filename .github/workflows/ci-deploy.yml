@@ -75,13 +75,15 @@ jobs:
     runs-on: ubuntu-latest
     env:
       APP_VERSION: ${{ needs.plan.outputs.version }}
-      # Accurate test account (secrets ACCURATE_EMAIL / ACCURATE_PASSWORD):
-      # release runs only, never pull requests. Without them, or with Accurate
-      # down, the Accurate images are skipped with a warning. Releases share the
+      # Accurate test account (secrets ACCURATE_EMAIL / ACCURATE_PASSWORD) and
+      # the DOCS_ACCURATE=1 opt-in: release runs only, never pull requests. The
+      # capture runs only with both; without them, or with Accurate down, the
+      # Accurate images are skipped with a warning. Releases share the
       # "warehouse-release" concurrency queue above, so only one run at a time
       # logs in and seeds the docs Data Usaha.
       ACCURATE_EMAIL: ${{ github.event_name != 'pull_request' && secrets.ACCURATE_EMAIL || '' }}
       ACCURATE_PASSWORD: ${{ github.event_name != 'pull_request' && secrets.ACCURATE_PASSWORD || '' }}
+      DOCS_ACCURATE: ${{ github.event_name != 'pull_request' && '1' || '' }}
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup
@@ -93,7 +95,7 @@ jobs:
         # Releases run under a virtual display, so the Accurate capture can retry
         # in a visible browser if Accurate rejects headless Chromium.
         run: |
-          if [ -n "$ACCURATE_EMAIL" ] && command -v xvfb-run >/dev/null; then
+          if [ "$DOCS_ACCURATE" = 1 ] && [ -n "$ACCURATE_EMAIL" ] && command -v xvfb-run >/dev/null; then
             xvfb-run --auto-servernum pnpm docs:build
           else
             pnpm docs:build

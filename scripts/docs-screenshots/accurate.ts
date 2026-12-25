@@ -18,6 +18,8 @@ import { loadFixture } from './mock-data/fixture.ts';
 export const DOCS_DATA_USAHA = 'Docs Mock Data';
 /** Every docs Data Usaha name, including an override, starts with this. */
 const DOCS_NAME_PREFIX = 'Docs Mock';
+/** Explicit opt-in for the Accurate capture (`DOCS_ACCURATE=1`), read from the process environment only. */
+export const ACCURATE_SWITCH = 'DOCS_ACCURATE';
 
 export interface AccurateSettings {
   email: string;
@@ -28,7 +30,10 @@ export interface AccurateSettings {
 
 /**
  * Reads the Accurate login: the process environment (CI secrets) first, then the
- * local `.env` text. Only ACCURATE_* keys are read from `.env`.
+ * local `.env` text. Only ACCURATE_* keys are read from `.env`. The capture runs
+ * only when the login is there *and* the run opts in with `DOCS_ACCURATE=1` in
+ * the process environment (the release `docs` job), so a local build with `.env`
+ * never logs into Accurate by accident.
  */
 export function readAccurateSettings(
   processEnv: Record<string, string | undefined>,
@@ -39,6 +44,9 @@ export function readAccurateSettings(
   const email = read('ACCURATE_EMAIL');
   const password = read('ACCURATE_PASSWORD');
   if (!email || !password) return { skip: 'ACCURATE_EMAIL and ACCURATE_PASSWORD are not set' };
+  if (processEnv[ACCURATE_SWITCH]?.trim() !== '1') {
+    return { skip: `Accurate capture is not enabled: set ${ACCURATE_SWITCH}=1 to capture with the Accurate test account` };
+  }
   const dataUsaha = read('ACCURATE_DOCS_DATA_USAHA') || DOCS_DATA_USAHA;
   if (!dataUsaha.startsWith(DOCS_NAME_PREFIX)) {
     return {
@@ -141,12 +149,26 @@ export function privateTerms(name: string, email: string): PrivateTerm[] {
   return terms;
 }
 
-/** A capture step that would click a save, delete, process or memorize control. */
+/**
+ * Daftar Laporan's "Memorize" category: it only lists the memorized reports, so
+ * it is the one target naming Memorize that a step may click. Exactly this
+ * selector, nothing scoped below it (`>> button`, …).
+ */
+export const MEMORIZED_REPORTS_CATEGORY = '#module-accurate__report__report >> text="Memorize" >> visible=true';
+
+/**
+ * A capture step that would click a save, delete, process or memorize control.
+ * Memorize actions are the report toolbar's Memorize button and its dialog
+ * (Nama, "used by all users", Lanjut): any target naming memorize/memorise or
+ * that dialog is unsafe, except MEMORIZED_REPORTS_CATEGORY.
+ */
 export function unsafeStep(step: AccurateStep): boolean {
   const target = 'click' in step ? step.click : 'upload' in step ? step.upload : '';
+  const memorizeAction = target !== MEMORIZED_REPORTS_CATEGORY && /memori[sz]e|usedAllUser/i.test(target);
   return (
+    memorizeAction ||
     /btn(Save|Process|Delete|Done)/i.test(target) ||
-    /data-bind\*?=["'][^"']*(save|delete|memorize|process|approve)/i.test(target) ||
+    /data-bind\*?=["'][^"']*(save|delete|process|approve)/i.test(target) ||
     /(has-text\(|text=)["'](Simpan|Hapus|Ya|Proses|Proses Opname)["']/.test(target)
   );
 }

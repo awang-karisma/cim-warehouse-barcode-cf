@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { SCREENSHOTS, type AccurateScreenshot } from '../../docs/src/screenshots.ts';
 import { DOCS_DATA_USAHA, allowRequest, classifyLogin, isWriteRequest, privateTerms, readAccurateSettings, redact, unsafeStep } from './accurate.ts';
 
-const credentials = { ACCURATE_EMAIL: 'docs@example.test', ACCURATE_PASSWORD: 'secret' };
+const credentials = { ACCURATE_EMAIL: 'docs@example.test', ACCURATE_PASSWORD: 'secret', DOCS_ACCURATE: '1' };
 
 describe('readAccurateSettings', () => {
   it('skips Accurate entries without credentials', () => {
@@ -11,9 +11,18 @@ describe('readAccurateSettings', () => {
     });
   });
 
+  it('skips Accurate entries when credentials are present but Accurate capture is not enabled', () => {
+    const dotenv = 'ACCURATE_EMAIL=docs@example.test\nACCURATE_PASSWORD=secret\nDOCS_ACCURATE=1\n';
+    const skip = { skip: 'Accurate capture is not enabled: set DOCS_ACCURATE=1 to capture with the Accurate test account' };
+    expect(readAccurateSettings({ ACCURATE_EMAIL: 'docs@example.test', ACCURATE_PASSWORD: 'secret' }, '')).toEqual(skip);
+    expect(readAccurateSettings({ ...credentials, DOCS_ACCURATE: 'true' }, '')).toEqual(skip);
+    // The switch is an explicit opt-in of the run, never read from .env.
+    expect(readAccurateSettings({}, dotenv)).toEqual(skip);
+  });
+
   it('reads the test account from .env and uses the fixed docs Data Usaha', () => {
     const dotenv = 'GOOGLE_CLIENT_ID=x\nACCURATE_EMAIL=docs@example.test\nACCURATE_PASSWORD="secret"\n';
-    expect(readAccurateSettings({}, dotenv)).toEqual({
+    expect(readAccurateSettings({ DOCS_ACCURATE: '1' }, dotenv)).toEqual({
       email: 'docs@example.test',
       password: 'secret',
       dataUsaha: DOCS_DATA_USAHA,
@@ -178,10 +187,22 @@ describe('unsafeStep', () => {
     expect(unsafeStep({ click: '.window:visible >> text="Ya"' })).toBe(true);
   });
 
+  it('refuses every Memorize action: the toolbar button, a Memorize button by its text and the memorize dialog', () => {
+    expect(unsafeStep({ click: '#module-accurate__report__report button[data-bind*="Memorize"]:visible' })).toBe(true);
+    expect(unsafeStep({ click: '#module-accurate__report__report button:has-text("Memorize")' })).toBe(true);
+    expect(unsafeStep({ click: '#module-accurate__report__report >> text="Memorize" >> button' })).toBe(true);
+    expect(unsafeStep({ click: '.window:visible:has(input[name=usedAllUser]) button[name=btnNext]' })).toBe(true);
+    expect(unsafeStep({ click: '.window:visible:has-text("Memorize Laporan") button[name=btnNext]' })).toBe(true);
+    expect(unsafeStep({ click: '#module-accurate__report__report button[data-bind*="memorise"]' })).toBe(true);
+  });
+
+  it('allows the Daftar Laporan "Memorize" category, which only lists memorized reports', () => {
+    expect(unsafeStep({ click: '#module-accurate__report__report >> text="Memorize" >> visible=true' })).toBe(false);
+  });
+
   it('allows opening screens, tabs, lookups and menus', () => {
     expect(unsafeStep({ click: '#module-x a[title="Informasi Proses Stok Opname"]:visible' })).toBe(false);
     expect(unsafeStep({ waitFor: '#module-x button[name=btnProcessAdjustment]:visible' })).toBe(false);
-    expect(unsafeStep({ click: '#module-x >> text="Memorize" >> visible=true' })).toBe(false);
     expect(unsafeStep({ pick: 'input[name=order]', text: 'OPO' })).toBe(false);
   });
 

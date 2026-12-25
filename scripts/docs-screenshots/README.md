@@ -156,7 +156,7 @@ the `docs` artifact. Skipped screenshots show as job annotations and in the job
 summary. On pull requests download that artifact to check your images; it
 holds app screenshots only: pull requests never get the Accurate secrets.
 Release runs (pushes to `dev` and `main`) pass the `ACCURATE_EMAIL` and
-`ACCURATE_PASSWORD` repository secrets, run under `xvfb-run` for the
+`ACCURATE_PASSWORD` repository secrets with `DOCS_ACCURATE=1`, run under `xvfb-run` for the
 visible-browser retry, and share the `warehouse-release` concurrency queue, so
 one run at a time seeds and captures Accurate. On releases `deploy` and `image` reuse it: they set
 `DOCS_PREBUILT_DIR` or put it in `prebuilt-docs/`, so `pnpm build` and the
@@ -206,7 +206,11 @@ because Accurate's dialogs and menus sit outside the module:
 Find records by the Keterangan the seed gave them (`.slick-row:has-text("(Selesai)")`),
 not by number. Steps must never save, delete, process or memorize; the
 capture refuses a step that clicks such a control (`unsafeStep`, checked for
-every entry in `accurate.test.ts`) and aborts any such request anyway. Opening a
+every entry in `accurate.test.ts`) and aborts any write request anyway. Every
+target naming Memorize (the report toolbar's Memorize button, its dialog) is
+refused, except the Daftar Laporan **Memorize** category that lists the
+memorized reports (`MEMORIZED_REPORTS_CATEGORY`, exactly
+`#module-accurate__report__report >> text="Memorize" >> visible=true`). Opening a
 form, choosing values, importing a workbook into an unsaved form and opening
 Modifikasi without Simpan are fine.
 
@@ -268,11 +272,18 @@ A failed seed skips every Accurate entry with
 
 ### Running it locally
 
+Accurate capture runs only when the credentials are present **and** the run
+opts in with `DOCS_ACCURATE=1` in the process environment (never read from
+`.env`). Without the switch, `pnpm build` and `pnpm docs:screenshots` skip every
+Accurate entry with `Accurate capture is not enabled: set DOCS_ACCURATE=1 …`,
+even when `.env` holds the login, so a local build never logs into Accurate by
+accident. The release `docs` job sets it.
+
 Agents may run it with the test account in `.env`, against the docs Data Usaha
 only. The capture reads only the `ACCURATE_*` keys from `.env` (or the process
 environment, which wins; CI uses secrets of the same names). In a worktree
 without `.env`, export them from the main checkout's `.env` without printing
-them, then run `pnpm docs:screenshots`.
+them, then run `DOCS_ACCURATE=1 pnpm docs:screenshots`.
 
 `scripts/docs-screenshots/accurate.ts` (`captureAccurateScreenshots`, called
 from `main()` in `capture.ts` after the app entries):
@@ -298,6 +309,8 @@ All Accurate entries are skipped together, with one reason:
 
 - **"ACCURATE_EMAIL and ACCURATE_PASSWORD are not set"**: expected without the
   test account (pull requests, forks, most local runs).
+- **"Accurate capture is not enabled: set DOCS_ACCURATE=1 …"**: the login is
+  there but the run did not opt in; expected for local builds.
 - **"Accurate login asked for a captcha / a one-time code"**, **"Accurate
   reports the account as locked"**, **"Accurate rejected the login (…)"**: do
   not try to get past it; report it. Repeated wrong passwords can lock the

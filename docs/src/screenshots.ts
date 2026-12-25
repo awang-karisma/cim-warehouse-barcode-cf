@@ -123,6 +123,8 @@ const RESULT_FOR_COUNTING_ORDER: readonly AccurateStep[] = [
   { waitFor: '.dropdown-menu:visible:has-text("Impor dari Excel")' },
 ];
 const SNAPSHOT_REPORT: readonly AccurateStep[] = [
+  // Lists the memorized reports (MEMORIZED_REPORTS_CATEGORY in accurate.ts, the
+  // one Memorize target a step may click).
   { click: `#module-${REPORTS} >> text="Memorize" >> visible=true` },
   { click: `#module-${REPORTS} >> text="Kuantitas Barang per Gudang (Snapshot)" >> visible=true` },
   { pick: '.window:visible:has-text("Parameter Laporan") input[placeholder="Cari/Pilih..."]:visible >> nth=0', text: 'Semua Kategori' },
