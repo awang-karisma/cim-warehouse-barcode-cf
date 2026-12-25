@@ -21,7 +21,7 @@
 	],
 	"env": {
 		"dev": {
-			"name": "warehouse-barcode-dev",
+			"name": "dev-barcode",
 			"d1_databases": [
 				{
 					"binding": "DB",
@@ -32,7 +32,7 @@
 			]
 		},
 		"prod": {
-			"name": "warehouse-barcode",
+			"name": "barcode",
 			"d1_databases": [
 				{
 					"binding": "DB",

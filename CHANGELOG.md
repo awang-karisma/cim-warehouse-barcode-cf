@@ -1,3 +1,15 @@
+## [0.3.1-dev.2](https://github.com/awang-karisma/cim-warehouse-barcode-cf/compare/v0.3.1-dev.1...v0.3.1-dev.2) (2026-12-25)
+
+### Bug Fixes
+
+* update worker names ([7acc8f6](https://github.com/awang-karisma/cim-warehouse-barcode-cf/commit/7acc8f636c70012bea2d36c2735edb034b8fb6da))
+
+## [0.3.1-dev.1](https://github.com/awang-karisma/cim-warehouse-barcode-cf/compare/v0.3.0...v0.3.1-dev.1) (2026-12-25)
+
+### Bug Fixes
+
+* use variables for deployment settings ([e07ae20](https://github.com/awang-karisma/cim-warehouse-barcode-cf/commit/e07ae2097b967798c164a9620638c477964ce493))
+
 ## [0.3.0](https://github.com/awang-karisma/cim-warehouse-barcode-cf/compare/v0.2.0...v0.3.0) (2026-12-25)
 
 ### Features

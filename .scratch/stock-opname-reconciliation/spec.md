@@ -1,6 +1,6 @@
 # Stock Opname — independent counting, dispatch reconciliation and session verification
 
-Status: ready-for-agent
+Status: resolved
 
 ## Problem Statement
 
