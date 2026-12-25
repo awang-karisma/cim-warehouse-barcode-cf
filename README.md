@@ -34,8 +34,8 @@ Generate `JWT_SECRET` with `openssl rand -base64 48`. Use a separate secret for 
 
 ## Operator guides
 
-- [Import a stock snapshot](docs/src/content/docs/stock/sessions.mdx) and [record physical counts](docs/src/content/docs/stock/counting.md).
-- [Prepare the print queue](docs/src/content/docs/labels/queue.md) and [print a test sheet](docs/src/content/docs/labels/printing.md).
+- [Import a stock snapshot](docs/src/content/docs/stock/sessions.mdx) and [record physical counts](docs/src/content/docs/stock/counting.mdx).
+- [Prepare the print queue](docs/src/content/docs/labels/queue.mdx) and [print a test sheet](docs/src/content/docs/labels/printing.mdx).
 - Choose **Documentation** at the bottom of the app sidebar to open the guides in a new tab in your current language.
 
 ## Deploy the app
