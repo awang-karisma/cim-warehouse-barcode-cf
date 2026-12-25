@@ -1,14 +1,28 @@
+import { existsSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { SCREENSHOTS, type Screenshot } from '../../docs/src/screenshots.ts';
+import { expectedFiles } from './publish.ts';
 import { findScreenshotProblems, loadDocsPages, type DocsPage } from './usage.ts';
 
 const CONTENT_DIR = fileURLToPath(new URL('../../docs/src/content/docs', import.meta.url));
+const SCREENSHOT_FOLDER = fileURLToPath(new URL('../../docs/src/assets/screenshots', import.meta.url));
 
 describe('docs capture list', () => {
-  // Images are build output and may be missing; only IDs and references are checked.
   it('matches the screenshots used by the English and Indonesian docs pages', () => {
     expect(findScreenshotProblems(SCREENSHOTS, loadDocsPages(CONTENT_DIR))).toEqual([]);
+  });
+
+  // The images are committed: builds never capture. A failure here means
+  // `pnpm docs:screenshots` was not run (or its images not committed) after
+  // the capture list changed; see scripts/docs-screenshots/README.md.
+  it('has a committed image for every entry, and no image without one', () => {
+    const committed = existsSync(SCREENSHOT_FOLDER) ? readdirSync(SCREENSHOT_FOLDER).filter((file) => file.endsWith('.png')) : [];
+    const expected = expectedFiles(SCREENSHOTS);
+    expect({
+      missing: [...expected].filter((file) => !committed.includes(file)).sort(),
+      withoutEntry: committed.filter((file) => !expected.has(file)).sort(),
+    }).toEqual({ missing: [], withoutEntry: [] });
   });
 });
 

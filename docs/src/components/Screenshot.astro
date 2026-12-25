@@ -1,6 +1,7 @@
 ---
 // Renders a capture-list screenshot by ID in the page's language.
-// Renders nothing when the image has not been captured (see `pnpm docs:screenshots`).
+// Renders nothing when the image is missing; the capture-list test fails then
+// (run `pnpm docs:screenshots` and commit the images).
 import { Image } from 'astro:assets';
 import type { ImageMetadata } from 'astro';
 import { SCREENSHOTS, screenshotFileName, type DocsLanguage } from '../screenshots';

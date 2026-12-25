@@ -9,8 +9,22 @@ import { join } from 'node:path';
 
 export interface LocalApp {
   url: string;
+  /** Sets every seeded timestamp to PINNED_TIME (see pinTimestamps). */
+  pinTimestamps: () => Promise<void>;
   stop: () => void;
 }
+
+/**
+ * The time every seeded record shows. The local Worker stamps records with the
+ * real time of the seed, which would change the screenshots on every run.
+ */
+export const PINNED_TIME = '2026-06-15T09:30:00Z';
+// Lock times stay real, so the seeded locks keep their meaning; snapshot times
+// come from the mock dataset and are already fixed.
+const UNPINNED_COLUMNS = new Set(['locked_at', 'snapshot_at']);
+// Version, commit and build date in the sidebar footer: fixed, or every
+// full-screen image would change with each commit and release.
+const PINNED_BUILD_INFO = { APP_VERSION: '1.0.0', APP_COMMIT: 'a1b2c3d', APP_BUILD_DATE: PINNED_TIME };
 
 const START_TIMEOUT_MS = 120_000;
 
@@ -36,7 +50,7 @@ export async function startLocalApp(repoRoot: string): Promise<LocalApp> {
     const port = await freePort();
     server = spawn('pnpm', ['exec', 'vite', '--port', String(port), '--strictPort'], {
       cwd: repoRoot,
-      env: { ...process.env, WAREHOUSE_LOCAL_STATE_DIR: stateDir },
+      env: { ...process.env, ...PINNED_BUILD_INFO, WAREHOUSE_LOCAL_STATE_DIR: stateDir },
       stdio: ['ignore', 'pipe', 'pipe'],
       detached: true,
     });
@@ -46,7 +60,10 @@ export async function startLocalApp(repoRoot: string): Promise<LocalApp> {
 
     const url = `http://localhost:${port}`;
     await waitForHttp(url, server, () => output);
-    return { url, stop };
+    const d1 = (command: string) =>
+      run('pnpm', ['exec', 'wrangler', 'd1', 'execute', 'DB', '--local', '--json', '--command', command,
+        '--config', join(stateDir, 'wrangler.json'), '--persist-to', join(stateDir, 'state')], repoRoot);
+    return { url, pinTimestamps: () => pinTimestamps(d1), stop };
   } catch (error) {
     stop();
     throw error;
@@ -68,15 +85,37 @@ function throwawayConfig(repoRoot: string) {
   };
 }
 
-function run(command: string, args: string[], cwd: string): Promise<void> {
+/** Rewrites every `*_at` column to PINNED_TIME, in the format the column already uses. */
+async function pinTimestamps(d1: (command: string) => Promise<string>) {
+  const listed = JSON.parse(
+    await d1(
+      "SELECT m.name AS tbl, p.name AS col FROM sqlite_master m JOIN pragma_table_info(m.name) p " +
+        "WHERE m.type = 'table' AND m.name NOT LIKE 'd1_%' AND m.name NOT LIKE 'sqlite_%' AND m.name NOT LIKE '_cf_%' " +
+        "AND p.name LIKE '%\\_at' ESCAPE '\\'",
+    ),
+  ) as { results: { tbl: string; col: string }[] }[];
+  const iso = PINNED_TIME;
+  const isoMs = PINNED_TIME.replace('Z', '.000Z');
+  const sqlTime = PINNED_TIME.replace('T', ' ').replace('Z', '');
+  const updates = listed[0].results
+    .filter(({ col }) => !UNPINNED_COLUMNS.has(col))
+    .map(({ tbl, col }) => {
+      const c = `"${col}"`;
+      return `UPDATE "${tbl}" SET ${c} = CASE WHEN ${c} LIKE '%T%.%Z' THEN '${isoMs}' WHEN ${c} LIKE '%T%' THEN '${iso}' ELSE '${sqlTime}' END WHERE ${c} IS NOT NULL;`;
+    });
+  if (updates.length > 0) await d1(updates.join(' '));
+}
+
+function run(command: string, args: string[], cwd: string): Promise<string> {
   return new Promise((resolve, reject) => {
     const child = spawn(command, args, { cwd, stdio: ['ignore', 'pipe', 'pipe'] });
+    let stdout = '';
     let output = '';
-    child.stdout.on('data', (chunk) => (output += chunk));
+    child.stdout.on('data', (chunk) => ((stdout += chunk), (output += chunk)));
     child.stderr.on('data', (chunk) => (output += chunk));
     child.on('error', reject);
     child.on('exit', (code) =>
-      code === 0 ? resolve() : reject(new Error(`${command} ${args.join(' ')} failed:\n${output.trim()}`)),
+      code === 0 ? resolve(stdout) : reject(new Error(`${command} ${args.join(' ')} failed:\n${output.trim()}`)),
     );
   });
 }

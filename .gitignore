@@ -35,8 +35,6 @@ Thumbs.db
 # Internal documentation (not committed)
 .docs/
 
-# Docs screenshots (build output of pnpm docs:screenshots)
-/docs/src/assets/screenshots/
 
 # Prebuilt docs from the CI docs job (see scripts/docs-build.ts)
 /prebuilt-docs/

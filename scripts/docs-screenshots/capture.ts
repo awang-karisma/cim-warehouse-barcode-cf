@@ -1,7 +1,11 @@
-// `pnpm docs:screenshots`: captures every capture-list entry into the gitignored
-// screenshot folder and prints a captured/skipped report. A skipped screenshot is
-// a warning, never a failure: the docs then render without that image.
-import { appendFileSync, mkdirSync, rmSync } from 'node:fs';
+// `pnpm docs:screenshots [--only app|accurate|<entry id>,…]`: captures the
+// capture-list entries and updates the committed screenshot folder (see
+// publish.ts): only changed pictures are written, a skipped entry keeps its
+// committed image, and images of removed entries are deleted. A skipped
+// screenshot is a warning, never a failure. Builds never run this: they use the
+// committed images.
+import { appendFileSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Browser, Locator, Page } from 'playwright';
@@ -23,6 +27,7 @@ import { startLocalApp, type LocalApp } from './local-app.ts';
 import { snapshotReport, trackingReferenceReport } from './mock-data/accurate-reports.ts';
 import { loadFixture, type MockFixture } from './mock-data/fixture.ts';
 import { printQueueWorkbook, seedApp, type StorageState } from './seed-app.ts';
+import { expectedFiles, parseOnly, publishScreenshots, selectEntries, type PublishResult } from './publish.ts';
 import { firstLine, inGitHubActions, VIEWPORT, warn, xlsxFile } from './shared.ts';
 import { uiTextPattern } from './ui-text.ts';
 
@@ -47,22 +52,32 @@ interface Result {
   skipped?: string;
 }
 
-async function main(): Promise<Result[]> {
-  // Captures are build output: start clean so a skipped entry has no stale image.
-  rmSync(OUTPUT_DIR, { recursive: true, force: true });
-  mkdirSync(OUTPUT_DIR, { recursive: true });
-
-  // Inside the guarded path: a broken fixture becomes a warning, not a crash.
-  const fixture = loadFixture();
-  const results = await captureAppScreenshots(fixture);
-  // Accurate entries: logs into the Accurate test account, docs Data Usaha only.
-  const accurate = SCREENSHOTS.filter((entry): entry is AccurateScreenshot => entry.source === 'accurate');
-  results.push(...(await captureAccurateScreenshots({ entries: accurate, outputDir: OUTPUT_DIR, repoRoot: REPO_ROOT })));
-  return results;
+async function main(): Promise<{ results: Result[]; published: PublishResult }> {
+  const selected = selectEntries(SCREENSHOTS, parseOnly(process.argv.slice(2)));
+  const stagingDir = mkdtempSync(join(tmpdir(), 'docs-screenshots-'));
+  try {
+    const results: Result[] = [];
+    const apps = selected.filter((entry): entry is AppScreenshot => entry.source === 'app');
+    if (apps.length > 0) results.push(...(await captureAppScreenshots(loadFixture(), apps, stagingDir)));
+    // Accurate entries: logs into the Accurate test account, docs Data Usaha only.
+    const accurate = selected.filter((entry): entry is AccurateScreenshot => entry.source === 'accurate');
+    if (accurate.length > 0) {
+      results.push(...(await captureAccurateScreenshots({ entries: accurate, outputDir: stagingDir, repoRoot: REPO_ROOT })));
+    }
+    mkdirSync(OUTPUT_DIR, { recursive: true });
+    const published = publishScreenshots({
+      stagingDir,
+      outputDir: OUTPUT_DIR,
+      captured: results.filter((result) => !result.skipped).map((result) => result.file),
+      expected: expectedFiles(SCREENSHOTS),
+    });
+    return { results, published };
+  } finally {
+    rmSync(stagingDir, { recursive: true, force: true });
+  }
 }
 
-async function captureAppScreenshots(fixture: MockFixture): Promise<Result[]> {
-  const apps = SCREENSHOTS.filter((entry): entry is AppScreenshot => entry.source === 'app');
+async function captureAppScreenshots(fixture: MockFixture, apps: AppScreenshot[], outputDir: string): Promise<Result[]> {
   const shots = apps.flatMap((entry) =>
     DOCS_LANGUAGES.map((lang) => ({ entry, lang, file: screenshotFileName(entry, lang) })),
   );
@@ -82,13 +97,14 @@ async function captureAppScreenshots(fixture: MockFixture): Promise<Result[]> {
     let storageState: StorageState;
     try {
       storageState = await seedApp(browser, app.url, fixture);
+      await app.pinTimestamps();
     } catch (error) {
       return skipAll(`the mock data could not be loaded (${firstLine(error)})`);
     }
     const results: Result[] = [];
     for (const { entry, lang, file } of shots) {
       try {
-        await captureApp(browser, app.url, storageState, fixture, entry, lang, join(OUTPUT_DIR, file));
+        await captureApp(browser, app.url, storageState, fixture, entry, lang, join(outputDir, file));
         results.push({ file });
       } catch (error) {
         results.push({ file, skipped: `capture failed (${firstLine(error)})` });
@@ -178,13 +194,14 @@ async function useLanguage(page: Page, lang: DocsLanguage) {
 
 // In GitHub Actions each warning becomes a workflow annotation, and the report
 // also goes to the job summary (Actions shows only the first 10 annotations per step).
-function report(results: Result[]) {
+function report({ results, published }: { results: Result[]; published: PublishResult }) {
   const skipped = results.filter((result) => result.skipped);
-  const summary = `docs screenshots: ${results.length - skipped.length} captured, ${skipped.length} skipped`;
-  for (const result of results) {
-    if (result.skipped) warn(`skipped screenshot ${result.file}: ${result.skipped}`);
-    else console.log(`captured screenshot ${result.file}`);
-  }
+  const summary =
+    `docs screenshots: ${published.written.length} written, ${published.unchanged.length} unchanged, ` +
+    `${skipped.length} skipped (committed image kept), ${published.removed.length} removed`;
+  for (const result of skipped) warn(`skipped screenshot ${result.file}: ${result.skipped}`);
+  for (const file of published.written) console.log(`written screenshot ${file}`);
+  for (const file of published.removed) console.log(`removed screenshot ${file} (no capture-list entry)`);
   console.log(summary);
   const summaryFile = process.env.GITHUB_STEP_SUMMARY;
   if (inGitHubActions && summaryFile) {
@@ -193,8 +210,11 @@ function report(results: Result[]) {
   }
 }
 
+// A skipped screenshot only warns; a crash (bad --only, broken fixture, …) fails
+// the command, so nothing is half-published silently.
 try {
   report(await main());
 } catch (error) {
-  warn(`docs screenshots skipped: ${firstLine(error)}`);
+  console.error(`docs screenshots failed: ${firstLine(error)}`);
+  process.exitCode = 1;
 }

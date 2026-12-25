@@ -33,8 +33,8 @@ export interface AccurateSettings {
  * Reads the Accurate login: the process environment (CI secrets) first, then the
  * local `.env` text. Only ACCURATE_* keys are read from `.env`. The capture runs
  * only when the login is there *and* the run opts in with `DOCS_ACCURATE=1` in
- * the process environment (the release `docs` job), so a local build with `.env`
- * never logs into Accurate by accident.
+ * the process environment (the refresh-screenshots workflow sets it), so a run
+ * with `.env` never logs into Accurate by accident.
  */
 export function readAccurateSettings(
   processEnv: Record<string, string | undefined>,

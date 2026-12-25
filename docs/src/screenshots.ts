@@ -504,7 +504,7 @@ export const SCREENSHOTS: readonly Screenshot[] = [
   },
 ];
 
-/** Gitignored build output; Astro optimises the images. */
+/** Committed images, refreshed by `pnpm docs:screenshots`; Astro optimises them. */
 export const SCREENSHOT_DIR = 'docs/src/assets/screenshots';
 
 /** File name of an entry's image, relative to SCREENSHOT_DIR. */
