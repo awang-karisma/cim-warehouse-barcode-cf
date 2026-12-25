@@ -7,7 +7,7 @@ Image Docker menjalankan aplikasi di runtime Worker open-source milik Cloudflare
 
 Setiap image menyertakan salinan panduan ini beserta indeks pencariannya di `/docs/` pada alamat aplikasi, misalnya [localhost:8787/docs/id/](http://localhost:8787/docs/id/). Anda tidak memerlukan container tambahan atau koneksi internet untuk membacanya.
 
-Jika Anda membuat image sendiri, build memakai dokumentasi di folder `prebuilt-docs/` di folder utama repositori bila folder itu ada. Alur rilis menaruh dokumentasi yang sudah jadi, lengkap dengan tangkapan layar, di sana. Tanpa folder itu, image membuat dokumentasinya sendiri tanpa tangkapan layar dan menampilkan peringatan, karena build tidak punya browser untuk mengambilnya.
+Jika Anda membuat image sendiri, build memakai dokumentasi di folder `prebuilt-docs/` di folder utama repositori bila folder itu ada. Alur rilis menaruh dokumentasi yang sudah jadi di sana. Tanpa folder itu, image membuat dokumentasinya sendiri, dengan tangkapan layar yang sama, yang disimpan di repositori.
 
 ## Jalankan aplikasi
 

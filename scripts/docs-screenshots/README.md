@@ -2,8 +2,9 @@
 
 Every screenshot in the user docs is captured by script from an entry in the
 **capture list**, `docs/src/screenshots.ts`. Pages show an entry by ID with the
-`<Screenshot>` component. Images are build output (gitignored), never committed
-and never taken by hand.
+`<Screenshot>` component. Images are committed in `docs/src/assets/screenshots/`,
+never taken by hand. Builds use the committed images as they are and never
+capture: refreshing them is a step you run (below), then review and commit.
 
 ## When a page needs an entry
 
@@ -96,28 +97,49 @@ import Screenshot from '../../../components/Screenshot.astro';
 ## Running the capture
 
 ```sh
-pnpm docs:screenshots     # capture every entry into docs/src/assets/screenshots/
-pnpm --dir docs dev       # look at the pages with the new images
+pnpm docs:screenshots                         # every entry
+pnpm docs:screenshots --only app              # app entries only (no Accurate login)
+pnpm docs:screenshots --only opname-session-list,barcode-quick-scan   # these IDs
+pnpm --dir docs dev                           # look at the pages with the new images
 ```
 
 The command starts the app locally in no-sign-in mode against a throwaway
-database, loads the mock dataset and captures each app entry in English and
-Indonesian with headless Chromium. If Chromium is missing, run
-`pnpm exec playwright install chromium`. `pnpm build` runs the capture too;
-`pnpm dev` never does.
+database, loads the mock dataset and captures each selected app entry in English
+and Indonesian with headless Chromium. If Chromium is missing, run
+`pnpm exec playwright install chromium`. `pnpm build` and `pnpm dev` never
+capture.
 
-Look at every image you added or changed: right screen, right crop, right
-language, data visible.
+It captures into a temporary folder, then updates `docs/src/assets/screenshots/`
+(`publishScreenshots` in `publish.ts`):
+
+- an image is written only when its picture differs from the committed one
+  (per-pixel differences up to `RENDERING_NOISE` are anti-aliasing and ignored),
+  so an unchanged screen leaves git untouched;
+- a skipped or unselected entry keeps its committed image;
+- an image whose entry left the capture list is deleted.
+
+Repeat runs give the same pictures: seeded timestamps are set to `PINNED_TIME`
+and the sidebar's version, commit and build date are fixed (`local-app.ts`).
+Accurate shows its own server dates, so its images can change on any run.
+
+Then `git status` shows what changed. Look at every written image: right screen,
+right crop, right language, data visible, no real name or email. Commit the
+images with the change that needs them.
 
 ### Reading the report
 
-The command always exits 0. It prints one line per image and a summary:
+It prints a line per written or removed image, a warning per skipped image, and
+a summary:
 
 ```
-captured screenshot opname-session-list.en.png
+written screenshot opname-session-list.en.png
 warning: skipped screenshot opname-session-list.id.png: capture failed (locator.screenshot: Timeout 30000ms exceeded…)
-docs screenshots: 1 captured, 1 skipped
+docs screenshots: 1 written, 49 unchanged, 1 skipped (committed image kept), 0 removed
 ```
+
+A skipped image exits 0 (its committed image stays); a crash exits 1 with
+`docs screenshots failed: …` and changes nothing (for example an unknown
+`--only` word).
 
 - **Every image skipped, "headless Chromium is not available"**: install
   Chromium (command above).
@@ -127,14 +149,8 @@ docs screenshots: 1 captured, 1 skipped
   selector or `screen.path` matches nothing on that screen (a missing selector
   waits the 30 s default). Fix the entry, or the screen if it broke.
 
-- **"the screenshot capture crashed (…); building the docs without
-  screenshots"**: printed by `pnpm docs:build` when `capture.ts` itself died
-  (a failed import, a module-level error). The docs are built with no images;
-  run `pnpm docs:screenshots` to see the error.
-
-A skipped image is a warning in CI, never a failure, so read the report: a
-clean build can still be missing your screenshot. Only a failing Astro build
-fails `pnpm docs:build`.
+A new entry has no committed image until a run captures it, so read the report:
+the consistency test fails until it is committed.
 
 ## Mock data
 
@@ -157,17 +173,20 @@ script. See `.scratch/docs-screenshots/issues/02-mock-dataset-and-app-seed.md`.
 
 ## CI
 
-The CI `docs` job in `.github/workflows/ci-deploy.yml` runs `pnpm docs:build`
-(capture, then the Astro build) alongside the tests and uploads the result as
-the `docs` artifact. Skipped screenshots show as job annotations and in the job
-summary. On pull requests download that artifact to check your images; it
-holds app screenshots only: pull requests never get the Accurate secrets.
-Release runs (pushes to `dev` and `main`) pass the `ACCURATE_EMAIL` and
-`ACCURATE_PASSWORD` repository secrets with `DOCS_ACCURATE=1`, run under `xvfb-run` for the
-visible-browser retry, and share the `warehouse-release` concurrency queue, so
-one run at a time seeds and captures Accurate. On releases `deploy` and `image` reuse it: they set
-`DOCS_PREBUILT_DIR` or put it in `prebuilt-docs/`, so `pnpm build` and the
-Dockerfile skip the capture.
+Builds never capture. The CI `docs` job in `.github/workflows/ci-deploy.yml`
+runs `pnpm docs:build` (the Astro build, with the committed images) alongside
+the tests and uploads the result as the `docs` artifact; `deploy` and `image`
+reuse it through `DOCS_PREBUILT_DIR` and `prebuilt-docs/`. No browser and no
+Accurate secrets there.
+
+The **Refresh docs screenshots** workflow (`.github/workflows/refresh-screenshots.yml`,
+run by hand from the Actions tab) is the button for people who don't run the
+capture locally: it runs `pnpm docs:screenshots` (all, app, accurate, or
+chosen IDs) under `xvfb-run` with the `ACCURATE_EMAIL` and `ACCURATE_PASSWORD`
+repository secrets and `DOCS_ACCURATE=1`, then opens or updates a pull request
+from `docs/refresh-screenshots` with the changed images. One refresh runs at a
+time. GitHub's runner renders fonts differently from a local machine, so
+switching between local and workflow refreshes changes every image once.
 
 ## Consistency test
 
@@ -178,8 +197,11 @@ Dockerfile skip the capture.
 - an app entry is used in only one language,
 - two entries share an ID.
 
-Each failure message names the file to edit and the fix. A missing image file
-is not a failure. Run it alone with `pnpm test --run scripts/docs-screenshots`.
+It also fails when an entry has no committed image in `docs/src/assets/screenshots/`,
+or an image there has no entry: run `pnpm docs:screenshots` and commit.
+
+Each failure message names the file to edit and the fix. Run it alone with
+`pnpm test --run scripts/docs-screenshots`.
 
 ## Accurate Online screenshots
 
@@ -283,16 +305,16 @@ a new read endpoint, add that path to `READ_ENDPOINTS` (and its test) only after
 checking it changes nothing. Creating the empty docs Data Usaha
 (`createDocsDataUsaha`) is the only write before the guard starts.
 A failed seed skips every Accurate entry with
-`seeding the docs Data Usaha failed (…)` and never fails the build.
+`seeding the docs Data Usaha failed (…)`; their committed images stay.
 
 ### Running it locally
 
 Accurate capture runs only when the credentials are present **and** the run
 opts in with `DOCS_ACCURATE=1` in the process environment (never read from
-`.env`). Without the switch, `pnpm build` and `pnpm docs:screenshots` skip every
-Accurate entry with `Accurate capture is not enabled: set DOCS_ACCURATE=1 …`,
-even when `.env` holds the login, so a local build never logs into Accurate by
-accident. The release `docs` job sets it.
+`.env`). Without the switch, `pnpm docs:screenshots` skips every Accurate entry
+with `Accurate capture is not enabled: set DOCS_ACCURATE=1 …` and keeps their
+committed images, even when `.env` holds the login, so a run never logs into
+Accurate by accident. The refresh workflow sets it.
 
 Agents may run it with the test account in `.env`, against the docs Data Usaha
 only. The capture reads only the `ACCURATE_*` keys from `.env` (or the process
@@ -324,9 +346,9 @@ from `main()` in `capture.ts` after the app entries):
 All Accurate entries are skipped together, with one reason:
 
 - **"ACCURATE_EMAIL and ACCURATE_PASSWORD are not set"**: expected without the
-  test account (pull requests, forks, most local runs).
+  test account (most local runs); the committed images stay.
 - **"Accurate capture is not enabled: set DOCS_ACCURATE=1 …"**: the login is
-  there but the run did not opt in; expected for local builds.
+  there but the run did not opt in; expected for a plain local run.
 - **"Accurate login asked for a captcha / a one-time code"**, **"Accurate
   reports the account as locked"**, **"Accurate rejected the login (…)"**: do
   not try to get past it; report it. Repeated wrong passwords can lock the

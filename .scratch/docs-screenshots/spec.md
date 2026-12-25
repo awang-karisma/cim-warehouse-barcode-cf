@@ -121,3 +121,13 @@ See ADR 0001 (scripted Accurate screenshots in a parallel CI docs job) for why s
 - **Unverified:** the exact Data Usaha deletion schedule. Accurate documents a 30-day free trial; the script handles a deleted Data Usaha whenever it happens.
 - If the audit-sheet print mode is removed before the Barcode printing screenshots are added, they will not need to cover it.
 - The glossary is unchanged: screenshot tooling is not part of the warehouse domain. Use existing terms (Opname Session, Snapshot, Tracking Reference, Pending Dispatch, Submitted Session, Verified Session) in captions and the mock dataset.
+
+## Update: committed screenshots (supersedes capture at build time)
+
+Decided after the first implementation: screenshots are no longer captured during builds.
+
+- `pnpm docs:screenshots` (or the manual **Refresh docs screenshots** workflow, which opens a pull request) captures them and rewrites only the images whose picture changed; the images are committed in the screenshot folder.
+- Builds, CI's `docs` job and the Docker image use the committed images with no browser and no Accurate login.
+- Seeded timestamps and the app's version footer are pinned so repeat runs give the same pictures.
+- A missing image fails the capture-list test instead of shipping silently.
+- Why: screenshots are reviewed before they ship, a build never depends on Accurate being up or on its secrets, and the project is simpler to hand over. The cost: images go stale unless someone runs the refresh after changing a screen (the AGENTS.md rule asks agents to).

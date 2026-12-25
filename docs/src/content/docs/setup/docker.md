@@ -7,7 +7,7 @@ The Docker image runs the app in Cloudflare's open-source Worker runtime (worker
 
 Each image includes its own copy of these guides and their search index at `/docs/` on the app's address, for example [localhost:8787/docs/](http://localhost:8787/docs/). You don't need another container or an internet connection to read them.
 
-If you build the image yourself, the build uses the docs in a `prebuilt-docs/` folder in the repository root when there is one. The release workflow puts its finished docs there, with screenshots. Without that folder the image builds its own docs without screenshots and prints a warning, because the build has no browser to take them.
+If you build the image yourself, the build uses the docs in a `prebuilt-docs/` folder in the repository root when there is one. The release workflow puts its finished docs there. Without that folder the image builds its own docs, with the same screenshots, which are kept in the repository.
 
 ## Start the app
 

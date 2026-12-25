@@ -114,6 +114,7 @@ shown with `<Screenshot id>` on the English page and its `id/` copy. Read
 
 - **New user-facing page or section**: add the screenshots it needs (none, one or several) and use each in both languages.
 - **Changed screen**: update its entries, and their `alt` and `caption` in both languages.
+- **Either one**: the images are committed and builds never take them. Run `pnpm docs:screenshots` (`--only <id>,…` for just yours), look at every written image, and commit them with the change.
 - **Accurate Online screenshot**: follow the how-to's account-safety rules.
 
 ## Agent skills

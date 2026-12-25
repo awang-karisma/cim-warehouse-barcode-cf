@@ -50,10 +50,10 @@ To build from this checkout instead:
 docker compose -f compose.yaml -f compose.build.yaml up -d --build
 ```
 
-A local build has no browser, so its docs have no screenshots (the build warns).
-To ship docs with screenshots, put built docs in `prebuilt-docs/` first, for
-example the `docs` artifact of a CI run, or `pnpm docs:build` copied from
-`public/docs/`. The Dockerfile uses that folder instead of building the docs.
+The docs screenshots are committed in `docs/src/assets/screenshots/`, so a
+local build ships them too. If `prebuilt-docs/` holds built docs (for example
+the `docs` artifact of a CI run), the Dockerfile uses that folder instead of
+building the docs.
 
 ## Put HTTPS in front (required)
 
