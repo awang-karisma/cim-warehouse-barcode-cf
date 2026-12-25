@@ -13,6 +13,7 @@ import { screenshotFileName, type AccurateScreenshot, type AccurateStep, type Ac
 import { openModule, seedDocsDataUsaha } from './accurate-seed.ts';
 import { stockOpnameResultWorkbook } from './mock-data/accurate-imports.ts';
 import { loadFixture } from './mock-data/fixture.ts';
+import { escapeRegExp, firstLine, VIEWPORT, xlsxFile, type XlsxFile } from './shared.ts';
 
 /** Fixed name of the Data Usaha that holds the docs mock data. */
 export const DOCS_DATA_USAHA = 'Docs Mock Data';
@@ -190,7 +191,6 @@ interface Options {
 }
 
 const ACCOUNT_URL = 'https://account.accurate.id/';
-const VIEWPORT = { width: 1280, height: 800 };
 const LOGIN_TIMEOUT_MS = 60_000;
 // Accurate's assistant launcher floats over every screen.
 const HIDE_OVERLAYS = '.chat-ailita-launcher, .chat-ailita-profile { display: none !important; }';
@@ -486,6 +486,7 @@ async function captureEntry(context: BrowserContext, appUrl: string, dataUsaha: 
  */
 function markPrivateText({ terms, attribute }: { terms: PrivateTerm[]; attribute: string }): number {
   const patterns = terms.map((term) => {
+    // escapeRegExp (shared.ts), inlined: this function runs in the page.
     const text = term.text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     return new RegExp(term.word ? `(^|[^\\p{L}\\p{N}])${text}($|[^\\p{L}\\p{N}])` : text, 'iu');
   });
@@ -508,7 +509,7 @@ const UPLOADS: Record<AccurateUpload, () => Promise<XlsxFile>> = {
     const fixture = loadFixture();
     const counting = fixture.app.sessions.find((session) => session.state === 'counting');
     if (!counting) throw new Error('the mock dataset has no counting session');
-    return xlsx('hasil-stok-opname.xlsx', await stockOpnameResultWorkbook(fixture, counting.counts));
+    return xlsxFile('hasil-stok-opname.xlsx', await stockOpnameResultWorkbook(fixture, counting.counts));
   },
 };
 
@@ -538,22 +539,4 @@ async function runStep(page: Page, step: AccurateStep) {
   }
   // Accurate answers most actions with a request and an animation.
   await page.waitForTimeout(1500);
-}
-
-interface XlsxFile {
-  name: string;
-  mimeType: string;
-  buffer: Buffer;
-}
-
-function xlsx(name: string, bytes: Uint8Array): XlsxFile {
-  return { name, mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', buffer: Buffer.from(bytes) };
-}
-
-function escapeRegExp(text: string): string {
-  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
-
-function firstLine(error: unknown): string {
-  return (error instanceof Error ? error.message : String(error)).split('\n')[0].trim();
 }

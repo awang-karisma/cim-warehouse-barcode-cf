@@ -18,6 +18,7 @@
 import type { Locator, Page } from 'playwright';
 import { bookStockCounts, itemImportWorkbook, openingStockWorkbook, stockOpnameResultWorkbook } from './mock-data/accurate-imports.ts';
 import { loadFixture, type MockCount, type MockFixture } from './mock-data/fixture.ts';
+import { escapeRegExp, firstLine, xlsxFile, type XlsxFile } from './shared.ts';
 
 /** Fixed names and Keterangan that mark the records the seed created. Never change them: they are the seeded check. */
 export const SEED_RECORDS = {
@@ -142,7 +143,7 @@ export async function seedDocsDataUsaha(app: Page, writes: WriteSwitch, fixture:
       const label = describeStep(step);
       console.log(`Accurate seed: ${label}`);
       try {
-        await runStep(app, step, fixture);
+        await runSeedStep(app, step, fixture);
       } catch (error) {
         throw new Error(`${label}: ${firstLine(error)}`, { cause: error });
       }
@@ -207,7 +208,7 @@ async function waitForState(app: Page, what: string, done: (state: SeedState) =>
 // ---------------------------------------------------------------------------
 // Steps, through Accurate's own screens.
 
-async function runStep(app: Page, step: SeedStep, fixture: MockFixture) {
+async function runSeedStep(app: Page, step: SeedStep, fixture: MockFixture) {
   switch (step.kind) {
     case 'warehouses': return createWarehouses(app, step.names);
     case 'items': return importItems(app, { ...fixture, items: fixture.items.filter((item) => step.codes.includes(item.code)) }, step.codes);
@@ -233,7 +234,7 @@ async function createWarehouses(app: Page, names: string[]) {
 
 async function importItems(app: Page, fixture: MockFixture, codes: string[]) {
   const module = await openModule(app, 'accurate__inventory__item-import');
-  await module.locator('input[type=file]').first().setInputFiles(xlsx('barang-dan-jasa.xlsx', await itemImportWorkbook(fixture)));
+  await module.locator('input[type=file]').first().setInputFiles(xlsxFile('barang-dan-jasa.xlsx', await itemImportWorkbook(fixture)));
   await module.getByRole('button', { name: 'Unggah' }).click();
   // Pemetaan Kolom Data: the template headers map themselves. Each wizard step
   // name shows twice (step list and heading), and every step has a Lanjutkan.
@@ -254,7 +255,7 @@ async function importOpeningStock(app: Page, fixture: MockFixture) {
   await module.locator('button[name=btnGetFrom]:visible', { hasText: 'Rincian' }).click();
   await app.locator('.dropdown-menu:visible').getByText('Impor Barang').click();
   const lines = fixture.items.reduce((sum, item) => sum + fixture.warehouses.filter((name) => item.stock[name].quantity > 0).length, 0);
-  await importIntoForm(app, xlsx('saldo-awal.xlsx', await openingStockWorkbook(fixture)), `${lines} berhasil terimpor, 0 gagal`);
+  await importIntoForm(app, xlsxFile('saldo-awal.xlsx', await openingStockWorkbook(fixture)), `${lines} berhasil terimpor, 0 gagal`);
   await describeForm(module, SEED_RECORDS.openingStock);
   await save(app, module);
   await waitForState(app, 'the opening stock', (state) => state.adjustments.includes(SEED_RECORDS.openingStock));
@@ -290,7 +291,7 @@ async function startCounting(app: Page, fixture: MockFixture, description: strin
   await module.locator('a[title="Rincian Barang"]:visible').click();
   await module.locator('button[name=btnGetFrom]:visible').click();
   await app.locator('.dropdown-menu:visible').getByText('Impor dari Excel').click();
-  const workbook = xlsx('hasil-stok-opname.xlsx', await stockOpnameResultWorkbook(fixture, order.counts));
+  const workbook = xlsxFile('hasil-stok-opname.xlsx', await stockOpnameResultWorkbook(fixture, order.counts));
   await importIntoForm(app, workbook, `${order.counts.length} baris barang. ${order.counts.length} berhasil terimpor`);
   await describeForm(module, order.resultDescription);
   await save(app, module);
@@ -490,24 +491,6 @@ async function failOnErrorDialog(app: Page) {
   }
 }
 
-interface XlsxFile {
-  name: string;
-  mimeType: string;
-  buffer: Buffer;
-}
-
-function xlsx(name: string, bytes: Uint8Array): XlsxFile {
-  return { name, mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', buffer: Buffer.from(bytes) };
-}
-
 function exactly(text: string): RegExp {
   return new RegExp(`^\\s*${escapeRegExp(text)}\\s*$`);
-}
-
-function escapeRegExp(text: string): string {
-  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
-
-function firstLine(error: unknown): string {
-  return (error instanceof Error ? error.message : String(error)).split('\n')[0].trim();
 }

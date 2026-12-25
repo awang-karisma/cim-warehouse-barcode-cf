@@ -21,13 +21,13 @@ import {
 import { captureAccurateScreenshots } from './accurate.ts';
 import { startLocalApp, type LocalApp } from './local-app.ts';
 import { snapshotReport, trackingReferenceReport } from './mock-data/accurate-reports.ts';
-import { loadFixture } from './mock-data/fixture.ts';
-import { printQueueWorkbook, seedApp, xlsxFile, type StorageState } from './seed-app.ts';
+import { loadFixture, type MockFixture } from './mock-data/fixture.ts';
+import { printQueueWorkbook, seedApp, type StorageState } from './seed-app.ts';
+import { firstLine, inGitHubActions, VIEWPORT, warn, xlsxFile } from './shared.ts';
 import { uiTextPattern } from './ui-text.ts';
 
 const REPO_ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const OUTPUT_DIR = join(REPO_ROOT, SCREENSHOT_DIR);
-const VIEWPORT = { width: 1280, height: 800 };
 const LANGUAGE_MENU_ITEMS: Record<DocsLanguage, string> = { en: 'English', id: 'Bahasa Indonesia' };
 // Development-only overlays that are not part of the app's UI, and toasts:
 // transient feedback from the capture steps (taking over a lock, …).
@@ -35,11 +35,11 @@ const HIDE_OVERLAYS = [
   '[data-solid-dev-toolbar] { display: none !important; }',
   '[role="region"][aria-label^="Notifications"] { display: none !important; }',
 ].join('\n');
-const FIXTURE = loadFixture();
-const MOCK_UPLOADS: Record<MockUpload, () => Promise<Parameters<Page['setInputFiles']>[1]>> = {
-  'print-queue.xlsx': async () => (await printQueueWorkbook(FIXTURE)).file,
-  'kuantitas-barang-per-gudang.xlsx': async () => xlsxFile('kuantitas-barang-per-gudang.xlsx', await snapshotReport(FIXTURE)),
-  'stok-nomor-seri-gudang-pusat.xlsx': async () => xlsxFile('stok-nomor-seri-gudang-pusat.xlsx', await trackingReferenceReport(FIXTURE, 'GUDANG PUSAT')),
+const MOCK_UPLOADS: Record<MockUpload, (fixture: MockFixture) => Promise<Parameters<Page['setInputFiles']>[1]>> = {
+  'print-queue.xlsx': async (fixture) => (await printQueueWorkbook(fixture)).file,
+  'kuantitas-barang-per-gudang.xlsx': async (fixture) => xlsxFile('kuantitas-barang-per-gudang.xlsx', await snapshotReport(fixture)),
+  'stok-nomor-seri-gudang-pusat.xlsx': async (fixture) =>
+    xlsxFile('stok-nomor-seri-gudang-pusat.xlsx', await trackingReferenceReport(fixture, 'GUDANG PUSAT')),
 };
 
 interface Result {
@@ -52,14 +52,16 @@ async function main(): Promise<Result[]> {
   rmSync(OUTPUT_DIR, { recursive: true, force: true });
   mkdirSync(OUTPUT_DIR, { recursive: true });
 
-  const results = await captureAppScreenshots();
+  // Inside the guarded path: a broken fixture becomes a warning, not a crash.
+  const fixture = loadFixture();
+  const results = await captureAppScreenshots(fixture);
   // Accurate entries: logs into the Accurate test account, docs Data Usaha only.
   const accurate = SCREENSHOTS.filter((entry): entry is AccurateScreenshot => entry.source === 'accurate');
   results.push(...(await captureAccurateScreenshots({ entries: accurate, outputDir: OUTPUT_DIR, repoRoot: REPO_ROOT })));
   return results;
 }
 
-async function captureAppScreenshots(): Promise<Result[]> {
+async function captureAppScreenshots(fixture: MockFixture): Promise<Result[]> {
   const apps = SCREENSHOTS.filter((entry): entry is AppScreenshot => entry.source === 'app');
   const shots = apps.flatMap((entry) =>
     DOCS_LANGUAGES.map((lang) => ({ entry, lang, file: screenshotFileName(entry, lang) })),
@@ -79,14 +81,14 @@ async function captureAppScreenshots(): Promise<Result[]> {
     app = await startLocalApp(REPO_ROOT);
     let storageState: StorageState;
     try {
-      storageState = await seedApp(browser, app.url);
+      storageState = await seedApp(browser, app.url, fixture);
     } catch (error) {
       return skipAll(`the mock data could not be loaded (${firstLine(error)})`);
     }
     const results: Result[] = [];
     for (const { entry, lang, file } of shots) {
       try {
-        await captureApp(browser, app.url, storageState, entry, lang, join(OUTPUT_DIR, file));
+        await captureApp(browser, app.url, storageState, fixture, entry, lang, join(OUTPUT_DIR, file));
         results.push({ file });
       } catch (error) {
         results.push({ file, skipped: `capture failed (${firstLine(error)})` });
@@ -101,15 +103,23 @@ async function captureAppScreenshots(): Promise<Result[]> {
   }
 }
 
-async function captureApp(browser: Browser, baseUrl: string, storageState: StorageState, entry: AppScreenshot, lang: DocsLanguage, path: string) {
+async function captureApp(
+  browser: Browser,
+  baseUrl: string,
+  storageState: StorageState,
+  fixture: MockFixture,
+  entry: AppScreenshot,
+  lang: DocsLanguage,
+  path: string,
+) {
   const context = await browser.newContext({ viewport: VIEWPORT, colorScheme: 'light', locale: lang === 'id' ? 'id-ID' : 'en-US', storageState });
   try {
     const page = await context.newPage();
     await page.goto(new URL(entry.screen.path, baseUrl).href, { waitUntil: 'networkidle' });
     await useLanguage(page, lang);
     await page.addStyleTag({ content: HIDE_OVERLAYS });
-    if (entry.screen.session) await openSession(page, entry.screen.session, lang);
-    for (const step of entry.screen.steps ?? []) await runStep(page, step, lang);
+    if (entry.screen.session) await openSession(page, fixture, entry.screen.session, lang);
+    for (const step of entry.screen.steps ?? []) await runStep(page, fixture, step, lang);
     // No focus ring or hover state left over from the steps.
     await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
     await page.mouse.move(0, VIEWPORT.height - 1);
@@ -126,8 +136,8 @@ async function captureApp(browser: Browser, baseUrl: string, storageState: Stora
 }
 
 // Opens the mock Opname Session in `state` from Select Session, as a user would.
-async function openSession(page: Page, state: MockSessionState, lang: DocsLanguage) {
-  const session = FIXTURE.app.sessions.find((candidate) => candidate.state === state);
+async function openSession(page: Page, fixture: MockFixture, state: MockSessionState, lang: DocsLanguage) {
+  const session = fixture.app.sessions.find((candidate) => candidate.state === state);
   if (!session) throw new Error(`the mock dataset has no ${state} session`);
   await page.getByRole('row')
     .filter({ has: page.getByText(session.warehouse, { exact: true }) })
@@ -136,11 +146,11 @@ async function openSession(page: Page, state: MockSessionState, lang: DocsLangua
   await page.waitForLoadState('networkidle');
 }
 
-async function runStep(page: Page, step: ScreenStep, lang: DocsLanguage) {
+async function runStep(page: Page, fixture: MockFixture, step: ScreenStep, lang: DocsLanguage) {
   if ('click' in step) await locate(page, step.click, lang).click();
   else if ('fill' in step) await locate(page, step.fill, lang).fill(step.text);
   else if ('select' in step) await locate(page, step.select, lang).selectOption(step.value);
-  else if ('upload' in step) await locate(page, step.upload, lang).setInputFiles(await MOCK_UPLOADS[step.file]());
+  else if ('upload' in step) await locate(page, step.upload, lang).setInputFiles(await MOCK_UPLOADS[step.file](fixture));
   else await locate(page, step.waitFor, lang).first().waitFor();
   await page.waitForLoadState('networkidle');
 }
@@ -166,20 +176,8 @@ async function useLanguage(page: Page, lang: DocsLanguage) {
   await page.waitForLoadState('networkidle');
 }
 
-function firstLine(error: unknown): string {
-  return (error instanceof Error ? error.message : String(error)).split('\n')[0].trim();
-}
-
-// In GitHub Actions a warning becomes a workflow annotation, and the report also
-// goes to the job summary (Actions shows only the first 10 annotations per step).
-const inGitHubActions = process.env.GITHUB_ACTIONS === 'true';
-
-function warn(message: string) {
-  if (!inGitHubActions) return console.warn(`warning: ${message}`);
-  const escaped = message.replaceAll('%', '%25').replaceAll('\r', '%0D').replaceAll('\n', '%0A');
-  console.warn(`::warning title=Docs screenshots::${escaped}`);
-}
-
+// In GitHub Actions each warning becomes a workflow annotation, and the report
+// also goes to the job summary (Actions shows only the first 10 annotations per step).
 function report(results: Result[]) {
   const skipped = results.filter((result) => result.skipped);
   const summary = `docs screenshots: ${results.length - skipped.length} captured, ${skipped.length} skipped`;

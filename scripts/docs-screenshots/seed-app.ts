@@ -7,6 +7,7 @@ import type { Browser, BrowserContext, Page } from 'playwright';
 import writeXlsxFile from 'write-excel-file/universal-single-thread';
 import { snapshotReport, trackingReferenceReport } from './mock-data/accurate-reports.ts';
 import { loadFixture, type MockFixture, type MockSession } from './mock-data/fixture.ts';
+import { VIEWPORT, xlsxFile } from './shared.ts';
 
 type StockFunctions = typeof import('../../src/lib/stock-functions.ts');
 export type StorageState = Awaited<ReturnType<BrowserContext['storageState']>>;
@@ -16,7 +17,7 @@ const TIMEOUT_MS = 30_000;
 
 /** Seeds the app at `baseUrl`; returns the browser storage (print queue) for capture contexts. */
 export async function seedApp(browser: Browser, baseUrl: string, fixture: MockFixture = loadFixture()): Promise<StorageState> {
-  const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, locale: 'en-US' });
+  const context = await browser.newContext({ viewport: VIEWPORT, locale: 'en-US' });
   context.setDefaultTimeout(TIMEOUT_MS);
   try {
     const page = await context.newPage();
@@ -119,10 +120,6 @@ async function importPrintQueue(page: Page, baseUrl: string, fixture: MockFixtur
   await page.getByText(`Rows ready to import: ${rowCount}`).waitFor();
   await page.getByRole('button', { name: 'Append to queue', exact: true }).last().click();
   await page.getByText(`Imported ${rowCount} rows.`).waitFor();
-}
-
-export function xlsxFile(name: string, bytes: Uint8Array) {
-  return { name, mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', buffer: Buffer.from(bytes) };
 }
 
 function slug(value: string): string {
