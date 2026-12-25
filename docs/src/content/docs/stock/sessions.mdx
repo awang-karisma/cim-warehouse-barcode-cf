@@ -53,6 +53,12 @@ Open **Stock Opname → Select Session** (`/opname`). Search by warehouse or fil
 
 The Session Creator can open and delete their own visible session without an additional delete permission. **Delete All Runs** allows deleting any visible session, including one created by someone else; viewing it still requires **View All Runs**. A session may be deleted even when another operator holds its Counting Lock. An unfinished session shows an additional warning before the final confirmation: deletion stops counting and discards unsaved scans, including other operators' pending scans. Deletion permanently removes its counts, tracking, pending issues and scan history. Other sessions and the shared catalog are not affected. It cannot be undone. Cancel either prompt to keep the session. If its status has changed, refresh and review it before confirming again.
 
+<Screenshot
+  id="opname-delete-unfinished"
+  alt="Dialog titled This session is not finished yet: deleting the GUDANG PUSAT session stops counting and discards unsaved scans. Cancel and Continue buttons."
+  caption="An unfinished session shows this warning first. Continue leads to the final confirmation."
+/>
+
 ## Import a new snapshot
 
 You need **Stock Opname → Import & Count** and session visibility. For other Excel formats, use manual column mapping. The stock workbook must be an `.xlsx` file with:
@@ -71,6 +77,13 @@ You need **Stock Opname → Import & Count** and session visibility. For other E
 1. Choose **Import warehouse snapshot**. Enter the warehouse name and the date and time the stock figures are from, not the time you upload the file.
 2. Select the file. For a recognized Accurate report, review the selected warehouse, cutoff and optional Tracking Reference. For other formats, select the worksheet and header row, then match each field to the right column.
    For **Daftar Gudang**, use **Kuantitas** for expected quantity, not **Stok dapat dijual**. If a brand lookup sits next to the stock list, select the stock list's header row and **Kode Barang** column. Rows with data only in unmapped columns are ignored.
+
+   <Screenshot
+     id="opname-import-accurate-report"
+     alt="Import warehouse snapshot panel with an Accurate report loaded: warehouse, snapshot time, Accurate warehouse report detected, Choose warehouse from report, Tracking Reference (optional) and the Review report button."
+     caption="For an Accurate report, check the warehouse, cutoff and Tracking Reference, then choose Review report."
+   />
+
 3. Check the sample rows. If `000781` shows as `781`, the leading zeros were lost in Excel. Type the full code again as text in Excel and reload the file. Changing the cell format to text won't bring back the missing zeros.
 4. Choose **Import snapshot**. Check that the new session shows the right warehouse and number of items, then [start counting](../counting/).
 

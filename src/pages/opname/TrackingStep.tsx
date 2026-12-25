@@ -450,7 +450,7 @@ const LineTrackingEditor: Component<{
       </div>
 
       {/* 1. Tracking Classification & Identifiers */}
-      <div class="rounded-lg border bg-card p-3.5 space-y-3">
+      <div id="opname-tracking-panel" class="rounded-lg border bg-card p-3.5 space-y-3">
         <div class="flex flex-wrap items-center justify-between gap-2">
           <h4 class="text-xs font-semibold text-foreground">
             {t('localCount.trackingSectionTitle')}
@@ -707,7 +707,7 @@ const LineTrackingEditor: Component<{
       </div>
 
       {/* Pending Dispatch receipt evidence */}
-      <div class="rounded-lg border bg-card p-3.5 space-y-3">
+      <div id="opname-dispatch-panel" class="rounded-lg border bg-card p-3.5 space-y-3">
         <div class="flex flex-wrap items-center justify-between gap-2">
           <h4 class="text-xs font-semibold text-foreground">
             {t('localCount.dispatchesSectionTitle')}
@@ -1016,7 +1016,7 @@ export const TrackingStep: Component<TrackingStepProps> = (props) => {
         </div>
       </Show>
 
-      <Card>
+      <Card id="opname-allocation-card">
         <CardHeader class="p-4 pb-3 space-y-3">
           <div class="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
             <div>
@@ -1206,7 +1206,7 @@ export const TrackingStep: Component<TrackingStepProps> = (props) => {
       </Card>
 
       {/* Completion & Export Footer */}
-      <div class="flex flex-wrap items-center justify-between gap-2">
+      <div id="opname-lifecycle-actions" class="flex flex-wrap items-center justify-between gap-2">
         <Button
           type="button"
           variant="outline"

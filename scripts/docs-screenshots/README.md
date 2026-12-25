@@ -38,16 +38,32 @@ type there is the field reference; in short:
 - `perLanguage`: `true` for app entries, captured once in English and once in
   Indonesian. Accurate entries are `false`: one image shared by both languages.
 - `screen`: what to open. For the app, `{ path }` on the local app; for Accurate, `{ module }` (see below).
-- `screen.steps` (optional, app only): what to do on the screen before the capture, in
-  order: `{ click }`, `{ fill, text }`, `{ upload, file }` (a mock file built
-  from the dataset, see `MockUpload`) or `{ waitFor }`. Use it to open a panel,
-  a tab inside a page or a dropdown. Tabs with a URL go in `path` instead
-  (`/barcode?tab=designer`). The language is switched before the steps run, so
-  every selector must match in both languages: an ID, a `data-*` attribute or a
-  stable class, never a label. Add an ID to the app element if it has none.
+  Tabs with a URL go in `path` (`/barcode?tab=designer`).
+- `screen.session` (optional, app only): `'counting'`, `'submitted'` or
+  `'verified'` opens that mock Opname Session from Select Session
+  (`path: '/opname'`). A Submitted or Verified Session opens on Track &
+  Dispatch; the counting one opens on Stock Opname, read-only: start the steps
+  with a click on **Take over** to capture it as the lock holder.
+- `screen.steps` (optional, app only): what to do on the screen before the
+  capture, in order: `{ click }`, `{ fill, text }`, `{ select, value }`,
+  `{ upload, file }` (a mock file built from the dataset, see `MockUpload`) or
+  `{ waitFor }`. Use it to open a panel, a dialog, a filter or an edit row.
+  Steps must never save, delete or confirm anything. The language is switched
+  before the steps run, so each target (`Target`) must work in both languages:
+  - a selector string: an ID, a `data-*` attribute, a stable class, or mock
+    data such as an item code (`tr:has-text("VGM772")`); add an ID to the app
+    element if it has none;
+  - `{ role, name }` or `{ label }` with the app's UI text key from
+    `src/i18n/en.ts` (`{ role: 'button', name: 'localCount.takeover' }`),
+    resolved to the label in the capture language. Never a literal label.
 - `crop`: `{ selector }` of the element to crop to, or `'full-screen'`
   (1280×800 viewport). Prefer a stable selector (role, `data-*`, an ID) over
-  layout classes.
+  layout classes. When the panel has none, give it an `id` in the app
+  (`#opname-dispatch-panel`).
+
+Toasts and the Solid dev toolbar are hidden in every capture, and focus and
+hover are cleared after the steps. `scripts/docs-screenshots/ui-text.test.ts`
+fails when a step names a UI text key that does not exist in both languages.
 
 The file is loaded by Astro, Vitest and Node type stripping: keep it free of
 imports and of TypeScript that needs compiling (enums, namespaces).
@@ -119,6 +135,18 @@ Screens show a fixed, fictional mock dataset seeded into the local app before
 capture. When a screen needs data that the dataset lacks (a session state, a
 Pending Dispatch, a print queue), add it there rather than in the capture
 script. See `.scratch/docs-screenshots/issues/02-mock-dataset-and-app-seed.md`.
+
+- Fixture: `mock-data/fixture.json` (types and `loadFixture()` in
+  `mock-data/fixture.ts`). Its `app` section holds one Opname Session per state
+  (counting, submitted, verified) with counts and Pending Dispatches, and the
+  print queue.
+- Seeding: `seed-app.ts` loads it into the local app through the app's own
+  import forms and server functions before capture. The counting session's
+  Counting Lock belongs to the seeding browser, which is why capture steps take
+  it over.
+- Upload steps build their files from the fixture too (`MOCK_UPLOADS` in
+  `capture.ts`): the print queue list and the Accurate-format Snapshot and
+  Tracking Reference workbooks (`mock-data/accurate-reports.ts`).
 
 ## CI
 

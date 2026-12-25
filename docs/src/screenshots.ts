@@ -7,30 +7,55 @@ export type DocsLanguage = 'en' | 'id';
 
 export const DOCS_LANGUAGES: readonly DocsLanguage[] = ['en', 'id'];
 
-/** CSS selector of the element to crop to, or the whole 1280×800 viewport. */
+/** Selector of the element to crop to (see `Target`), or the whole 1280×800 viewport. */
 export type Crop = { selector: string } | 'full-screen';
 
+/** Opname Session states in the docs mock dataset (one session each). */
+export type MockSessionState = 'counting' | 'submitted' | 'verified';
+
 /** Mock file a screen can be given through a file input; built from the mock dataset at capture time. */
-export type MockUpload = 'print-queue.xlsx';
+export type MockUpload =
+  | 'print-queue.xlsx'
+  /** Snapshot in Accurate's Kuantitas Barang per Gudang report format, every warehouse. */
+  | 'kuantitas-barang-per-gudang.xlsx'
+  /** Tracking Reference in Accurate's Stok Nomor Seri/Produksi per Gudang format, GUDANG PUSAT. */
+  | 'stok-nomor-seri-gudang-pusat.xlsx';
 
 /**
- * A user action on the screen before capture, in order. Selectors are Playwright
- * selectors and must match in every docs language: use an ID, a `data-*`
- * attribute or a stable class, never a translated label.
+ * An element on the screen. Steps run in the capture language, so never name
+ * an element by translated text:
+ * - a Playwright selector string: an ID, a `data-*` attribute, a stable class,
+ *   or mock data, which is the same in both languages (`tr:has-text("VGM772")`);
+ * - `{ role, name }`: ARIA role and the app's UI text key from `src/i18n/en.ts`,
+ *   e.g. `{ role: 'button', name: 'localCount.takeover' }`. `{{placeholders}}`
+ *   in the text match anything; `within` narrows it to a selector;
+ * - `{ label }`: the form field labelled by that UI text key.
  */
+export type Target = string | { role: string; name: string; within?: string } | { label: string };
+
+/** A user action on the screen before capture, in order. Never save, delete or confirm anything. */
 export type ScreenStep =
-  | { click: string }
-  | { fill: string; text: string }
-  | { upload: string; file: MockUpload }
-  | { waitFor: string };
+  | { click: Target }
+  | { fill: Target; text: string }
+  | { select: Target; value: string }
+  | { upload: Target; file: MockUpload }
+  | { waitFor: Target };
+
+export interface AppScreen {
+  /** Path on the local app. */
+  path: string;
+  /** Opens this mock Opname Session from Select Session first (path must be `/opname`). */
+  session?: MockSessionState;
+  steps?: readonly ScreenStep[];
+}
 
 export interface AppScreenshot {
   id: string;
   source: 'app';
   /** Captured once per docs language, with the app in that language. */
   perLanguage: true;
-  /** App screen to open, as a path on the local app, and the steps to take there. */
-  screen: { path: string; steps?: readonly ScreenStep[] };
+  /** App screen to open, and the steps to take there. */
+  screen: AppScreen;
   crop: Crop;
 }
 
@@ -46,6 +71,10 @@ export interface AccurateScreenshot {
 }
 
 export type Screenshot = AppScreenshot | AccurateScreenshot;
+
+// Steps used by several Stock opname entries.
+const TAKE_OVER: ScreenStep = { click: { role: 'button', name: 'localCount.takeover' } };
+const TRACK_LFN485: ScreenStep = { click: { role: 'button', name: 'localCount.step3Title', within: 'tr:has-text("LFN485")' } };
 
 export const SCREENSHOTS: readonly Screenshot[] = [
   {
@@ -154,6 +183,119 @@ export const SCREENSHOTS: readonly Screenshot[] = [
     perLanguage: true,
     screen: { path: '/admin/roles', steps: [{ click: '[data-role-name="user"]' }] },
     crop: { selector: '#role-permission-editor' },
+  },
+
+  // ── Stock opname pages (docs/src/content/docs/stock/; opname-session-list is at the top) ──
+  // sessions.mdx
+  {
+    id: 'opname-delete-unfinished',
+    source: 'app',
+    perLanguage: true,
+    screen: { path: '/opname', session: 'counting', steps: [{ click: { role: 'button', name: 'localCount.deleteSession' } }] },
+    crop: { selector: '[role="alertdialog"]' },
+  },
+  {
+    id: 'opname-import-accurate-report',
+    source: 'app',
+    perLanguage: true,
+    screen: {
+      path: '/opname',
+      steps: [
+        { click: { role: 'button', name: 'localCount.importTitle', within: '#opname-sessions' } },
+        { fill: '#opname-import-snapshot-at', text: '2026-11-30T17:00' },
+        { upload: '#excel-import-file', file: 'kuantitas-barang-per-gudang.xlsx' },
+        { select: { label: 'nativeImport.warehouse' }, value: 'GUDANG PUSAT' },
+        { upload: { label: 'nativeImport.reference' }, file: 'stok-nomor-seri-gudang-pusat.xlsx' },
+      ],
+    },
+    crop: { selector: '#opname-import-panel' },
+  },
+  // counting.mdx
+  {
+    id: 'opname-counting-lock-notice',
+    source: 'app',
+    perLanguage: true,
+    screen: { path: '/opname', session: 'counting' },
+    crop: { selector: '#opname-lock-notice' },
+  },
+  {
+    id: 'opname-scan-bar',
+    source: 'app',
+    perLanguage: true,
+    screen: { path: '/opname', session: 'counting', steps: [TAKE_OVER] },
+    crop: { selector: '#opname-scan-bar' },
+  },
+  {
+    id: 'opname-scan-history',
+    source: 'app',
+    perLanguage: true,
+    screen: { path: '/opname', session: 'counting', steps: [TAKE_OVER, { click: { role: 'button', name: 'localCount.history' } }] },
+    crop: { selector: '#opname-scan-history' },
+  },
+  {
+    id: 'opname-adjust-count',
+    source: 'app',
+    perLanguage: true,
+    screen: {
+      path: '/opname',
+      session: 'counting',
+      steps: [
+        TAKE_OVER,
+        { fill: '#opname-count-card input[type="search"]', text: 'VGM772' },
+        { click: { role: 'button', name: 'localCount.editCount', within: 'tr:has-text("VGM772")' } },
+      ],
+    },
+    crop: { selector: '#opname-count-card' },
+  },
+  {
+    id: 'opname-uncounted-filter',
+    source: 'app',
+    perLanguage: true,
+    screen: { path: '/opname', session: 'counting', steps: [TAKE_OVER, { click: { role: 'button', name: 'localCount.lineFilterUncounted' } }] },
+    crop: { selector: '#opname-count-card' },
+  },
+  // results.mdx
+  {
+    id: 'opname-tracking-identifiers',
+    source: 'app',
+    perLanguage: true,
+    screen: { path: '/opname', session: 'counting', steps: [TAKE_OVER, TRACK_LFN485] },
+    crop: { selector: '#opname-tracking-panel' },
+  },
+  {
+    id: 'opname-pending-dispatches',
+    source: 'app',
+    perLanguage: true,
+    screen: { path: '/opname', session: 'counting', steps: [TAKE_OVER, TRACK_LFN485] },
+    crop: { selector: '#opname-dispatch-panel' },
+  },
+  {
+    id: 'opname-needs-review',
+    source: 'app',
+    perLanguage: true,
+    screen: { path: '/opname', session: 'submitted' },
+    crop: { selector: '#opname-allocation-card' },
+  },
+  {
+    id: 'opname-review-actions',
+    source: 'app',
+    perLanguage: true,
+    screen: { path: '/opname', session: 'submitted' },
+    crop: { selector: '#opname-lifecycle-actions' },
+  },
+  {
+    id: 'opname-export-actions',
+    source: 'app',
+    perLanguage: true,
+    screen: { path: '/opname', session: 'verified' },
+    crop: { selector: '#opname-export-actions' },
+  },
+  {
+    id: 'opname-print-review',
+    source: 'app',
+    perLanguage: true,
+    screen: { path: '/opname', session: 'counting', steps: [{ click: { role: 'button', name: 'localCount.printItems' } }] },
+    crop: { selector: '[role="alertdialog"]' },
   },
 ];
 

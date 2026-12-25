@@ -121,7 +121,7 @@ async function importPrintQueue(page: Page, baseUrl: string, fixture: MockFixtur
   await page.getByText(`Imported ${rowCount} rows.`).waitFor();
 }
 
-function xlsxFile(name: string, bytes: Uint8Array) {
+export function xlsxFile(name: string, bytes: Uint8Array) {
   return { name, mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', buffer: Buffer.from(bytes) };
 }
 

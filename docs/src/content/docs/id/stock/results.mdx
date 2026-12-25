@@ -3,6 +3,8 @@ title: "Pelacakan dan ekspor"
 description: "Catat pelacakan dan pengeluaran, verifikasi sesi, lalu unduh berkas yang sesuai."
 ---
 
+import Screenshot from '../../../../components/Screenshot.astro';
+
 Setelah [menghitung](../counting/), buka **Lacak & Distribusi**. Pilih barang, lalu pilih cara pelacakannya.
 
 | Pelacakan | Yang perlu diisi |
@@ -13,19 +15,52 @@ Setelah [menghitung](../counting/), buka **Lacak & Distribusi**. Pilih barang, l
 
 Pilih **Simpan identitas** untuk menyimpan nomor lot atau seri. Jika tidak semua unit dapat diidentifikasi, catat hanya yang diamati. Jumlah dapat diverifikasi meskipun pelacakan belum lengkap. Catat tanggal kedaluwarsa secara terpisah jika diketahui; jangan mengarang tanggal.
 
+<Screenshot
+  id="opname-tracking-identifiers"
+  alt="Panel Klasifikasi Pelacakan & Identitas untuk barang LOT: dua nomor lot dengan jumlah dan tanggal kedaluwarsa, kolom untuk menambah lot, dan Simpan identitas."
+  caption="Catat setiap nomor lot atau seri beserta jumlahnya, lalu pilih Simpan identitas."
+/>
+
 ## Catat Pengeluaran Tertunda
 
 Catat barang yang sudah keluar dengan Surat Jalan tetapi belum dibukukan di Accurate. Pengeluaran dapat dicatat untuk semua barang, termasuk sebelum dihitung. Isi referensi surat jalan, penerima, dan jumlah. Catatan, Nomor Lot atau Seri, serta tanggal kedaluwarsa bersifat opsional. Jika barang keluar setelah dihitung, koreksi Jumlah Fisik terlebih dahulu agar barang tidak dihitung dua kali.
+
+<Screenshot
+  id="opname-pending-dispatches"
+  alt="Panel Pengiriman Tertunda dengan satu Surat Jalan (referensi, penerima, lot dan jumlah) serta kolom referensi surat jalan, penerima, jumlah dikirim, lot atau seri, tanggal kedaluwarsa dan catatan."
+  caption="Setiap Pengeluaran Tertunda mencatat satu Surat Jalan. Pilih Simpan pengeluaran setelah selesai."
+/>
 
 Usulan Jumlah Rekonsiliasi menambahkan pengeluaran ke Jumlah Fisik. Surat jalan diterima sebagai bagian dari verifikasi sesi. Impor Accurate diblokir jika alokasi nomor yang diperlukan belum lengkap; gunakan [Referensi Pelacakan](../sessions/#ekspor-stok-dan-referensi-pelacakan-dari-accurate-online) untuk memeriksanya. Jangan gunakan tanda hubung sebagai nomor pengganti atau menetapkan barang yang dilacak menjadi Tidak ada hanya agar bisa diekspor.
 
 ## Ajukan, verifikasi, dan ekspor
 
 1. Gunakan filter **Perlu Ditinjau** untuk memeriksa kekurangan, kelebihan, surat jalan, jumlah yang belum dihitung, dan pelacakan yang bermasalah. Jumlah fisik setiap barang harus selesai untuk verifikasi, kecuali seluruh jumlah acuan tercakup oleh surat jalan terkonfirmasi.
+
+   <Screenshot
+     id="opname-needs-review"
+     alt="Alokasi Pelacakan & Distribusi dengan filter Perlu Ditinjau: barang yang perlu ditinjau di kiri; jumlah, pelacakan dan Pengiriman Tertunda barang terpilih di kanan."
+     caption="Perlu Ditinjau menampilkan barang yang perlu diperiksa sebelum pengajuan atau verifikasi."
+   />
+
 2. Pilih **Ajukan untuk peninjauan** saat memegang Kunci Penghitungan dan memiliki izin **Impor & Hitung**. Pengajuan mengunci jumlah fisik, entri pelacakan, dan catatan pengeluaran.
 3. Pemeriksa memilih **Verifikasi sesi** untuk menerima seluruh selisih yang telah ditinjau. Kekurangan dan kelebihan yang sah tetap terlihat. Kontributor memerlukan **Persetujuan Sendiri** untuk memverifikasi pekerjaannya sendiri; jika tidak, pemeriksa lain harus memverifikasi.
 4. Pilih **Kembalikan untuk koreksi** untuk melepas kunci kepada operator lain, atau **Kembalikan dan edit** jika memiliki **Impor & Hitung** dan ingin mengambil kunci yang dilepas. Mengedit sesi Terverifikasi membatalkan verifikasi sebelumnya.
+
+   <Screenshot
+     id="opname-review-actions"
+     alt="Tindakan untuk sesi yang telah diajukan: Kembali ke Penghitungan, Kembalikan untuk koreksi, Kembalikan dan edit, serta Verifikasi sesi."
+     caption="Pemeriksa memverifikasi sesi yang telah diajukan atau mengembalikannya untuk koreksi."
+   />
+
 5. Sesi terverifikasi yang siap diekspor menyediakan **Impor Accurate** dalam format asli Accurate. Sesi terverifikasi dengan pelacakan belum lengkap tetap menyediakan **Laporan Rekonsiliasi**, tetapi bukan impor asli. Keduanya memerlukan izin **Ekspor** dan memakai revisi terverifikasi yang tepat.
+
+   <Screenshot
+     id="opname-export-actions"
+     alt="Pilihan ekspor sesi Terverifikasi dengan pelacakan belum lengkap: Unduh Impor Accurate tidak tersedia dan Unduh Laporan Rekonsiliasi tersedia."
+     caption="Jika pelacakan belum lengkap, hanya Laporan Rekonsiliasi yang dapat diunduh."
+   />
+
 6. Pada **Hasil Stok Opname**, pilih perintah yang sesuai, lalu pilih **Ambil → Impor dari Excel**. Unggah **Impor Accurate**, cocokkan pratinjau dengan jumlah dan nomor yang telah diverifikasi, lalu simpan Hasil. Tinjau selisih pada **Perintah Stok Opname** sebelum memilih **Proses Opname**. Periksa saldo gudang dan saldo per nomor, termasuk tanggal kedaluwarsa lot baru. Catat pengiriman tertunda hanya setelah proses selesai.
 
 Unduhan berkas tidak membuktikan bahwa Accurate telah mengimpor atau memprosesnya. Mengembalikan sesi setelah mengunduh Impor Accurate menampilkan peringatan tambahan; rekonsiliasi hasil yang sudah diproses di Accurate sebelum mengimpor pengganti.
@@ -42,5 +77,11 @@ Pilih **Kembali ke Penghitungan**. Lalu:
 - Jangan centang apa pun, lalu pilih **Cetak Barang** untuk mencetak semua barang di filter saat ini.
 
 Jika antrean cetak sudah berisi baris, atau ada barang tercentang yang sekarang tersembunyi oleh filter, aplikasi meminta Anda memeriksa daftarnya dulu. Pilih **Tambahkan ke antrean** untuk mempertahankan baris yang ada, atau **Ganti antrean** untuk menghapusnya.
+
+<Screenshot
+  id="opname-print-review"
+  alt="Dialog Tinjau barang untuk antrean cetak: antrean sudah berisi 5 baris, daftar barang yang akan dikirim, serta tombol Batal, Ganti antrean dan Tambahkan ke antrean."
+  caption="Aplikasi bertanya dulu sebelum menambahkan barang ke antrean cetak yang sudah berisi baris."
+/>
 
 Setiap barang mendapat **satu label**, bukan satu label per unit stok. Setelah itu aplikasi membuka pratinjau cetak. Tidak ada yang dicetak sampai Anda memilih untuk mencetak. Lihat [antrean cetak](../../labels/queue/) untuk mengubah jumlah label.

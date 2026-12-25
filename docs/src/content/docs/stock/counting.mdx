@@ -3,7 +3,15 @@ title: "Physical counts"
 description: "Scan items, fix a wrong total and hand a session over to someone else."
 ---
 
+import Screenshot from '../../../components/Screenshot.astro';
+
 Open a visible active [Opname Session](../sessions/). You need **Write** permission. To prevent double counting, only one operator and browser hold the Counting Lock and can edit at a time. The holder need not be the Session Creator. Taking over an active lock, even in another tab of the same account, requires **Write** and **Override Lock**; **Review** alone is not enough. Agree on a handover before choosing **Take over**.
+
+<Screenshot
+  id="opname-counting-lock-notice"
+  alt="Read-only notice: the counting lock is held by another user, with a Take over button."
+  caption="Without the Counting Lock the session is read-only."
+/>
 
 ## Warehouse movements during Stock Opname
 
@@ -13,7 +21,20 @@ Company policy is to suspend incoming and outgoing warehouse movements while cou
 
 1. Check that you are in the right warehouse session. Enter the number of units in **Qty**. It starts at 1.
 2. Scan or type the item code exactly as it appears in the snapshot. Press Enter or choose **Count**. To use your device camera, choose **Camera scan**, allow camera access, and scan one barcode. The camera closes after each scan.
+
+   <Screenshot
+     id="opname-scan-bar"
+     alt="Scan bar: Qty field set to 1, item code field, camera button and Count button, above the snapshot filter."
+     caption="Enter Qty, then scan or type the item code and choose Count."
+   />
+
 3. Check the saved quantity and **Scan history** before you move on to the next shelf or bin.
+
+   <Screenshot
+     id="opname-scan-history"
+     alt="Recent scans panel opened with Scan history: item code, quantity added, user and time of each scan."
+     caption="Scan history lists each scan added to a saved total."
+   />
 
 ## Fix a total
 
@@ -21,11 +42,23 @@ Each scan **adds** to the saved total. For example, if you saved 6 and then find
 
 If a recount shows a different total, replace it. For example, if you saved 6 but there are only 5, choose **Adjust**, enter 5, and select the check mark to save.
 
+<Screenshot
+  id="opname-adjust-count"
+  alt="Item list filtered to VGM772 with its count in edit mode: a quantity field showing 39, a check mark to save and an X to cancel."
+  caption="Adjust replaces the saved total. Select the check mark to save it."
+/>
+
 An empty count means nobody has counted the item yet. If a bin is really empty, check that you have the right item. Then use **Adjust** to save **0**.
 
 ## Finish counting
 
 Use the **Uncounted** filter to find items that still need a count. Make sure no scans are waiting in the queue. If a scan failed, compare it with the saved total before you scan again, so you don't count it twice.
+
+<Screenshot
+  id="opname-uncounted-filter"
+  alt="Stock Opname item list on the Uncounted filter: six items without a physical count, each with Adjust and Track & Dispatch."
+  caption="The Uncounted filter lists the items that still need a count."
+/>
 
 If the app says this browser no longer holds the session, stop counting. Check with the person who now holds the lock.
 

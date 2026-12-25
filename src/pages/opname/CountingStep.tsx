@@ -266,6 +266,7 @@ export const CountingStep: Component<CountingStepProps> = (props) => {
       {/* Inline Actionable Notice: Read-Only Lock */}
       <Show when={props.session.status === 'active' && !props.session.is_lock_owner}>
         <div
+          id="opname-lock-notice"
           role="alert"
           class="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-500/40 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-950 dark:border-amber-500/35 dark:bg-amber-950/60 dark:text-amber-100"
         >
@@ -291,7 +292,7 @@ export const CountingStep: Component<CountingStepProps> = (props) => {
       </Show>
 
       {/* Scan & Quick Actions Card */}
-      <Card>
+      <Card id="opname-count-card">
         <CardHeader class="flex flex-wrap flex-row items-center justify-between gap-2 p-4 pb-3">
           <CardTitle class="text-sm font-semibold">
             {t('localCount.step2Title')}
@@ -365,7 +366,7 @@ export const CountingStep: Component<CountingStepProps> = (props) => {
         </CardHeader>
 
         <CardContent class="p-4 pt-0 space-y-3">
-          <div class="sticky top-0 z-20 -mx-4 space-y-2 border-b bg-card px-4 py-2 shadow-sm">
+          <div id="opname-scan-bar" class="sticky top-0 z-20 -mx-4 space-y-2 border-b bg-card px-4 py-2 shadow-sm">
             {/* Barcode Scan Bar */}
             <Show when={canMutate()}>
               <div class="space-y-2">
@@ -535,7 +536,7 @@ export const CountingStep: Component<CountingStepProps> = (props) => {
 
           {/* Toggleable Recent Scan History */}
           <Show when={showHistory()}>
-            <div class="rounded-lg border bg-muted/20 p-3 space-y-2">
+            <div id="opname-scan-history" class="rounded-lg border bg-muted/20 p-3 space-y-2">
               <div class="flex items-center justify-between gap-2">
                 <h3 class="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
                   {t('localCount.recent')}

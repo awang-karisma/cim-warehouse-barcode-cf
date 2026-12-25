@@ -4,7 +4,7 @@
 import { appendFileSync, mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { Browser, Page } from 'playwright';
+import type { Browser, Locator, Page } from 'playwright';
 import {
   DOCS_LANGUAGES,
   SCREENSHOT_DIR,
@@ -13,21 +13,33 @@ import {
   type AccurateScreenshot,
   type AppScreenshot,
   type DocsLanguage,
+  type MockSessionState,
   type MockUpload,
   type ScreenStep,
+  type Target,
 } from '../../docs/src/screenshots.ts';
 import { captureAccurateScreenshots } from './accurate.ts';
 import { startLocalApp, type LocalApp } from './local-app.ts';
-import { printQueueWorkbook, seedApp, type StorageState } from './seed-app.ts';
+import { snapshotReport, trackingReferenceReport } from './mock-data/accurate-reports.ts';
+import { loadFixture } from './mock-data/fixture.ts';
+import { printQueueWorkbook, seedApp, xlsxFile, type StorageState } from './seed-app.ts';
+import { uiTextPattern } from './ui-text.ts';
 
 const REPO_ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const OUTPUT_DIR = join(REPO_ROOT, SCREENSHOT_DIR);
 const VIEWPORT = { width: 1280, height: 800 };
 const LANGUAGE_MENU_ITEMS: Record<DocsLanguage, string> = { en: 'English', id: 'Bahasa Indonesia' };
-// Development-only overlays that are not part of the app's UI.
-const HIDE_DEV_OVERLAYS = '[data-solid-dev-toolbar] { display: none !important; }';
+// Development-only overlays that are not part of the app's UI, and toasts:
+// transient feedback from the capture steps (taking over a lock, …).
+const HIDE_OVERLAYS = [
+  '[data-solid-dev-toolbar] { display: none !important; }',
+  '[role="region"][aria-label^="Notifications"] { display: none !important; }',
+].join('\n');
+const FIXTURE = loadFixture();
 const MOCK_UPLOADS: Record<MockUpload, () => Promise<Parameters<Page['setInputFiles']>[1]>> = {
-  'print-queue.xlsx': async () => (await printQueueWorkbook()).file,
+  'print-queue.xlsx': async () => (await printQueueWorkbook(FIXTURE)).file,
+  'kuantitas-barang-per-gudang.xlsx': async () => xlsxFile('kuantitas-barang-per-gudang.xlsx', await snapshotReport(FIXTURE)),
+  'stok-nomor-seri-gudang-pusat.xlsx': async () => xlsxFile('stok-nomor-seri-gudang-pusat.xlsx', await trackingReferenceReport(FIXTURE, 'GUDANG PUSAT')),
 };
 
 interface Result {
@@ -95,27 +107,49 @@ async function captureApp(browser: Browser, baseUrl: string, storageState: Stora
     const page = await context.newPage();
     await page.goto(new URL(entry.screen.path, baseUrl).href, { waitUntil: 'networkidle' });
     await useLanguage(page, lang);
-    for (const step of entry.screen.steps ?? []) await runStep(page, step);
-    // Leave no hover state from the steps on the captured element.
+    await page.addStyleTag({ content: HIDE_OVERLAYS });
+    if (entry.screen.session) await openSession(page, entry.screen.session, lang);
+    for (const step of entry.screen.steps ?? []) await runStep(page, step, lang);
+    // No focus ring or hover state left over from the steps.
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
     await page.mouse.move(0, VIEWPORT.height - 1);
     await page.waitForLoadState('networkidle');
-    await page.addStyleTag({ content: HIDE_DEV_OVERLAYS });
     await page.evaluate(() => document.fonts.ready);
     if (entry.crop === 'full-screen') {
-      await page.screenshot({ path });
+      await page.screenshot({ path, animations: 'disabled' });
     } else {
-      await page.locator(entry.crop.selector).screenshot({ path });
+      await page.locator(entry.crop.selector).screenshot({ path, animations: 'disabled' });
     }
   } finally {
     await context.close();
   }
 }
 
-async function runStep(page: Page, step: ScreenStep) {
-  if ('click' in step) await page.locator(step.click).click();
-  else if ('fill' in step) await page.locator(step.fill).fill(step.text);
-  else if ('upload' in step) await page.locator(step.upload).setInputFiles(await MOCK_UPLOADS[step.file]());
-  else await page.locator(step.waitFor).first().waitFor();
+// Opens the mock Opname Session in `state` from Select Session, as a user would.
+async function openSession(page: Page, state: MockSessionState, lang: DocsLanguage) {
+  const session = FIXTURE.app.sessions.find((candidate) => candidate.state === state);
+  if (!session) throw new Error(`the mock dataset has no ${state} session`);
+  await page.getByRole('row')
+    .filter({ has: page.getByText(session.warehouse, { exact: true }) })
+    .getByRole('button', { name: uiTextPattern('localCount.openSession', lang) })
+    .click();
+  await page.waitForLoadState('networkidle');
+}
+
+async function runStep(page: Page, step: ScreenStep, lang: DocsLanguage) {
+  if ('click' in step) await locate(page, step.click, lang).click();
+  else if ('fill' in step) await locate(page, step.fill, lang).fill(step.text);
+  else if ('select' in step) await locate(page, step.select, lang).selectOption(step.value);
+  else if ('upload' in step) await locate(page, step.upload, lang).setInputFiles(await MOCK_UPLOADS[step.file]());
+  else await locate(page, step.waitFor, lang).first().waitFor();
+  await page.waitForLoadState('networkidle');
+}
+
+function locate(page: Page, target: Target, lang: DocsLanguage): Locator {
+  if (typeof target === 'string') return page.locator(target);
+  if ('label' in target) return page.getByLabel(uiTextPattern(target.label, lang, { partial: true }));
+  const scope = target.within ? page.locator(target.within) : page;
+  return scope.getByRole(target.role as Parameters<Page['getByRole']>[0], { name: uiTextPattern(target.name, lang) });
 }
 
 // The no-sign-in user always starts in English, so pick the language the way a
