@@ -1,0 +1,148 @@
+# Docs screenshots: agent how-to
+
+Every screenshot in the user docs is captured by script from an entry in the
+**capture list**, `docs/src/screenshots.ts`. Pages show an entry by ID with the
+`<Screenshot>` component. Images are build output (gitignored), never committed
+and never taken by hand.
+
+## When a page needs an entry
+
+User-facing pages get screenshots: Stock opname (`stock/`), Barcode printing
+(`labels/`), Access, Install helper and Troubleshooting. Developer and
+deployment pages (local setup, Cloudflare, migrations, Docker, connect helper)
+get none.
+
+Judge each section of a user-facing page on its content:
+
+- **None**: the section explains a rule, a concept or a sequence with nothing
+  on screen to find.
+- **One, cropped**: the section points at a specific dialog, panel, table or
+  button. Crop to that element so the part being explained is easy to spot.
+- **One, full-screen**: the overall layout is the point, typically the first
+  section on an unfamiliar page.
+- **Several**: the section walks through distinct screens or states (before and
+  after a step, one per tab). One per screen the reader has to find.
+
+A changed screen means its existing entries still apply: update the entry's
+`screen` or `crop` when the path or element moved, and the `alt` and `caption`
+in both languages when what the image shows changed.
+
+## Capture-list entry
+
+Add the entry to `SCREENSHOTS` in `docs/src/screenshots.ts`. The `Screenshot`
+type there is the field reference; in short:
+
+- `id`: stable, unique, kebab-case, named after the screen (`opname-session-list`).
+  Pages refer to it; renaming means editing every page that uses it.
+- `source`: `'app'` (this app) or `'accurate'` (Accurate Online, see below).
+- `perLanguage`: `true` for app entries, captured once in English and once in
+  Indonesian. Accurate entries are `false`: one image shared by both languages.
+- `screen`: what to open. For the app, `{ path }` on the local app.
+- `crop`: `{ selector }` of the element to crop to, or `'full-screen'`
+  (1280×800 viewport). Prefer a stable selector (role, `data-*`, an ID) over
+  layout classes.
+
+The file is loaded by Astro, Vitest and Node type stripping: keep it free of
+imports and of TypeScript that needs compiling (enums, namespaces).
+
+## Using it in both languages
+
+Every app entry is referenced from the English page and from its Indonesian
+copy at the same path under `id/`. The page must be `.mdx`; rename a `.md`
+page with `git mv` in both languages and fix links if needed.
+
+```mdx
+import Screenshot from '../../../components/Screenshot.astro';
+
+<Screenshot
+  id="opname-session-list"
+  alt="Stock Opname page on the Select Session step: search and status filter above the list of Opname Sessions."
+  caption="Select Session lists the Opname Sessions you can open."
+/>
+```
+
+- The import path is relative to the page; Indonesian pages are one folder
+  deeper (`../../../../components/Screenshot.astro` under `id/stock/`).
+- `alt` describes what the image shows, for screen readers; `caption` is the
+  visible line under it. Write both in the page's language, using the glossary
+  terms (`GLOSSARY.md`) and the UI labels as they appear in that language.
+- Place it right after the paragraph that names the screen.
+- A missing image renders nothing, so the page reads fine without it.
+
+## Running the capture
+
+```sh
+pnpm docs:screenshots     # capture every entry into docs/src/assets/screenshots/
+pnpm --dir docs dev       # look at the pages with the new images
+```
+
+The command starts the app locally in no-sign-in mode against a throwaway
+database, loads the mock dataset and captures each app entry in English and
+Indonesian with headless Chromium. If Chromium is missing, run
+`pnpm exec playwright install chromium`. `pnpm build` runs the capture too;
+`pnpm dev` never does.
+
+Look at every image you added or changed: right screen, right crop, right
+language, data visible.
+
+### Reading the report
+
+The command always exits 0. It prints one line per image and a summary:
+
+```
+captured screenshot opname-session-list.en.png
+warning: skipped screenshot opname-session-list.id.png: capture failed (locator.screenshot: Timeout 30000ms exceeded…)
+docs screenshots: 1 captured, 1 skipped
+```
+
+- **Every image skipped, "headless Chromium is not available"**: install
+  Chromium (command above).
+- **Every image skipped, "the local app did not start"**: the app or its local
+  Worker failed; run `pnpm dev` to see the error.
+- **One image skipped, "capture failed (… Timeout 30000ms …)"**: the `crop`
+  selector or `screen.path` matches nothing on that screen (a missing selector
+  waits the 30 s default). Fix the entry, or the screen if it broke.
+
+A skipped image is a warning in CI, never a failure, so read the report: a
+clean build can still be missing your screenshot.
+
+## Mock data
+
+Screens show a fixed, fictional mock dataset seeded into the local app before
+capture. When a screen needs data that the dataset lacks (a session state, a
+Pending Dispatch, a print queue), add it there rather than in the capture
+script. See `.scratch/docs-screenshots/issues/02-mock-dataset-and-app-seed.md`.
+
+## CI
+
+The CI `docs` job runs the capture and the docs build alongside the tests and
+reports skipped screenshots as job warnings. See
+`.scratch/docs-screenshots/issues/03-ci-docs-job.md` and
+`.github/workflows/ci-deploy.yml`.
+
+## Consistency test
+
+`scripts/docs-screenshots/usage.test.ts` (part of `pnpm test`) fails when:
+
+- a capture-list entry is used by no page,
+- a page uses an ID that is not in the capture list,
+- an app entry is used in only one language,
+- two entries share an ID.
+
+Each failure message names the file to edit and the fix. A missing image file
+is not a failure. Run it alone with `pnpm test --run scripts/docs-screenshots`.
+
+## Accurate Online screenshots
+
+Accurate entries (`source: 'accurate'`, `perLanguage: false`) show Accurate's
+Indonesian-only screens and are shared by both languages. Account safety, always:
+
+- Use only the Accurate test account from `ACCURATE_EMAIL` and
+  `ACCURATE_PASSWORD` in `.env`; never print or commit the values.
+- Open or create only the docs Data Usaha with the fixed docs name. Every other
+  Data Usaha on the account, including the existing test company, stays closed.
+- Save forms only in the one-time seed step; captures open screens and forms
+  and leave them unsaved.
+- Crop every capture below Accurate's top bar, so no account name or email shows.
+
+<!-- Capture steps for Accurate entries go here. -->

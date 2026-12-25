@@ -106,6 +106,16 @@ Also:
 
 <!-- END solid-2.0-primer -->
 
+## Docs screenshots
+
+User docs screenshots come from the capture list `docs/src/screenshots.ts`,
+shown with `<Screenshot id>` on the English page and its `id/` copy. Read
+`scripts/docs-screenshots/README.md` before any of these:
+
+- **New user-facing page or section**: add the screenshots it needs (none, one or several) and use each in both languages.
+- **Changed screen**: update its entries, and their `alt` and `caption` in both languages.
+- **Accurate Online screenshot**: follow the how-to's account-safety rules.
+
 ## Agent skills
 
 ### Issue tracker

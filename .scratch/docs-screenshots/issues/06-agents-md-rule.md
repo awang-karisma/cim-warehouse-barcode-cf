@@ -4,9 +4,9 @@
 
 **Blocked by:** 01 (First app screenshot, end to end)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] Rule written per the writing-for-agents guidance: trigger first, one line per branch, details behind the pointer
-- [ ] How-to doc explains: when an entry is needed, how to judge none/one/several per section, both-language references, running the capture locally, reading the skipped report
-- [ ] The rule's trigger covers new pages, new sections and changed screens
-- [ ] Seam A test failure messages tell the agent what to fix
+- [x] Rule written per the writing-for-agents guidance: trigger first, one line per branch, details behind the pointer
+- [x] How-to doc explains: when an entry is needed, how to judge none/one/several per section, both-language references, running the capture locally, reading the skipped report
+- [x] The rule's trigger covers new pages, new sections and changed screens
+- [x] Seam A test failure messages tell the agent what to fix

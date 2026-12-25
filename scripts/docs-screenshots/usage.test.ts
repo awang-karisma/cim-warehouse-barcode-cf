@@ -39,26 +39,37 @@ describe('findScreenshotProblems', () => {
   it('reports an entry no page uses', () => {
     expect(
       findScreenshotProblems([appEntry('list'), appEntry('orphan')], bothLanguages('list')),
-    ).toEqual(['Screenshot "orphan" is in the capture list but no docs page uses it.']);
+    ).toEqual([
+      'Screenshot "orphan" in docs/src/screenshots.ts is used by no docs page: add <Screenshot id="orphan" alt="…" /> to the English page and its Indonesian copy under id/, or remove the entry.',
+    ]);
   });
 
   it('reports a page that refers to an unknown ID', () => {
     const pages = [...bothLanguages('list'), page('access.mdx', '<Screenshot id="missing" alt="x" />')];
     expect(findScreenshotProblems([appEntry('list')], pages)).toEqual([
-      'access.mdx uses screenshot "missing", which is not in the capture list.',
+      'access.mdx uses screenshot "missing", which is not in docs/src/screenshots.ts: fix the id, or add an entry with id "missing" to SCREENSHOTS.',
     ]);
   });
 
   it('reports an app entry used in only one language', () => {
     const pages = [page('stock/sessions.mdx', '<Screenshot id="list" alt="List" />')];
     expect(findScreenshotProblems([appEntry('list')], pages)).toEqual([
-      'App screenshot "list" is used in English pages but not in Indonesian (id) pages.',
+      'App screenshot "list" is used in stock/sessions.mdx but in no Indonesian (id) page: add <Screenshot id="list" alt="…" /> to id/stock/sessions.mdx, with alt and caption in Indonesian.',
+    ]);
+  });
+
+  it('points an Indonesian-only app entry at the English page', () => {
+    const pages = [page('id/stock/sessions.mdx', '<Screenshot id="list" alt="Daftar" />')];
+    expect(findScreenshotProblems([appEntry('list')], pages)).toEqual([
+      'App screenshot "list" is used in id/stock/sessions.mdx but in no English page: add <Screenshot id="list" alt="…" /> to stock/sessions.mdx, with alt and caption in English.',
     ]);
   });
 
   it('reports two entries with the same ID', () => {
     expect(
       findScreenshotProblems([appEntry('list'), appEntry('list')], bothLanguages('list')),
-    ).toEqual(['Screenshot ID "list" appears 2 times in the capture list.']);
+    ).toEqual([
+      'Screenshot ID "list" appears 2 times in docs/src/screenshots.ts: give each entry its own ID, or merge them.',
+    ]);
   });
 });

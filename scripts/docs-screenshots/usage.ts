@@ -12,8 +12,15 @@ export interface DocsPage {
 }
 
 const LANGUAGE_NAMES: Record<DocsLanguage, string> = { en: 'English', id: 'Indonesian (id)' };
+const CAPTURE_LIST = 'docs/src/screenshots.ts';
 const REFERENCE = /<Screenshot\b[^>]*?\bid=["']([^"']+)["']/g;
 
+/** The same page in the other docs language: `stock/x.mdx` <-> `id/stock/x.mdx`. */
+function counterpart(path: string, lang: DocsLanguage): string {
+  return lang === 'id' ? `id/${path}` : path.replace(/^id\//, '');
+}
+
+// Every message names the file to edit and the fix, so it can be acted on as is.
 export function findScreenshotProblems(
   entries: readonly Screenshot[],
   pages: readonly DocsPage[],
@@ -22,35 +29,45 @@ export function findScreenshotProblems(
   const counts = new Map<string, number>();
   for (const entry of entries) counts.set(entry.id, (counts.get(entry.id) ?? 0) + 1);
   for (const [id, count] of counts) {
-    if (count > 1) problems.push(`Screenshot ID "${id}" appears ${count} times in the capture list.`);
+    if (count > 1) {
+      problems.push(
+        `Screenshot ID "${id}" appears ${count} times in ${CAPTURE_LIST}: give each entry its own ID, or merge them.`,
+      );
+    }
   }
 
-  const usedIn = new Map<string, Set<DocsLanguage>>();
+  const usedIn = new Map<string, Map<DocsLanguage, string[]>>();
   for (const page of pages) {
     for (const [, id] of page.content.matchAll(REFERENCE)) {
       if (!counts.has(id)) {
-        problems.push(`${page.path} uses screenshot "${id}", which is not in the capture list.`);
+        problems.push(
+          `${page.path} uses screenshot "${id}", which is not in ${CAPTURE_LIST}: fix the id, or add an entry with id "${id}" to SCREENSHOTS.`,
+        );
         continue;
       }
-      const langs = usedIn.get(id) ?? new Set();
-      langs.add(page.lang);
-      usedIn.set(id, langs);
+      const byLang = usedIn.get(id) ?? new Map<DocsLanguage, string[]>();
+      byLang.set(page.lang, [...(byLang.get(page.lang) ?? []), page.path]);
+      usedIn.set(id, byLang);
     }
   }
 
   for (const id of counts.keys()) {
     const entry = entries.find((candidate) => candidate.id === id)!;
-    const langs = usedIn.get(id);
-    if (!langs) {
-      problems.push(`Screenshot "${id}" is in the capture list but no docs page uses it.`);
+    const byLang = usedIn.get(id);
+    if (!byLang) {
+      problems.push(
+        `Screenshot "${id}" in ${CAPTURE_LIST} is used by no docs page: add <Screenshot id="${id}" alt="…" /> to the English page and its Indonesian copy under id/, or remove the entry.`,
+      );
       continue;
     }
     if (!entry.perLanguage) continue;
-    const used = (Object.keys(LANGUAGE_NAMES) as DocsLanguage[]).filter((lang) => langs.has(lang));
-    const missing = (Object.keys(LANGUAGE_NAMES) as DocsLanguage[]).filter((lang) => !langs.has(lang));
-    if (missing.length > 0) {
+    for (const lang of Object.keys(LANGUAGE_NAMES) as DocsLanguage[]) {
+      if (byLang.has(lang)) continue;
+      const usedPaths = [...byLang.values()].flat();
+      const targets = usedPaths.map((path) => counterpart(path, lang));
+      const language = LANGUAGE_NAMES[lang].replace(/ \(id\)$/, '');
       problems.push(
-        `App screenshot "${id}" is used in ${used.map((l) => LANGUAGE_NAMES[l]).join(', ')} pages but not in ${missing.map((l) => LANGUAGE_NAMES[l]).join(', ')} pages.`,
+        `App screenshot "${id}" is used in ${usedPaths.join(', ')} but in no ${LANGUAGE_NAMES[lang]} page: add <Screenshot id="${id}" alt="…" /> to ${targets.join(', ')}, with alt and caption in ${language}.`,
       );
     }
   }
