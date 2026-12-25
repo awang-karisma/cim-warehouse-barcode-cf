@@ -20,7 +20,18 @@ export interface AppScreenshot {
   crop: Crop;
 }
 
-export type Screenshot = AppScreenshot;
+export interface AccurateScreenshot {
+  id: string;
+  source: 'accurate';
+  /** Accurate is Indonesian only: captured once, shared by both docs languages. */
+  perLanguage: false;
+  /** Accurate Online module to open in the docs Data Usaha, as in its menu link `#<module>`. */
+  screen: { module: string };
+  /** Accurate's top bar (account name) is always cut off, whatever the crop. */
+  crop: Crop;
+}
+
+export type Screenshot = AppScreenshot | AccurateScreenshot;
 
 export const SCREENSHOTS: readonly Screenshot[] = [
   {
@@ -29,6 +40,13 @@ export const SCREENSHOTS: readonly Screenshot[] = [
     perLanguage: true,
     screen: { path: '/opname' },
     crop: 'full-screen',
+  },
+  {
+    id: 'accurate-stock-opname-order-form',
+    source: 'accurate',
+    perLanguage: false,
+    screen: { module: 'accurate__inventory__stock-opname-order' },
+    crop: { selector: '#module-accurate__inventory__stock-opname-order' },
   },
 ];
 

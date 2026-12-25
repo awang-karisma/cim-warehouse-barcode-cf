@@ -10,9 +10,11 @@ import {
   SCREENSHOT_DIR,
   SCREENSHOTS,
   screenshotFileName,
+  type AccurateScreenshot,
   type AppScreenshot,
   type DocsLanguage,
 } from '../../docs/src/screenshots.ts';
+import { captureAccurateScreenshots } from './accurate.ts';
 import { startLocalApp, type LocalApp } from './local-app.ts';
 import { seedApp, type StorageState } from './seed-app.ts';
 
@@ -33,7 +35,16 @@ async function main(): Promise<Result[]> {
   rmSync(OUTPUT_DIR, { recursive: true, force: true });
   mkdirSync(OUTPUT_DIR, { recursive: true });
 
-  const shots = SCREENSHOTS.flatMap((entry) =>
+  const results = await captureAppScreenshots();
+  // Accurate entries: logs into the Accurate test account, docs Data Usaha only.
+  const accurate = SCREENSHOTS.filter((entry): entry is AccurateScreenshot => entry.source === 'accurate');
+  results.push(...(await captureAccurateScreenshots({ entries: accurate, outputDir: OUTPUT_DIR, repoRoot: REPO_ROOT })));
+  return results;
+}
+
+async function captureAppScreenshots(): Promise<Result[]> {
+  const apps = SCREENSHOTS.filter((entry): entry is AppScreenshot => entry.source === 'app');
+  const shots = apps.flatMap((entry) =>
     DOCS_LANGUAGES.map((lang) => ({ entry, lang, file: screenshotFileName(entry, lang) })),
   );
   const skipAll = (reason: string) => shots.map(({ file }) => ({ file, skipped: reason }));

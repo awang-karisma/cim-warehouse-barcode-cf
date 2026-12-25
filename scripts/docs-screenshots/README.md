@@ -37,7 +37,7 @@ type there is the field reference; in short:
 - `source`: `'app'` (this app) or `'accurate'` (Accurate Online, see below).
 - `perLanguage`: `true` for app entries, captured once in English and once in
   Indonesian. Accurate entries are `false`: one image shared by both languages.
-- `screen`: what to open. For the app, `{ path }` on the local app.
+- `screen`: what to open. For the app, `{ path }` on the local app; for Accurate, `{ module }` (see below).
 - `crop`: `{ selector }` of the element to crop to, or `'full-screen'`
   (1280×800 viewport). Prefer a stable selector (role, `data-*`, an ID) over
   layout classes.
@@ -148,4 +148,55 @@ Indonesian-only screens and are shared by both languages. Account safety, always
   and leave them unsaved.
 - Crop every capture below Accurate's top bar, so no account name or email shows.
 
-<!-- Capture steps for Accurate entries go here. -->
+### Adding an Accurate entry
+
+`screen` is `{ module }`: the Accurate module as in its menu link
+`#<module>` (for example `accurate__inventory__stock-opname-order`, which opens
+a new, unsaved Perintah Stok Opname form). `crop` is `{ selector }`, usually
+`#module-<module>`, or `'full-screen'`; either way the image starts below the
+top bar. The image is `<id>.png`. Using it on one language's page is enough for
+the consistency test, but use it on both pages like any other entry.
+
+Screens show only what the docs Data Usaha holds. Records it needs (items,
+stock, a Perintah Stok Opname in Dalam Penghitungan) come from its one-time
+seed (`.scratch/docs-screenshots/issues/09-accurate-data-usaha-seed.md`), never
+from saving a form during capture.
+
+### Running it locally
+
+Agents may run it with the test account in `.env`, against the docs Data Usaha
+only. The capture reads only the `ACCURATE_*` keys from `.env` (or the process
+environment, which wins; CI uses secrets of the same names). In a worktree
+without `.env`, export them from the main checkout's `.env` without printing
+them, then run `pnpm docs:screenshots`.
+
+`scripts/docs-screenshots/accurate.ts` (`captureAccurateScreenshots`, called
+from `main()` in `capture.ts` after the app entries):
+
+1. Logs in with headless Chromium. If the login asks for a captcha or never
+   finishes and a display is available (`DISPLAY`, for example `xvfb-run` in
+   CI), it retries once in a visible browser. App entries always stay headless.
+2. Looks for the Data Usaha named exactly `Docs Mock Data` (`DOCS_DATA_USAHA`;
+   optional override `ACCURATE_DOCS_DATA_USAHA`, which must start with
+   `Docs Mock`). If none exists (new account, or Accurate deleted it after the
+   trial) it creates it empty and accepts Accurate's first-run setup. Two with
+   that name, or any other name, and it stops.
+3. Opens that card only, checks that Accurate's header names the docs Data
+   Usaha, and closes it otherwise.
+4. Aborts every save, delete or process request from then on, opens each
+   module and captures it below the top bar. A capture whose area shows the
+   account email is skipped.
+
+### Accurate lines in the report
+
+All Accurate entries are skipped together, with one reason:
+
+- **"ACCURATE_EMAIL and ACCURATE_PASSWORD are not set"**: expected without the
+  test account (pull requests, forks, most local runs).
+- **"Accurate login asked for a captcha / a one-time code"**, **"Accurate
+  reports the account as locked"**, **"Accurate rejected the login (…)"**: do
+  not try to get past it; report it. Repeated wrong passwords can lock the
+  account, so the capture never retries a rejected login.
+- **"Accurate is unavailable"**: Accurate is down; try later.
+- **"refusing to open a Data Usaha …"**, **"the account has 2 Data Usaha named …"**:
+  sort the Data Usaha list out by hand; the capture will not guess.

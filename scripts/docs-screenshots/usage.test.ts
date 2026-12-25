@@ -20,6 +20,14 @@ const appEntry = (id: string): Screenshot => ({
   crop: 'full-screen',
 });
 
+const accurateEntry = (id: string): Screenshot => ({
+  id,
+  source: 'accurate',
+  perLanguage: false,
+  screen: { module: 'accurate__inventory__stock-opname-order' },
+  crop: { selector: '#module-accurate__inventory__stock-opname-order' },
+});
+
 const page = (path: string, content: string): DocsPage => ({
   path,
   lang: path.startsWith('id/') ? 'id' : 'en',
@@ -70,6 +78,24 @@ describe('findScreenshotProblems', () => {
       findScreenshotProblems([appEntry('list'), appEntry('list')], bothLanguages('list')),
     ).toEqual([
       'Screenshot ID "list" appears 2 times in docs/src/screenshots.ts: give each entry its own ID, or merge them.',
+    ]);
+  });
+
+  it('accepts an Accurate entry used by pages in both languages', () => {
+    expect(findScreenshotProblems([accurateEntry('order')], bothLanguages('order'))).toEqual([]);
+  });
+
+  // Accurate is Indonesian only: one shared image, so one language is not a mistake.
+  it('accepts an Accurate entry used in only one language', () => {
+    const pages = [page('id/stock/sessions.mdx', '<Screenshot id="order" alt="Formulir" />')];
+    expect(findScreenshotProblems([accurateEntry('order')], pages)).toEqual([]);
+  });
+
+  it('reports an Accurate entry no page uses', () => {
+    expect(
+      findScreenshotProblems([appEntry('list'), accurateEntry('order')], bothLanguages('list')),
+    ).toEqual([
+      'Screenshot "order" in docs/src/screenshots.ts is used by no docs page: add <Screenshot id="order" alt="…" /> to the English page and its Indonesian copy under id/, or remove the entry.',
     ]);
   });
 });
