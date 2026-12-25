@@ -11,3 +11,7 @@
 - [x] Sections that show Accurate permission screens on Access are left for 10
 - [x] Before covering printing, check whether the audit-sheet print mode has been removed; don't capture it if its removal is planned
 - [x] Captured output reviewed: no real data, crops show the described part
+
+## Comments
+
+- Install helper and Troubleshooting get no screenshots: their sections are command-line steps (installing and running the helper) or rules (what to check when something fails), with nothing on an app screen to find. Recorded in the spec's Placement decision.
