@@ -4,13 +4,13 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] A new package script (e.g. `docs:screenshots`) starts the app against a throwaway local database, captures the entry in both languages and stops the app
-- [ ] The capture list records ID, source (app), screen, crop target or full screen, and per-language capture
-- [ ] Screenshots are gitignored build output, never committed
-- [ ] The docs component picks the page's language variant and renders nothing when the image is missing; the EN and ID page both use the entry
-- [ ] A missing browser or failed capture is a warning in the report, never a non-zero exit
-- [ ] `pnpm dev` takes no screenshots; `pnpm build` takes them when a browser is available and warns otherwise
-- [ ] Seam A test fails on: an unused entry, a page referencing an unknown ID, an app entry referenced in only one language, a duplicate ID; a missing image file does not fail it
-- [ ] Playwright added as a dev dependency; lint, typecheck, tests and build pass
+- [x] A new package script (e.g. `docs:screenshots`) starts the app against a throwaway local database, captures the entry in both languages and stops the app
+- [x] The capture list records ID, source (app), screen, crop target or full screen, and per-language capture
+- [x] Screenshots are gitignored build output, never committed
+- [x] The docs component picks the page's language variant and renders nothing when the image is missing; the EN and ID page both use the entry
+- [x] A missing browser or failed capture is a warning in the report, never a non-zero exit
+- [x] `pnpm dev` takes no screenshots; `pnpm build` takes them when a browser is available and warns otherwise
+- [x] Seam A test fails on: an unused entry, a page referencing an unknown ID, an app entry referenced in only one language, a duplicate ID; a missing image file does not fail it
+- [x] Playwright added as a dev dependency; lint, typecheck, tests and build pass

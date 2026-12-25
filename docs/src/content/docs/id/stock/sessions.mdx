@@ -3,6 +3,8 @@ title: "Sesi dan impor Excel"
 description: "Lanjutkan stok opname yang sudah ada, atau periksa berkas Excel gudang lalu mulai sesi baru."
 ---
 
+import Screenshot from '../../../../components/Screenshot.astro';
+
 Stok opname dimulai dari snapshot. Snapshot adalah berkas Excel berisi stok sistem untuk satu gudang pada waktu tertentu. Saat snapshot diimpor, barang-barangnya juga masuk ke katalog untuk cetak barcode.
 
 ## Sebelum mulai: buka Stok Opname di Accurate Online
@@ -32,6 +34,12 @@ Unggah berkas stok asli dan, jika ada, Referensi Pelacakan. Pilih gudang dan bat
 ## Lanjutkan sesi yang ada
 
 Buka **Stok Opname → Pilih Sesi** (`/opname`). Cari berdasarkan nama gudang atau nama berkas, dan saring berdasarkan status jika perlu. Periksa nama berkas dan waktu snapshot, lalu pilih **Buka**. Jika sesi untuk stok opname ini masih aktif, lanjutkan sesi tersebut. Jangan impor berkas yang sama lagi.
+
+<Screenshot
+  id="opname-session-list"
+  alt="Halaman Stok Opname pada langkah Pilih Sesi: kolom pencarian dan filter status di atas daftar Sesi Opname, dengan tombol impor snapshot gudang."
+  caption="Pilih Sesi menampilkan Sesi Opname yang dapat Anda buka."
+/>
 
 **Lihat Sesi Sendiri** menampilkan sesi yang Anda buat; **Lihat Semua Sesi** menampilkan sesi semua pengguna, termasuk sesi Anda. Pembuat Sesi adalah orang yang mengimpor Snapshot; pemindahan Kunci Penghitungan tidak mengubah pembuatnya.
 

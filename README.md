@@ -34,7 +34,7 @@ Generate `JWT_SECRET` with `openssl rand -base64 48`. Use a separate secret for 
 
 ## Operator guides
 
-- [Import a stock snapshot](docs/src/content/docs/stock/sessions.md) and [record physical counts](docs/src/content/docs/stock/counting.md).
+- [Import a stock snapshot](docs/src/content/docs/stock/sessions.mdx) and [record physical counts](docs/src/content/docs/stock/counting.md).
 - [Prepare the print queue](docs/src/content/docs/labels/queue.md) and [print a test sheet](docs/src/content/docs/labels/printing.md).
 - Choose **Documentation** at the bottom of the app sidebar to open the guides in a new tab in your current language.
 
@@ -65,6 +65,8 @@ Push to `dev`. The [workflow](.github/workflows/ci-deploy.yml) verifies the app,
 Open `/docs/` (English) or `/docs/id/` (Bahasa Indonesia) on the app's own host. Both `pnpm dev` and `pnpm build` generate the Starlight site and Pagefind index in `public/docs/`. Vite includes them in `dist/client/docs/` for Cloudflare Workers and the self-hosted Docker image. No separate deployment is required.
 
 Edit [English pages](docs/src/content/docs/) and their [Indonesian translations](docs/src/content/docs/id/) together. Register new pages in [the sidebar](docs/astro.config.mjs). Use `pnpm --dir docs dev` for live editing, then `pnpm --dir docs build` to refresh the app's copy and test search.
+
+Screenshots in the guides are build output, never committed. `pnpm docs:screenshots` starts the app in no-sign-in mode against a throwaway local database and captures every entry in [the capture list](docs/src/screenshots.ts) with headless Chromium (`pnpm exec playwright install chromium` once). `pnpm build` runs it first; `pnpm dev` doesn't. A screenshot that can't be taken is reported as a warning and the page renders without it. Pages show an entry with `<Screenshot id="..." alt="..." caption="..." />` from `docs/src/components/Screenshot.astro`, in both the English and Indonesian page; `pnpm test` checks the IDs.
 
 The guides are static assets available without app sign-in. Keep credentials, real inventory and restricted material out of the documentation.
 

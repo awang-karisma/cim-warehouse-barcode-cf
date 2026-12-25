@@ -1,0 +1,108 @@
+// Starts the app with Vite in no-sign-in mode against a throwaway local D1
+// database. The generated Wrangler config lives in a temporary folder, so the
+// developer's `.dev.vars` (sign-in settings) and local database are never used.
+import { spawn, type ChildProcess } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+export interface LocalApp {
+  url: string;
+  stop: () => void;
+}
+
+const START_TIMEOUT_MS = 120_000;
+
+export async function startLocalApp(repoRoot: string): Promise<LocalApp> {
+  const stateDir = mkdtempSync(join(tmpdir(), 'warehouse-docs-screenshots-'));
+  let server: ChildProcess | undefined;
+  const stop = () => {
+    if (server?.pid && server.exitCode === null) {
+      try {
+        process.kill(-server.pid, 'SIGTERM');
+      } catch {
+        // Already gone.
+      }
+    }
+    rmSync(stateDir, { recursive: true, force: true });
+  };
+
+  try {
+    writeFileSync(join(stateDir, 'wrangler.json'), JSON.stringify(throwawayConfig(repoRoot), null, 2));
+    await run('pnpm', ['exec', 'wrangler', 'd1', 'migrations', 'apply', 'DB', '--local',
+      '--config', join(stateDir, 'wrangler.json'), '--persist-to', join(stateDir, 'state')], repoRoot);
+
+    const port = await freePort();
+    server = spawn('pnpm', ['exec', 'vite', '--port', String(port), '--strictPort'], {
+      cwd: repoRoot,
+      env: { ...process.env, WAREHOUSE_LOCAL_STATE_DIR: stateDir },
+      stdio: ['ignore', 'pipe', 'pipe'],
+      detached: true,
+    });
+    let output = '';
+    server.stdout?.on('data', (chunk) => (output += chunk));
+    server.stderr?.on('data', (chunk) => (output += chunk));
+
+    const url = `http://localhost:${port}`;
+    await waitForHttp(url, server, () => output);
+    return { url, stop };
+  } catch (error) {
+    stop();
+    throw error;
+  }
+}
+
+function throwawayConfig(repoRoot: string) {
+  // wrangler.jsonc currently holds plain JSON; strip whole-line comments in case.
+  const source = readFileSync(join(repoRoot, 'wrangler.jsonc'), 'utf8').replace(/^\s*\/\/.*$/gm, '');
+  const { env: _env, $schema: _schema, ...config } = JSON.parse(source);
+  return {
+    ...config,
+    assets: { ...config.assets, directory: join(repoRoot, 'dist/client') },
+    d1_databases: config.d1_databases.map((db: Record<string, unknown>) => ({
+      ...db,
+      database_id: 'docs-screenshots',
+      migrations_dir: join(repoRoot, String(db.migrations_dir ?? 'migrations')),
+    })),
+  };
+}
+
+function run(command: string, args: string[], cwd: string): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const child = spawn(command, args, { cwd, stdio: ['ignore', 'pipe', 'pipe'] });
+    let output = '';
+    child.stdout.on('data', (chunk) => (output += chunk));
+    child.stderr.on('data', (chunk) => (output += chunk));
+    child.on('error', reject);
+    child.on('exit', (code) =>
+      code === 0 ? resolve() : reject(new Error(`${command} ${args.join(' ')} failed:\n${output.trim()}`)),
+    );
+  });
+}
+
+function freePort(): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const probe = createServer();
+    probe.on('error', reject);
+    probe.listen(0, () => {
+      const address = probe.address();
+      probe.close(() => (typeof address === 'object' && address ? resolve(address.port) : reject(new Error('No free port'))));
+    });
+  });
+}
+
+async function waitForHttp(url: string, server: ChildProcess, output: () => string): Promise<void> {
+  const deadline = Date.now() + START_TIMEOUT_MS;
+  while (Date.now() < deadline) {
+    if (server.exitCode !== null) throw new Error(`The app exited during startup:\n${output().trim()}`);
+    try {
+      const response = await fetch(url);
+      if (response.ok) return;
+    } catch {
+      // Not listening yet.
+    }
+    await new Promise((resolve) => setTimeout(resolve, 500));
+  }
+  throw new Error(`The app did not answer at ${url} within ${START_TIMEOUT_MS / 1000}s:\n${output().trim()}`);
+}

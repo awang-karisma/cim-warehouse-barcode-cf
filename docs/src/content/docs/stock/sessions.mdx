@@ -3,6 +3,8 @@ title: "Stock sessions & Excel import"
 description: "Continue an existing stock count, or check a warehouse Excel file and start a new session."
 ---
 
+import Screenshot from '../../../components/Screenshot.astro';
+
 A stock count starts with a snapshot. A snapshot is an Excel file that lists what one warehouse should have in stock at a given time. Importing a snapshot also adds its items to the catalog used for barcode printing.
 
 ## Before starting: open Stock Opname in Accurate Online
@@ -32,6 +34,12 @@ Upload the original stock workbook and, optionally, the Tracking Reference. Sele
 ## Continue an existing count
 
 Open **Stock Opname → Select Session** (`/opname`). Search by warehouse or file name, and filter by status if needed. Check the file name and snapshot time, then choose **Open**. If a session for this count is still active, continue it. Don't import the same file again.
+
+<Screenshot
+  id="opname-session-list"
+  alt="Stock Opname page on the Select Session step: search and status filter above the list of Opname Sessions, with Import warehouse snapshot buttons."
+  caption="Select Session lists the Opname Sessions you can open."
+/>
 
 **View Own Runs** shows sessions you created; **View All Runs** shows everyone's sessions, including yours. The Session Creator is the person who imported the Snapshot; transferring the Counting Lock does not change the creator.
 
