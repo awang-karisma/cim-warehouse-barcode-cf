@@ -2,13 +2,15 @@
 //
 // Account safety: the capture logs into the Accurate *test* account and only ever
 // opens (or, when missing, creates) the docs Data Usaha named DOCS_DATA_USAHA. It
-// never opens any other Data Usaha of the account, never saves a form while
+// never opens any other Data Usaha of the account, saves only in the one-time
+// seed step (accurate-seed.ts) and only to the docs Data Usaha, never while
 // capturing, and cuts Accurate's top bar (account name) off every image.
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseEnv } from 'node:util';
 import type { Browser, BrowserContext, Page } from 'playwright';
 import { screenshotFileName, type AccurateScreenshot } from '../../docs/src/screenshots.ts';
+import { seedDocsDataUsaha } from './accurate-seed.ts';
 
 /** Fixed name of the Data Usaha that holds the docs mock data. */
 export const DOCS_DATA_USAHA = 'Docs Mock Data';
@@ -80,7 +82,37 @@ export function classifyLogin(state: LoginState): LoginOutcome {
 export function isWriteRequest(method: string, url: string): boolean {
   if (method === 'GET' || method === 'HEAD' || method === 'OPTIONS') return false;
   const action = new URL(url).pathname.split('/').pop() ?? '';
-  return /save|delete|process|import|approve|void|close|duplicate/i.test(action);
+  return /save|delete|process|import|upload|memorize|approve|void|close|duplicate/i.test(action);
+}
+
+/** The Data Usaha session ids (`_dsi`) a request names, in its URL, form body or multipart body. */
+function dataUsahaIds(url: string, body: string): string[] {
+  const ids = new URL(url).searchParams.getAll('_dsi');
+  if (body.includes('Content-Disposition')) {
+    for (const match of body.matchAll(/name="_dsi"\r?\n\r?\n([^\r\n]*)/g)) ids.push(match[1]);
+  } else {
+    ids.push(...new URLSearchParams(body).getAll('_dsi'));
+  }
+  return ids;
+}
+
+export interface WriteGuardState {
+  /** On only inside the one-time seed step. */
+  seeding: boolean;
+  /** Session id (`_dsi`) of the docs Data Usaha, once opened and checked. */
+  dsi: string;
+}
+
+/**
+ * Lets screens load and aborts every write, except the seed's writes to the
+ * docs Data Usaha: while seeding, a write must name the docs Data Usaha's
+ * session id and no other.
+ */
+export function allowRequest(method: string, url: string, body: string, guard: WriteGuardState): boolean {
+  if (!isWriteRequest(method, url)) return true;
+  if (!guard.seeding || !guard.dsi) return false;
+  const ids = dataUsahaIds(url, body);
+  return ids.length > 0 && ids.every((id) => id === guard.dsi);
 }
 
 /** Removes the account email and password from text that may be printed. */
@@ -178,12 +210,36 @@ async function runSession(
 
     const app = await openDocsDataUsaha(context, account, settings.dataUsaha);
     if (typeof app === 'string') return skipAll(app);
-    await finishFirstRunSetup(app);
 
-    // From here on, nothing may change Accurate data: abort every write request.
-    await context.route('**/*', (route) =>
-      isWriteRequest(route.request().method(), route.request().url()) ? route.abort('blockedbyclient') : route.continue(),
-    );
+    // From here on, nothing may change Accurate data: abort every write request,
+    // except the seed's own writes to this, the docs, Data Usaha.
+    const guard: WriteGuardState = { seeding: false, dsi: new URL(app.url()).searchParams.get('_dsi') ?? '' };
+    await context.route('**/*', (route) => {
+      const request = route.request();
+      let body = '';
+      try {
+        body = request.postData() ?? '';
+      } catch {
+        // A body Playwright cannot read as text names no Data Usaha: a write is then aborted.
+      }
+      return allowRequest(request.method(), request.url(), body, guard) ? route.continue() : route.abort('blockedbyclient');
+    });
+
+    try {
+      const seeded = await seedDocsDataUsaha(app, guard);
+      if (seeded.length) {
+        console.log(`Accurate: seeded the docs Data Usaha (${seeded.length} steps)`);
+        // Start the captures from a clean screen, not the seed's last form.
+        await app.goto(app.url().split('#')[0], { waitUntil: 'load' });
+        await app.locator('.user-id-name .first-name').first().filter({ hasText: /\S/ }).waitFor({ timeout: 90_000 });
+      } else {
+        console.log('Accurate: the docs Data Usaha is already seeded; nothing added');
+      }
+    } catch (error) {
+      return skipAll(`seeding the docs Data Usaha failed (${firstLine(error)})`);
+    } finally {
+      guard.seeding = false;
+    }
     await app.addStyleTag({ content: HIDE_OVERLAYS });
 
     const results: CaptureResult[] = [];
@@ -305,16 +361,6 @@ async function openDocsDataUsaha(context: BrowserContext, page: Page, name: stri
     return `Accurate opened a Data Usaha other than "${name}"; closed it without capturing`;
   }
   return app;
-}
-
-/** A new Data Usaha first asks for its basic setup (Menyiapkan Data Usaha); accept Accurate's defaults once. */
-async function finishFirstRunSetup(app: Page) {
-  const done = app.locator('button[name="btnDone"]:visible');
-  await app.waitForTimeout(3000);
-  if ((await done.count()) === 0) return;
-  console.log('Accurate: finishing the first-run setup of the docs Data Usaha');
-  await done.first().click();
-  await done.first().waitFor({ state: 'detached', timeout: 120_000 }).catch(() => done.first().waitFor({ state: 'hidden' }));
 }
 
 async function captureEntry(app: Page, entry: AccurateScreenshot, path: string, email: string) {

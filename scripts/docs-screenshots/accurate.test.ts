@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DOCS_DATA_USAHA, classifyLogin, isWriteRequest, readAccurateSettings, redact } from './accurate.ts';
+import { DOCS_DATA_USAHA, allowRequest, classifyLogin, isWriteRequest, readAccurateSettings, redact } from './accurate.ts';
 
 const credentials = { ACCURATE_EMAIL: 'docs@example.test', ACCURATE_PASSWORD: 'secret' };
 
@@ -90,9 +90,45 @@ describe('isWriteRequest', () => {
     expect(isWriteRequest('POST', 'https://odin.accurate.id/accurate/api/stock-opname-order/process-opname.do')).toBe(true);
   });
 
+  it('blocks Accurate imports, uploads and memorized reports', () => {
+    expect(isWriteRequest('POST', 'https://odin.accurate.id/accurate/inventory/execute-import-item.do')).toBe(true);
+    expect(isWriteRequest('POST', 'https://odin.accurate.id/accurate/data-import/upload.do')).toBe(true);
+    expect(isWriteRequest('POST', 'https://odin.accurate.id/accurate/report/memorize-report.do')).toBe(true);
+    expect(isWriteRequest('POST', 'https://odin.accurate.id/accurate/inventory/bg-save-stock-opname-order.do')).toBe(true);
+  });
+
   it('lets screens load', () => {
     expect(isWriteRequest('POST', 'https://odin.accurate.id/accurate/api/stock-opname-order/list.do')).toBe(false);
     expect(isWriteRequest('GET', 'https://odin.accurate.id/accurate/api/stock-opname-order/detail.do?id=1')).toBe(false);
+  });
+});
+
+describe('allowRequest', () => {
+  const docs = 'YWJj+ZGVm/Z2hp==';
+  const save = ['POST', 'https://odin.accurate.id/accurate/inventory/save-warehouse.do'] as const;
+  const docsBody = `param.name=GUDANG+PUSAT&_dsi=${encodeURIComponent(docs)}`;
+
+  it('aborts every write while capturing', () => {
+    expect(allowRequest(...save, docsBody, { seeding: false, dsi: docs })).toBe(false);
+  });
+
+  it('lets the seed save in the docs Data Usaha', () => {
+    expect(allowRequest(...save, docsBody, { seeding: true, dsi: docs })).toBe(true);
+  });
+
+  it('lets the seed upload a workbook to the docs Data Usaha', () => {
+    const multipart = `------B\r\nContent-Disposition: form-data; name="_dsi"\r\n\r\n${docs}\r\n------B--`;
+    expect(allowRequest('POST', 'https://odin.accurate.id/accurate/data-import/upload.do', multipart, { seeding: true, dsi: docs })).toBe(true);
+  });
+
+  it('aborts a seed write that names any other Data Usaha, or none', () => {
+    expect(allowRequest(...save, 'param.name=X&_dsi=b3RoZXI%3D', { seeding: true, dsi: docs })).toBe(false);
+    expect(allowRequest(...save, 'param.name=X', { seeding: true, dsi: docs })).toBe(false);
+    expect(allowRequest(...save, docsBody, { seeding: true, dsi: '' })).toBe(false);
+  });
+
+  it('lets screens load while capturing', () => {
+    expect(allowRequest('POST', 'https://odin.accurate.id/accurate/inventory/search-item.do', 'keywords=', { seeding: false, dsi: docs })).toBe(true);
   });
 });
 

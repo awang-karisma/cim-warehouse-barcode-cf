@@ -192,10 +192,44 @@ a new, unsaved Perintah Stok Opname form). `crop` is `{ selector }`, usually
 top bar. The image is `<id>.png`. Using it on one language's page is enough for
 the consistency test, but use it on both pages like any other entry.
 
-Screens show only what the docs Data Usaha holds. Records it needs (items,
-stock, a Perintah Stok Opname in Dalam Penghitungan) come from its one-time
-seed (`.scratch/docs-screenshots/issues/09-accurate-data-usaha-seed.md`), never
-from saving a form during capture.
+Screens show only what the docs Data Usaha holds, which is its one-time seed
+(below), never a form saved during capture. A screen that needs another record
+gets it from the seed.
+
+### The docs Data Usaha seed
+
+`scripts/docs-screenshots/accurate-seed.ts` (`seedDocsDataUsaha`) fills the docs
+Data Usaha from the same mock dataset as the app (`mock-data/fixture.json`), so
+Accurate screens show the app's items, warehouses, Lot and Serial Numbers. It is
+the only step that may save, and only to the docs Data Usaha:
+
+| Record | How |
+| --- | --- |
+| Gudang `GUDANG PUSAT`, `GUDANG CABANG BARAT`, `GUDANG CABANG TIMUR` | Gudang form (Accurate has no warehouse import) |
+| The 20 items | Barang & Jasa → Impor dari Excel |
+| Opening stock per warehouse with Lot and Serial Numbers and Expiration Dates | one Penyesuaian Persediaan, Rincian → Impor Barang, Keterangan `Saldo awal mock data docs` |
+| Perintah Stok Opname in **Dalam Penghitungan** for the app's counting session warehouse | order form, then Hasil Stok Opname → Ambil → Impor dari Excel with that session's counts |
+| Perintah Stok Opname **Selesai** for the app's verified session warehouse | same, with a Hasil equal to the book stock, then Proses Opname (no stock change) |
+| Memorized report `Kuantitas Barang per Gudang (Snapshot)` | Daftar Laporan, modified as `stock/sessions` describes, then Memorize |
+
+The workbooks come from `mock-data/accurate-imports.ts`, laid out under the
+header rows of Accurate's own import templates, committed in
+`mock-data/accurate-import-templates.json` (seam B checks them in
+`accurate-imports.test.ts`). When Accurate changes a template, download it again
+from the import screen's "Contoh File" / "disini" link in the docs Data Usaha
+and update only the header row there.
+
+**Already seeded?** On every run the seed reads the docs Data Usaha back through
+its list screens' requests (warehouse names, item codes, the fixed Keterangan of
+each seeded record in `SEED_RECORDS`, the memorized report name) and plans only
+what is missing (`seedPlan`). A seeded Data Usaha gets no new record; an
+interrupted seed finishes what it left out. Never change a `SEED_RECORDS` text:
+the seed would no longer recognise its records and add them again.
+
+While seeding, the request guard lets a write through only when it names the
+docs Data Usaha's session (`_dsi`); captures before and after abort every write.
+A failed seed skips every Accurate entry with
+`seeding the docs Data Usaha failed (…)` and never fails the build.
 
 ### Running it locally
 
@@ -214,11 +248,12 @@ from `main()` in `capture.ts` after the app entries):
 2. Looks for the Data Usaha named exactly `Docs Mock Data` (`DOCS_DATA_USAHA`;
    optional override `ACCURATE_DOCS_DATA_USAHA`, which must start with
    `Docs Mock`). If none exists (new account, or Accurate deleted it after the
-   trial) it creates it empty and accepts Accurate's first-run setup. Two with
+   trial) it creates it empty; the seed then accepts Accurate's first-run setup. Two with
    that name, or any other name, and it stops.
 3. Opens that card only, checks that Accurate's header names the docs Data
    Usaha, and closes it otherwise.
-4. Aborts every save, delete or process request from then on, opens each
+4. Seeds it if anything is missing (see above), the only time it saves.
+5. Aborts every save, delete, import or process request from then on, opens each
    module and captures it below the top bar. A capture whose area shows the
    account email is skipped.
 
