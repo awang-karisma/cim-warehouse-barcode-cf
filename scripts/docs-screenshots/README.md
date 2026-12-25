@@ -126,8 +126,14 @@ docs screenshots: 1 captured, 1 skipped
   selector or `screen.path` matches nothing on that screen (a missing selector
   waits the 30 s default). Fix the entry, or the screen if it broke.
 
+- **"the screenshot capture crashed (…); building the docs without
+  screenshots"**: printed by `pnpm docs:build` when `capture.ts` itself died
+  (a failed import, a module-level error). The docs are built with no images;
+  run `pnpm docs:screenshots` to see the error.
+
 A skipped image is a warning in CI, never a failure, so read the report: a
-clean build can still be missing your screenshot.
+clean build can still be missing your screenshot. Only a failing Astro build
+fails `pnpm docs:build`.
 
 ## Mock data
 
