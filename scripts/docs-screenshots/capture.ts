@@ -13,10 +13,12 @@ import {
   type AccurateScreenshot,
   type AppScreenshot,
   type DocsLanguage,
+  type MockUpload,
+  type ScreenStep,
 } from '../../docs/src/screenshots.ts';
 import { captureAccurateScreenshots } from './accurate.ts';
 import { startLocalApp, type LocalApp } from './local-app.ts';
-import { seedApp, type StorageState } from './seed-app.ts';
+import { printQueueWorkbook, seedApp, type StorageState } from './seed-app.ts';
 
 const REPO_ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const OUTPUT_DIR = join(REPO_ROOT, SCREENSHOT_DIR);
@@ -24,6 +26,9 @@ const VIEWPORT = { width: 1280, height: 800 };
 const LANGUAGE_MENU_ITEMS: Record<DocsLanguage, string> = { en: 'English', id: 'Bahasa Indonesia' };
 // Development-only overlays that are not part of the app's UI.
 const HIDE_DEV_OVERLAYS = '[data-solid-dev-toolbar] { display: none !important; }';
+const MOCK_UPLOADS: Record<MockUpload, () => Promise<Parameters<Page['setInputFiles']>[1]>> = {
+  'print-queue.xlsx': async () => (await printQueueWorkbook()).file,
+};
 
 interface Result {
   file: string;
@@ -90,6 +95,10 @@ async function captureApp(browser: Browser, baseUrl: string, storageState: Stora
     const page = await context.newPage();
     await page.goto(new URL(entry.screen.path, baseUrl).href, { waitUntil: 'networkidle' });
     await useLanguage(page, lang);
+    for (const step of entry.screen.steps ?? []) await runStep(page, step);
+    // Leave no hover state from the steps on the captured element.
+    await page.mouse.move(0, VIEWPORT.height - 1);
+    await page.waitForLoadState('networkidle');
     await page.addStyleTag({ content: HIDE_DEV_OVERLAYS });
     await page.evaluate(() => document.fonts.ready);
     if (entry.crop === 'full-screen') {
@@ -100,6 +109,13 @@ async function captureApp(browser: Browser, baseUrl: string, storageState: Stora
   } finally {
     await context.close();
   }
+}
+
+async function runStep(page: Page, step: ScreenStep) {
+  if ('click' in step) await page.locator(step.click).click();
+  else if ('fill' in step) await page.locator(step.fill).fill(step.text);
+  else if ('upload' in step) await page.locator(step.upload).setInputFiles(await MOCK_UPLOADS[step.file]());
+  else await page.locator(step.waitFor).first().waitFor();
 }
 
 // The no-sign-in user always starts in English, so pick the language the way a

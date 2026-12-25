@@ -3,6 +3,8 @@ title: "Pengguna dan peran"
 description: "Setujui pengguna baru dan berikan akses yang benar-benar dibutuhkan untuk pekerjaannya."
 ---
 
+import Screenshot from '../../../components/Screenshot.astro';
+
 Pengguna baru belum bisa melakukan apa pun sampai disetujui administrator. Setelah disetujui, peran pengguna menentukan ruang kerja yang bisa dibuka dan tindakan yang bisa dilakukan.
 
 ## Setujui pengguna baru
@@ -16,6 +18,12 @@ Untuk menyetujui pengguna, Anda memerlukan izin **Create** atau **Update** pada 
 ## Atur peran
 
 Di **Manajemen Peran** (`/admin/roles`), pilih peran yang ada atau pilih **Buat Peran**. Isi nama dan deskripsi, lalu simpan. Matriks izin memiliki kolom **Buat**, **Baca**, **Ubah**, **Hapus**, dan **Aktif**. Aktifkan hanya izin yang dibutuhkan peran; sel yang tidak tersedia tidak memiliki tombol izin.
+
+<Screenshot
+  id="access-role-permissions"
+  alt="Manajemen Peran dengan peran user terpilih: matriks izin dengan kolom Buat, Baca, Ubah, Hapus, dan Aktif untuk Cetak Barcode, Stok Opname, Manajemen Pengguna, Manajemen Peran, dan System, serta Simpan Izin di bagian bawah."
+  caption="Matriks izin sebuah peran. Sel kosong tidak tersedia untuk sumber daya tersebut."
+/>
 
 | Agar pengguna bisa… | Aktifkan |
 | --- | --- |

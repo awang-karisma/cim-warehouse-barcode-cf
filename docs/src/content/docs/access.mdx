@@ -3,6 +3,8 @@ title: "Users & roles"
 description: "Approve new users and give each person only the access they need for their job."
 ---
 
+import Screenshot from '../../components/Screenshot.astro';
+
 New users can't do anything until an administrator approves them. After approval, the user's role decides which workspaces they can open and what they can do there.
 
 ## Approve a new user
@@ -16,6 +18,12 @@ To approve users, you need **Create** or **Update** permission for User Manageme
 ## Set up a role
 
 In **Role Management** (`/admin/roles`), select a role or choose **Create Role**. Enter a name and description, then save. The permission matrix has **Create**, **Read**, **Update**, **Delete**, and **Active** columns. Turn on only the available permissions the role needs; unavailable cells have no toggle.
+
+<Screenshot
+  id="access-role-permissions"
+  alt="Role Management with the user role selected: the permission matrix with Create, Read, Update, Delete and Active columns for Barcode Printer, Stock Opname, User Management, Role Management and System, and Save Permissions at the bottom."
+  caption="The permission matrix of a role. Blank cells are not available for that resource."
+/>
 
 | To let users… | Turn on |
 | --- | --- |

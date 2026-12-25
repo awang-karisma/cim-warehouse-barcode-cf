@@ -3,6 +3,8 @@ title: "Pratinjau dan cetak"
 description: "Atur jumlah label, lewati stiker yang sudah terpakai, dan cetak pekerjaan besar per batch dengan ukuran sebenarnya."
 ---
 
+import Screenshot from '../../../../components/Screenshot.astro';
+
 Sebelum mulai, centang baris yang ingin dicetak di [antrean cetak](../queue/), dan pastikan [preset](../design/) sesuai dengan label yang terpasang di printer.
 
 ## Atur jumlah label dan posisi awal
@@ -12,9 +14,21 @@ Di **Desainer Label**, buka **Pengaturan cetak**:
 - **Label per barang:** pilih **Sesuai Qty (N)** untuk mencetak sesuai jumlah di setiap baris, atau **Tunggal (1x)** untuk mencetak satu label per baris yang dicentang.
 - **Lewati Slot Terpakai pada Lembar:** jika lembar stiker sudah terpakai sebagian, isi jumlah stiker yang sudah terpakai (maksimal 50). Pencetakan dimulai setelahnya. Isi 0 untuk lembar baru.
 
+<Screenshot
+  id="barcode-print-setup"
+  alt="Pengaturan cetak terbuka di Desainer Label: Label per barang diatur ke Sesuai Qty (N), dan Lewati Slot Terpakai pada Lembar diisi 0."
+  caption="Pengaturan cetak di Desainer Label."
+/>
+
 Lalu pilih **Gunakan untuk pekerjaan ini** agar pengaturan tersebut dipakai.
 
 Di tab **Antrean Cetak**, **Rencana Cetak** menampilkan total label dan peta lembar pertama. Buka **Pratinjau Cetak** untuk memeriksa kode dan teks yang akan dicetak.
+
+<Screenshot
+  id="barcode-print-plan"
+  alt="Rencana Cetak: preset Tom & Jerry No. 108, 38 × 19 mm, 5 baris dipilih, 37 total label, peta lembar pertama dengan slot dilewati, dalam antrean, dan kosong, serta Buka Pratinjau Cetak."
+  caption="Rencana Cetak menghitung label dan memetakan lembar pertama."
+/>
 
 ## Uji gulungan dengan Helper lokal
 
@@ -28,6 +42,12 @@ Di tab **Antrean Cetak**, **Rencana Cetak** menampilkan total label dan peta lem
 Setiap batch memuat paling banyak **500 posisi label**, termasuk posisi kosong dan yang dilewati. Misalnya, lembar dengan 4 kolom dan 10 baris punya 40 posisi, jadi satu batch memuat paling banyak 12 lembar (480 posisi).
 
 Atur **Lembar pertama** dan **Lembar terakhir** untuk memilih lembar yang akan dicetak. Setelah satu batch tercetak, pilih **Batch berikutnya** untuk lanjut.
+
+<Screenshot
+  id="barcode-print-batches"
+  alt="Bilah Pratinjau Cetak: Lembar pertama dan Lembar terakhir sama-sama 1, tombol Batch sebelumnya dan Batch berikutnya, 37 label pada 1 lembar dalam rentang ini, serta Cetak Label (37)."
+  caption="Pilih lembar untuk batch ini. Setelah tercetak, pilih Batch berikutnya."
+/>
 
 ## Cetak lembar uji terlebih dahulu
 

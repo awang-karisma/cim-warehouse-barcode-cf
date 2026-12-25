@@ -95,7 +95,8 @@ async function recordSession(page: Page, fixture: MockFixture, session: MockSess
   }, { module: '/src/lib/stock-functions.ts', id: created.id, token: created.token, session, items });
 }
 
-async function importPrintQueue(page: Page, baseUrl: string, fixture: MockFixture) {
+/** The mock print queue as an Excel list, the way a user would import it on the Barcode page. */
+export async function printQueueWorkbook(fixture: MockFixture = loadFixture()) {
   const byCode = new Map(fixture.items.map((item) => [item.code, item]));
   const rows = fixture.app.printQueue.map(({ code, quantity }) => {
     const item = byCode.get(code)!;
@@ -107,12 +108,17 @@ async function importPrintQueue(page: Page, baseUrl: string, fixture: MockFixtur
       { value: String(code), type: String }, { value: String(name), type: String }, { value: Number(quantity), type: Number }, { value: String(unit), type: String },
     ]),
   ], { sheet: 'Antrean Cetak' }).toBlob();
+  return { rowCount: rows.length, file: xlsxFile('antrean-cetak.xlsx', new Uint8Array(await blob.arrayBuffer())) };
+}
+
+async function importPrintQueue(page: Page, baseUrl: string, fixture: MockFixture) {
+  const { rowCount, file } = await printQueueWorkbook(fixture);
   await page.goto(new URL('/barcode', baseUrl).href, { waitUntil: 'networkidle' });
   await page.getByRole('button', { name: 'Import Excel', exact: true }).click();
-  await page.locator('#excel-import-file').setInputFiles(xlsxFile('antrean-cetak.xlsx', new Uint8Array(await blob.arrayBuffer())));
-  await page.getByText(`Rows ready to import: ${rows.length}`).waitFor();
+  await page.locator('#excel-import-file').setInputFiles(file);
+  await page.getByText(`Rows ready to import: ${rowCount}`).waitFor();
   await page.getByRole('button', { name: 'Append to queue', exact: true }).last().click();
-  await page.getByText(`Imported ${rows.length} rows.`).waitFor();
+  await page.getByText(`Imported ${rowCount} rows.`).waitFor();
 }
 
 function xlsxFile(name: string, bytes: Uint8Array) {

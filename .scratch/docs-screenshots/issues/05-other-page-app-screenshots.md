@@ -4,10 +4,10 @@
 
 **Blocked by:** 02 (Mock dataset and app seeding)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] Capture-list entries added for every chosen section; seam A passes
-- [ ] EN and ID pages reference the same IDs, with captions and descriptions in each language
-- [ ] Sections that show Accurate permission screens on Access are left for 10
-- [ ] Before covering printing, check whether the audit-sheet print mode has been removed; don't capture it if its removal is planned
-- [ ] Captured output reviewed: no real data, crops show the described part
+- [x] Capture-list entries added for every chosen section; seam A passes
+- [x] EN and ID pages reference the same IDs, with captions and descriptions in each language
+- [x] Sections that show Accurate permission screens on Access are left for 10
+- [x] Before covering printing, check whether the audit-sheet print mode has been removed; don't capture it if its removal is planned
+- [x] Captured output reviewed: no real data, crops show the described part

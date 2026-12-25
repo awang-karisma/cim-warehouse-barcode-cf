@@ -38,6 +38,13 @@ type there is the field reference; in short:
 - `perLanguage`: `true` for app entries, captured once in English and once in
   Indonesian. Accurate entries are `false`: one image shared by both languages.
 - `screen`: what to open. For the app, `{ path }` on the local app; for Accurate, `{ module }` (see below).
+- `screen.steps` (optional, app only): what to do on the screen before the capture, in
+  order: `{ click }`, `{ fill, text }`, `{ upload, file }` (a mock file built
+  from the dataset, see `MockUpload`) or `{ waitFor }`. Use it to open a panel,
+  a tab inside a page or a dropdown. Tabs with a URL go in `path` instead
+  (`/barcode?tab=designer`). The language is switched before the steps run, so
+  every selector must match in both languages: an ID, a `data-*` attribute or a
+  stable class, never a label. Add an ID to the app element if it has none.
 - `crop`: `{ selector }` of the element to crop to, or `'full-screen'`
   (1280×800 viewport). Prefer a stable selector (role, `data-*`, an ID) over
   layout classes.
