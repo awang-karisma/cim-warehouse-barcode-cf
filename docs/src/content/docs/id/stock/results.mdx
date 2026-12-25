@@ -61,7 +61,39 @@ Usulan Jumlah Rekonsiliasi menambahkan pengeluaran ke Jumlah Fisik. Surat jalan 
      caption="Jika pelacakan belum lengkap, hanya Laporan Rekonsiliasi yang dapat diunduh."
    />
 
-6. Pada **Hasil Stok Opname**, pilih perintah yang sesuai, lalu pilih **Ambil → Impor dari Excel**. Unggah **Impor Accurate**, cocokkan pratinjau dengan jumlah dan nomor yang telah diverifikasi, lalu simpan Hasil. Tinjau selisih pada **Perintah Stok Opname** sebelum memilih **Proses Opname**. Periksa saldo gudang dan saldo per nomor, termasuk tanggal kedaluwarsa lot baru. Catat pengiriman tertunda hanya setelah proses selesai.
+6. Pada **Hasil Stok Opname**, pilih perintah yang sesuai, lalu pilih **Ambil → Impor dari Excel**. Unggah **Impor Accurate**, cocokkan pratinjau dengan jumlah dan nomor yang telah diverifikasi, lalu simpan Hasil.
+
+   <Screenshot
+     id="accurate-stock-opname-result-import"
+     alt="Formulir Hasil Stok Opname baru di Accurate Online: OPO.00001 terpilih pada Perintah Opname dan menu Ambil terbuka dengan Impor dari Excel di atas tabel Rincian Barang yang masih kosong."
+     caption="Pilih perintah pada Perintah Opname, lalu Ambil → Impor dari Excel."
+   />
+
+   <Screenshot
+     id="accurate-stock-opname-result-imported"
+     alt="Formulir Hasil Stok Opname setelah impor, belum disimpan: 14 Barang pada Rincian Barang dengan Kode, Nama Barang, Kuantitas dan Satuan."
+     caption="Baris hasil impor sebelum disimpan. Cocokkan dengan sesi yang telah diverifikasi."
+   />
+
+   Tinjau selisih pada **Perintah Stok Opname** sebelum memilih **Proses Opname**. Periksa saldo gudang dan saldo per nomor, termasuk tanggal kedaluwarsa lot baru. Catat pengiriman tertunda hanya setelah proses selesai.
+
+   <Screenshot
+     id="accurate-stock-opname-order-differences"
+     alt="Perintah Stok Opname OPO.00001 berstatus Dalam Penghitungan pada tab Rincian Barang: Hasil Hitung Stok Opname untuk 20 Barang dengan Kuantitas (Sistem) dan Kuantitas (Hitung) per barang; barang yang belum dihitung bertanda hubung."
+     caption="Tab Rincian Barang pada perintah membandingkan kuantitas sistem dengan kuantitas hitung."
+   />
+
+   <Screenshot
+     id="accurate-stock-opname-order-process"
+     alt="Perintah Stok Opname OPO.00001 berstatus Dalam Penghitungan dengan tombol Proses Opname di kanan atas formulir; nama pada Dikerjakan oleh disamarkan."
+     caption="Proses Opname tersedia pada perintah setelah Hasil-nya disimpan."
+   />
+
+   <Screenshot
+     id="accurate-stock-opname-order-processed"
+     alt="Perintah Stok Opname OPO.00002 yang telah diproses, berstatus Selesai, pada tab Informasi Proses Stok Opname: Nomor Penyesuaian IA.2026.12.00002, Tanggal Penyesuaian dan jumlah barang, serta Hasil OPR.00002 pada Riwayat Hasil Stok Opname."
+     caption="Setelah Proses Opname, perintah berstatus Selesai dan mencantumkan Penyesuaian Persediaan yang dibuat."
+   />
 
 Unduhan berkas tidak membuktikan bahwa Accurate telah mengimpor atau memprosesnya. Mengembalikan sesi setelah mengunduh Impor Accurate menampilkan peringatan tambahan; rekonsiliasi hasil yang sudah diproses di Accurate sebelum mengimpor pengganti.
 

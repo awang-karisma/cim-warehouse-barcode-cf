@@ -61,7 +61,39 @@ The proposed Reconciled Quantity adds dispatches to the Physical Quantity. Verif
      caption="With incomplete tracking only the Reconciliation Report can be downloaded."
    />
 
-6. In **Hasil Stok Opname**, select the matching order and choose **Ambil → Impor dari Excel**. Upload **Accurate Import**, compare the preview with the verified totals and identifiers, then save Hasil. Review the differences on **Perintah Stok Opname** before choosing **Proses Opname**. Check warehouse and stock-by-number balances, including expiration dates for new lots. Post outstanding deliveries only after processing.
+6. In **Hasil Stok Opname**, select the matching order and choose **Ambil → Impor dari Excel**. Upload **Accurate Import**, compare the preview with the verified totals and identifiers, then save Hasil.
+
+   <Screenshot
+     id="accurate-stock-opname-result-import"
+     alt="New Hasil Stok Opname form in Accurate Online: OPO.00001 chosen under Perintah Opname and the Ambil menu open with Impor dari Excel above the empty Rincian Barang table."
+     caption="Choose the order under Perintah Opname, then Ambil → Impor dari Excel."
+   />
+
+   <Screenshot
+     id="accurate-stock-opname-result-imported"
+     alt="Hasil Stok Opname form after the import, not yet saved: 14 Barang in Rincian Barang with Kode, Nama Barang, Kuantitas and Satuan."
+     caption="The imported lines before saving. Compare them with the verified session."
+   />
+
+   Review the differences on **Perintah Stok Opname** before choosing **Proses Opname**. Check warehouse and stock-by-number balances, including expiration dates for new lots. Post outstanding deliveries only after processing.
+
+   <Screenshot
+     id="accurate-stock-opname-order-differences"
+     alt="Perintah Stok Opname OPO.00001, Dalam Penghitungan, on its Rincian Barang tab: Hasil Hitung Stok Opname for 20 Barang with Kuantitas (Sistem) and Kuantitas (Hitung) per item; items without a count show a dash."
+     caption="The order's Rincian Barang tab compares the book quantity with the counted quantity."
+   />
+
+   <Screenshot
+     id="accurate-stock-opname-order-process"
+     alt="Perintah Stok Opname OPO.00001 with status Dalam Penghitungan and the Proses Opname button at the top right of the form; the Dikerjakan oleh name is hidden."
+     caption="Proses Opname is on the order once its Hasil is saved."
+   />
+
+   <Screenshot
+     id="accurate-stock-opname-order-processed"
+     alt="Processed Perintah Stok Opname OPO.00002 with status Selesai, on its Informasi Proses Stok Opname tab: Nomor Penyesuaian IA.2026.12.00002, Tanggal Penyesuaian and item counts, and the Hasil OPR.00002 under Riwayat Hasil Stok Opname."
+     caption="After Proses Opname the order is Selesai and names the Penyesuaian Persediaan it created."
+   />
 
 Downloading a workbook does not prove that Accurate imported or processed it. Returning a session after an Accurate Import download shows an additional warning; reconcile any already-processed result in Accurate before importing a replacement.
 

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { DOCS_DATA_USAHA, allowRequest, classifyLogin, isWriteRequest, readAccurateSettings, redact } from './accurate.ts';
+import { SCREENSHOTS, type AccurateScreenshot } from '../../docs/src/screenshots.ts';
+import { DOCS_DATA_USAHA, allowRequest, classifyLogin, isWriteRequest, privateTerms, readAccurateSettings, redact, unsafeStep } from './accurate.ts';
 
 const credentials = { ACCURATE_EMAIL: 'docs@example.test', ACCURATE_PASSWORD: 'secret' };
 
@@ -137,5 +138,56 @@ describe('redact', () => {
     expect(redact('fill("docs@example.test") then "secret" failed', ['docs@example.test', 'secret'])).toBe(
       'fill("<redacted>") then "<redacted>" failed',
     );
+  });
+});
+
+describe('privateTerms', () => {
+  it('masks the account holder name, each part of it and the email', () => {
+    expect(privateTerms('Rina Ayu Lestari', 'rina.l@example.test')).toEqual([
+      { text: 'Rina Ayu Lestari', word: false },
+      { text: 'Rina', word: true },
+      { text: 'Ayu', word: true },
+      { text: 'Lestari', word: true },
+      { text: 'rina.l@example.test', word: false },
+      { text: 'rina.l', word: false },
+    ]);
+  });
+
+  it('skips name parts too short to mean anything and repeats', () => {
+    expect(privateTerms('  Jo  Jo ', 'jo@example.test')).toEqual([
+      { text: 'Jo  Jo', word: false },
+      { text: 'jo@example.test', word: false },
+    ]);
+  });
+
+  it('still masks the email when the name is unknown', () => {
+    expect(privateTerms('', 'ops@example.test')).toEqual([
+      { text: 'ops@example.test', word: false },
+      { text: 'ops', word: false },
+    ]);
+  });
+});
+
+describe('unsafeStep', () => {
+  it('refuses steps that click save, delete, process or memorize controls', () => {
+    expect(unsafeStep({ click: '#module-x i#btnSave:visible' })).toBe(true);
+    expect(unsafeStep({ click: '#module-x button[name=btnProcessAdjustment]' })).toBe(true);
+    expect(unsafeStep({ click: 'button[data-bind*="deleteMemorized"]' })).toBe(true);
+    expect(unsafeStep({ click: 'button[data-bind*="memorize"]' })).toBe(true);
+    expect(unsafeStep({ click: '.window:visible button:has-text("Simpan")' })).toBe(true);
+    expect(unsafeStep({ click: '.window:visible >> text="Ya"' })).toBe(true);
+  });
+
+  it('allows opening screens, tabs, lookups and menus', () => {
+    expect(unsafeStep({ click: '#module-x a[title="Informasi Proses Stok Opname"]:visible' })).toBe(false);
+    expect(unsafeStep({ waitFor: '#module-x button[name=btnProcessAdjustment]:visible' })).toBe(false);
+    expect(unsafeStep({ click: '#module-x >> text="Memorize" >> visible=true' })).toBe(false);
+    expect(unsafeStep({ pick: 'input[name=order]', text: 'OPO' })).toBe(false);
+  });
+
+  it('holds for every Accurate entry in the capture list', () => {
+    const accurate = SCREENSHOTS.filter((entry): entry is AccurateScreenshot => entry.source === 'accurate');
+    const unsafe = accurate.flatMap((entry) => (entry.screen.steps ?? []).filter(unsafeStep).map((step) => `${entry.id}: ${JSON.stringify(step)}`));
+    expect(unsafe).toEqual([]);
   });
 });

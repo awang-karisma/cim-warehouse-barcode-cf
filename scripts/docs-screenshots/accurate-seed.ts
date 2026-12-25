@@ -235,12 +235,13 @@ async function importItems(app: Page, fixture: MockFixture, codes: string[]) {
   const module = await openModule(app, 'accurate__inventory__item-import');
   await module.locator('input[type=file]').first().setInputFiles(xlsx('barang-dan-jasa.xlsx', await itemImportWorkbook(fixture)));
   await module.getByRole('button', { name: 'Unggah' }).click();
-  // Pemetaan Kolom Data: the template headers map themselves.
-  await module.getByText('Pemetaan Kolom Data').waitFor({ timeout: 60_000 });
-  await module.getByRole('button', { name: /Lanjutkan/ }).click();
-  await module.getByText('Konfirmasi Impor Data').waitFor({ timeout: 60_000 });
-  await module.getByRole('button', { name: /Lanjutkan/ }).click();
-  await module.getByText('Hasil Impor Data').waitFor({ timeout: 120_000 });
+  // Pemetaan Kolom Data: the template headers map themselves. Each wizard step
+  // name shows twice (step list and heading), and every step has a Lanjutkan.
+  await shown(module, 'Pemetaan Kolom Data', false).waitFor({ timeout: 60_000 });
+  await module.getByRole('button', { name: /Lanjutkan/ }).filter({ visible: true }).first().click();
+  await shown(module, 'Konfirmasi Impor Data', false).waitFor({ timeout: 60_000 });
+  await module.getByRole('button', { name: /Lanjutkan/ }).filter({ visible: true }).first().click();
+  await shown(module, 'Hasil Impor Data', false).waitFor({ timeout: 120_000 });
   const result = await module.innerText();
   if (!result.includes(`${codes.length} Data Berhasil Diproses`)) throw new Error(`item import: ${result.replace(/\s+/g, ' ').trim()}`);
   await waitForState(app, 'the imported items', (state) => codes.every((code) => state.itemCodes.includes(code)));
@@ -315,9 +316,9 @@ async function processOrder(app: Page, description: string) {
 /** Preferensi → Akun Perkiraan → Persediaan → Beban Selisih Stok, which Proses Opname needs. */
 async function setStockVarianceAccount(app: Page) {
   const module = await openModule(app, 'accurate__company__preferences');
-  await module.getByText('Akun Perkiraan', { exact: true }).click();
-  await module.getByText('Persediaan', { exact: true }).filter({ visible: true }).first().click();
-  await module.getByText('Beban Selisih Stok', { exact: true }).waitFor();
+  await shown(module, 'Akun Perkiraan').click();
+  await shown(module, 'Persediaan').click();
+  await shown(module, 'Beban Selisih Stok').waitFor();
   if (await varianceAccountSet(module)) return;
   const input = module.getByPlaceholder('Cari/Pilih Akun Perkiraan...').filter({ visible: true }).first();
   await pick(app, input, STOCK_VARIANCE_ACCOUNT, new RegExp(STOCK_VARIANCE_ACCOUNT));
@@ -412,7 +413,7 @@ async function finishFirstRunSetup(app: Page) {
 // ---------------------------------------------------------------------------
 // Screen helpers.
 
-async function openModule(app: Page, module: string): Promise<Locator> {
+export async function openModule(app: Page, module: string): Promise<Locator> {
   await app.evaluate((hash) => {
     location.hash = hash;
   }, `#${module}`);
@@ -423,6 +424,11 @@ async function openModule(app: Page, module: string): Promise<Locator> {
   await container.waitFor({ state: 'visible', timeout: 60_000 });
   await app.waitForTimeout(2500);
   return container;
+}
+
+/** The first visible element with this text. */
+function shown(scope: Locator, text: string, exact = true): Locator {
+  return scope.getByText(text, { exact }).filter({ visible: true }).first();
 }
 
 async function newForm(module: Locator) {

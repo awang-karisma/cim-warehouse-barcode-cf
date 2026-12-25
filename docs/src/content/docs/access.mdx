@@ -49,3 +49,31 @@ These permissions are independent. Review does not grant Self Approve, and Self 
 **RBAC Template** (`/admin/rbac-template`) is an example page for developers. You can't change permissions there.
 
 Choose **Save Permissions**, then refresh the page and check the permissions. A change applies to everyone who has that role. You can't change the permissions of the guest and superadmin roles. Before you delete a role, move its users to another role.
+
+## Accurate Online permissions
+
+The Stock Opname steps in Accurate Online need rights there too; this app does not manage them. In Accurate, an administrator sets them for a group under **Pengaturan → Akses Grup**, tab **Hak Akses**, and assigns users to the group under **Pengaturan → Pengguna**. The screenshots show a new group with everything turned on; turn on only what each job needs:
+
+- **Persediaan**: **Perintah Stok Opname** and **Hasil Stok Opname**, to create the order, enter its Hasil and process it; **Barang & Jasa** and **Gudang**, to see the items and warehouses being counted.
+- **Laporan**: **Kuantitas Barang per Gudang** and **Stok Nomor Seri/Produksi per Gudang**, to export the Snapshot and the Tracking Reference.
+- **Perusahaan → Preferensi**: only for whoever checks the stock variance expense account.
+
+<Screenshot
+  id="accurate-access-group-inventory"
+  alt="Accurate Akses Grup form on the Hak Akses tab with Persediaan selected: Aktif, Buat, Ubah, Hapus and Lihat columns for Kategori Barang, Satuan Barang, Gudang, Barang & Jasa, Penyesuaian Persediaan, Perintah Stok Opname, Hasil Stok Opname and more."
+  caption="Hak Akses → Persediaan holds the Perintah Stok Opname and Hasil Stok Opname rights."
+/>
+
+<Screenshot
+  id="accurate-access-group-reports"
+  alt="Accurate Akses Grup form on the Hak Akses tab with Laporan selected and filtered by per Gudang: Kuantitas Barang per Gudang and Stok Nomor Seri/Produksi per Gudang are ticked under Gudang."
+  caption="Hak Akses → Laporan: type a report name and press Enter to find it."
+/>
+
+<Screenshot
+  id="accurate-access-group-company"
+  alt="Accurate Akses Grup form on the Hak Akses tab with Perusahaan selected: rights for Pajak, Karyawan, Penomoran, Log Aktifitas, Preferensi and more."
+  caption="Hak Akses → Perusahaan, where Preferensi is."
+/>
+
+Only users chosen under **Dikerjakan oleh** on a Perintah Stok Opname can enter its Hasil, whatever their group allows.

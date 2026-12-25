@@ -154,7 +154,11 @@ The CI `docs` job in `.github/workflows/ci-deploy.yml` runs `pnpm docs:build`
 (capture, then the Astro build) alongside the tests and uploads the result as
 the `docs` artifact. Skipped screenshots show as job annotations and in the job
 summary. On pull requests download that artifact to check your images; it
-holds app screenshots only. On releases `deploy` and `image` reuse it: they set
+holds app screenshots only: pull requests never get the Accurate secrets.
+Release runs (pushes to `dev` and `main`) pass the `ACCURATE_EMAIL` and
+`ACCURATE_PASSWORD` repository secrets, run under `xvfb-run` for the
+visible-browser retry, and share the `warehouse-release` concurrency queue, so
+one run at a time seeds and captures Accurate. On releases `deploy` and `image` reuse it: they set
 `DOCS_PREBUILT_DIR` or put it in `prebuilt-docs/`, so `pnpm build` and the
 Dockerfile skip the capture.
 
@@ -185,12 +189,43 @@ Indonesian-only screens and are shared by both languages. Account safety, always
 
 ### Adding an Accurate entry
 
-`screen` is `{ module }`: the Accurate module as in its menu link
+`screen` is `{ module, steps? }`: the Accurate module as in its menu link
 `#<module>` (for example `accurate__inventory__stock-opname-order`, which opens
-a new, unsaved Perintah Stok Opname form). `crop` is `{ selector }`, usually
-`#module-<module>`, or `'full-screen'`; either way the image starts below the
-top bar. The image is `<id>.png`. Using it on one language's page is enough for
-the consistency test, but use it on both pages like any other entry.
+a new, unsaved Perintah Stok Opname form), and what to do there before the
+capture (`AccurateStep`). Steps are Playwright selectors on the whole page,
+because Accurate's dialogs and menus sit outside the module:
+
+- `{ click }`, `{ waitFor }`, `{ pause }` (milliseconds; for report output,
+  which renders in an iframe);
+- `{ pick, text }`: type into a Cari/Pilih lookup and choose the first result
+  containing `text`;
+- `{ fill, text, press? }`: type into a field, then press a key (`Enter`);
+- `{ upload, file }`: click the control that opens the file chooser and give it
+  a mock workbook built from the dataset (`AccurateUpload`).
+
+Find records by the Keterangan the seed gave them (`.slick-row:has-text("(Selesai)")`),
+not by number. Steps must never save, delete, process or memorize; the
+capture refuses a step that clicks such a control (`unsafeStep`, checked for
+every entry in `accurate.test.ts`) and aborts any such request anyway. Opening a
+form, choosing values, importing a workbook into an unsaved form and opening
+Modifikasi without Simpan are fine.
+
+`crop` is `{ selector }` (`#module-<module>`, or a dialog such as
+`.window:visible:has-text("Kolom Digunakan")`), or `'full-screen'`; either way
+the image starts below the top bar. The image is `<id>.png`. Using it on one
+language's page is enough for the consistency test, but use it on both pages
+like any other entry.
+
+Each entry opens in a fresh page of the docs Data Usaha. Accurate keeps unsaved
+forms as `draft-module-*` drafts in localStorage and reopens them; the capture
+drops them on every load, so no entry shows another entry's form.
+
+**Personal data.** Accurate shows the account holder's real name in forms and
+lists (Perintah Stok Opname **Dikerjakan oleh**, Riwayat Hasil Stok Opname,
+user lookups). Before every capture the script reads that name from the top
+bar and paints over every element, in the page and its frames, whose text or
+value contains the name, a part of it or the account email (`privateTerms`).
+Still look at every Accurate image you add: no real name or email may show.
 
 Screens show only what the docs Data Usaha holds, which is its one-time seed
 (below), never a form saved during capture. A screen that needs another record
@@ -254,8 +289,8 @@ from `main()` in `capture.ts` after the app entries):
    Usaha, and closes it otherwise.
 4. Seeds it if anything is missing (see above), the only time it saves.
 5. Aborts every save, delete, import or process request from then on, opens each
-   module and captures it below the top bar. A capture whose area shows the
-   account email is skipped.
+   entry's module in a fresh page, runs its steps and captures it below the top
+   bar, with the account holder's name and email painted over.
 
 ### Accurate lines in the report
 

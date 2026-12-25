@@ -59,18 +59,95 @@ export interface AppScreenshot {
   crop: Crop;
 }
 
+/** Mock file an Accurate screen can be given through its Excel import; built from the mock dataset at capture time. */
+export type AccurateUpload =
+  /** Hasil Stok Opname import (Ambil → Impor dari Excel) with the counting session's counts. */
+  'hasil-stok-opname.xlsx';
+
+/**
+ * A user action on an Accurate screen before capture, in order. Each target is a
+ * Playwright selector on the whole page (dialogs and menus sit outside the
+ * module). Never save, delete, process or memorize anything: the capture also
+ * aborts every such request.
+ * - `click`: the first matching element.
+ * - `pick`: type `text` into a Cari/Pilih lookup and choose the first result containing it.
+ * - `fill`: type `text` into a field, then press `press` (e.g. `Enter`) if given.
+ * - `upload`: click the control that opens the file chooser and give it a mock file.
+ * - `waitFor`: wait until the element is visible.
+ * - `pause`: wait this many milliseconds (report output, which renders inside an iframe).
+ */
+export type AccurateStep =
+  | { click: string }
+  | { pick: string; text: string }
+  | { fill: string; text: string; press?: string }
+  | { upload: string; file: AccurateUpload }
+  | { waitFor: string }
+  | { pause: number };
+
+export interface AccurateScreen {
+  /** Accurate Online module to open in the docs Data Usaha, as in its menu link `#<module>`. */
+  module: string;
+  steps?: readonly AccurateStep[];
+}
+
 export interface AccurateScreenshot {
   id: string;
   source: 'accurate';
   /** Accurate is Indonesian only: captured once, shared by both docs languages. */
   perLanguage: false;
-  /** Accurate Online module to open in the docs Data Usaha, as in its menu link `#<module>`. */
-  screen: { module: string };
-  /** Accurate's top bar (account name) is always cut off, whatever the crop. */
+  /** Module to open in a fresh page of the docs Data Usaha, and the steps to take there. */
+  screen: AccurateScreen;
+  /**
+   * Accurate's top bar (account name) is always cut off, whatever the crop, and
+   * any text showing the account holder's name or email (Dikerjakan oleh, …)
+   * is painted over.
+   */
   crop: Crop;
 }
 
 export type Screenshot = AppScreenshot | AccurateScreenshot;
+
+// Accurate modules and steps used by several Accurate entries. Records are found
+// by the Keterangan the seed gave them (SEED_RECORDS in accurate-seed.ts).
+const ORDER = 'accurate__inventory__stock-opname-order';
+const RESULT = 'accurate__inventory__stock-opname-result';
+const REPORTS = 'accurate__report__report';
+const ACCESS = 'accurate__company__access-privilege';
+const ORDER_LIST: AccurateStep = { click: `#module-${ORDER} button[name=btnToggleList]` };
+const OPEN_COUNTING_ORDER: AccurateStep = { click: `#module-${ORDER} .slick-row:has-text("(Dalam Penghitungan)")` };
+const OPEN_PROCESSED_ORDER: AccurateStep = { click: `#module-${ORDER} .slick-row:has-text("(Selesai)")` };
+// Hasil Stok Opname: the only order still open for a Hasil is the counting one.
+const RESULT_FOR_COUNTING_ORDER: readonly AccurateStep[] = [
+  { pick: `#module-${RESULT} input[name=order]:visible`, text: 'OPO' },
+  { click: `#module-${RESULT} button[name=btnGetFrom]:visible` },
+  { waitFor: '.dropdown-menu:visible:has-text("Impor dari Excel")' },
+];
+const SNAPSHOT_REPORT: readonly AccurateStep[] = [
+  { click: `#module-${REPORTS} >> text="Memorize" >> visible=true` },
+  { click: `#module-${REPORTS} >> text="Kuantitas Barang per Gudang (Snapshot)" >> visible=true` },
+  { pick: '.window:visible:has-text("Parameter Laporan") input[placeholder="Cari/Pilih..."]:visible >> nth=0', text: 'Semua Kategori' },
+  { click: '.window:visible:has-text("Parameter Laporan") button:has-text("Tampilkan")' },
+  { waitFor: `#module-${REPORTS} button[data-bind*="modifyReport"]:visible` },
+  { pause: 5000 },
+];
+const SNAPSHOT_REPORT_MODIFY: readonly AccurateStep[] = [
+  ...SNAPSHOT_REPORT,
+  { click: `#module-${REPORTS} button[data-bind*="modifyReport"]:visible` },
+  { waitFor: '.window:visible:has-text("Kolom Digunakan")' },
+];
+const MODIFY_DIALOG = '.window:visible:has-text("Kolom Digunakan")';
+const TRACKING_REPORT_PARAMETERS: readonly AccurateStep[] = [
+  { click: `#module-${REPORTS} >> text="Gudang" >> visible=true` },
+  { click: `#module-${REPORTS} >> text="Stok Nomor Seri/Produksi per Gudang" >> visible=true` },
+  // Tracked items of the mock dataset: Lot (LFN485, 180258, RV555) and Serial Numbers (KEJ662).
+  ...['LFN485', '180258', 'RV555', 'KEJ662'].map(
+    (code): AccurateStep => ({ pick: '.window:visible:has-text("Parameter Laporan") input[placeholder="Cari/Pilih..."]:visible', text: code }),
+  ),
+  // Closes the lookup's result list.
+  { click: '.window:visible:has-text("Parameter Laporan") >> text="Parameter Tambahan"' },
+];
+const PARAMETERS_DIALOG = '.window:visible:has-text("Parameter Laporan")';
+const HAK_AKSES: AccurateStep = { click: `#module-${ACCESS} a:has-text("Hak Akses")` };
 
 // Steps used by several Stock opname entries.
 const TAKE_OVER: ScreenStep = { click: { role: 'button', name: 'localCount.takeover' } };
@@ -83,13 +160,6 @@ export const SCREENSHOTS: readonly Screenshot[] = [
     perLanguage: true,
     screen: { path: '/opname' },
     crop: 'full-screen',
-  },
-  {
-    id: 'accurate-stock-opname-order-form',
-    source: 'accurate',
-    perLanguage: false,
-    screen: { module: 'accurate__inventory__stock-opname-order' },
-    crop: { selector: '#module-accurate__inventory__stock-opname-order' },
   },
 
   // --- Barcode printing (labels/), Access, Install helper, Troubleshooting ---
@@ -296,6 +366,139 @@ export const SCREENSHOTS: readonly Screenshot[] = [
     perLanguage: true,
     screen: { path: '/opname', session: 'counting', steps: [{ click: { role: 'button', name: 'localCount.printItems' } }] },
     crop: { selector: '[role="alertdialog"]' },
+  },
+
+  // ── Accurate Online (source 'accurate': the docs Data Usaha, shared by both languages) ──
+  // stock/sessions.mdx: starting Perintah and Hasil Stok Opname
+  {
+    id: 'accurate-stock-opname-order-form',
+    source: 'accurate',
+    perLanguage: false,
+    screen: { module: ORDER },
+    crop: { selector: `#module-${ORDER}` },
+  },
+  {
+    id: 'accurate-stock-opname-order-list',
+    source: 'accurate',
+    perLanguage: false,
+    screen: { module: ORDER, steps: [ORDER_LIST, { waitFor: `#module-${ORDER} .slick-row:has-text("Dalam Penghitungan")` }] },
+    crop: { selector: `#module-${ORDER}` },
+  },
+  // stock/sessions.mdx: exporting the Snapshot and the Tracking Reference
+  {
+    id: 'accurate-snapshot-report-columns',
+    source: 'accurate',
+    perLanguage: false,
+    screen: { module: REPORTS, steps: SNAPSHOT_REPORT_MODIFY },
+    crop: { selector: MODIFY_DIALOG },
+  },
+  {
+    id: 'accurate-snapshot-report-analysis',
+    source: 'accurate',
+    perLanguage: false,
+    screen: { module: REPORTS, steps: [...SNAPSHOT_REPORT_MODIFY, { click: `${MODIFY_DIALOG} a.popup:has-text("Analisa")` }] },
+    crop: { selector: MODIFY_DIALOG },
+  },
+  {
+    id: 'accurate-snapshot-report-export',
+    source: 'accurate',
+    perLanguage: false,
+    screen: { module: REPORTS, steps: [...SNAPSHOT_REPORT, { click: `#module-${REPORTS} button[data-bind*="Ekspor"]:visible` }] },
+    crop: { selector: `#module-${REPORTS}` },
+  },
+  {
+    id: 'accurate-tracking-report-parameters',
+    source: 'accurate',
+    perLanguage: false,
+    screen: { module: REPORTS, steps: TRACKING_REPORT_PARAMETERS },
+    crop: { selector: PARAMETERS_DIALOG },
+  },
+  {
+    id: 'accurate-tracking-report',
+    source: 'accurate',
+    perLanguage: false,
+    screen: {
+      module: REPORTS,
+      steps: [...TRACKING_REPORT_PARAMETERS, { click: `${PARAMETERS_DIALOG} button:has-text("Tampilkan")` }, { pause: 8000 }],
+    },
+    crop: { selector: `#module-${REPORTS}` },
+  },
+  // stock/results.mdx: importing the result into Hasil Stok Opname, then Proses Opname
+  {
+    id: 'accurate-stock-opname-result-import',
+    source: 'accurate',
+    perLanguage: false,
+    screen: { module: RESULT, steps: RESULT_FOR_COUNTING_ORDER },
+    crop: { selector: `#module-${RESULT}` },
+  },
+  {
+    id: 'accurate-stock-opname-result-imported',
+    source: 'accurate',
+    perLanguage: false,
+    screen: {
+      module: RESULT,
+      steps: [
+        ...RESULT_FOR_COUNTING_ORDER,
+        { click: '.dropdown-menu:visible >> text="Impor dari Excel"' },
+        { upload: '.window:visible:has-text("Pilih file Excel") >> text="Pilih file Excel"', file: 'hasil-stok-opname.xlsx' },
+        // Accurate's count of imported lines; OK only closes the message.
+        { click: '.window:visible:has-text("berhasil terimpor") button:has-text("OK")' },
+      ],
+    },
+    crop: { selector: `#module-${RESULT}` },
+  },
+  {
+    id: 'accurate-stock-opname-order-differences',
+    source: 'accurate',
+    perLanguage: false,
+    screen: { module: ORDER, steps: [ORDER_LIST, OPEN_COUNTING_ORDER, { click: `#module-${ORDER} a[title="Rincian Barang"]:visible` }] },
+    crop: { selector: `#module-${ORDER}` },
+  },
+  {
+    id: 'accurate-stock-opname-order-process',
+    source: 'accurate',
+    perLanguage: false,
+    screen: { module: ORDER, steps: [ORDER_LIST, OPEN_COUNTING_ORDER, { waitFor: `#module-${ORDER} button[name=btnProcessAdjustment]:visible` }] },
+    crop: { selector: `#module-${ORDER}` },
+  },
+  {
+    id: 'accurate-stock-opname-order-processed',
+    source: 'accurate',
+    perLanguage: false,
+    screen: {
+      module: ORDER,
+      steps: [ORDER_LIST, OPEN_PROCESSED_ORDER, { click: `#module-${ORDER} a[title="Informasi Proses Stok Opname"]:visible` }],
+    },
+    crop: { selector: `#module-${ORDER}` },
+  },
+  // access.mdx: Accurate permissions (Pengaturan → Akses Grup, a new, unsaved group)
+  {
+    id: 'accurate-access-group-company',
+    source: 'accurate',
+    perLanguage: false,
+    screen: { module: ACCESS, steps: [HAK_AKSES] },
+    crop: { selector: `#module-${ACCESS}` },
+  },
+  {
+    id: 'accurate-access-group-inventory',
+    source: 'accurate',
+    perLanguage: false,
+    screen: { module: ACCESS, steps: [HAK_AKSES, { click: `#module-${ACCESS} >> text="Persediaan" >> visible=true` }] },
+    crop: { selector: `#module-${ACCESS}` },
+  },
+  {
+    id: 'accurate-access-group-reports',
+    source: 'accurate',
+    perLanguage: false,
+    screen: {
+      module: ACCESS,
+      steps: [
+        HAK_AKSES,
+        { click: `#module-${ACCESS} >> text="Laporan" >> visible=true` },
+        { fill: `#module-${ACCESS} input[placeholder="Ketik dan [Enter]"]:visible`, text: 'per Gudang', press: 'Enter' },
+      ],
+    },
+    crop: { selector: `#module-${ACCESS}` },
   },
 ];
 

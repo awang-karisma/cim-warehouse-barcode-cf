@@ -9,8 +9,10 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseEnv } from 'node:util';
 import type { Browser, BrowserContext, Page } from 'playwright';
-import { screenshotFileName, type AccurateScreenshot } from '../../docs/src/screenshots.ts';
-import { seedDocsDataUsaha } from './accurate-seed.ts';
+import { screenshotFileName, type AccurateScreenshot, type AccurateStep, type AccurateUpload } from '../../docs/src/screenshots.ts';
+import { openModule, seedDocsDataUsaha } from './accurate-seed.ts';
+import { stockOpnameResultWorkbook } from './mock-data/accurate-imports.ts';
+import { loadFixture } from './mock-data/fixture.ts';
 
 /** Fixed name of the Data Usaha that holds the docs mock data. */
 export const DOCS_DATA_USAHA = 'Docs Mock Data';
@@ -113,6 +115,40 @@ export function allowRequest(method: string, url: string, body: string, guard: W
   if (!guard.seeding || !guard.dsi) return false;
   const ids = dataUsahaIds(url, body);
   return ids.length > 0 && ids.every((id) => id === guard.dsi);
+}
+
+/** Text a capture paints over wherever it shows: `word` terms match whole words only. */
+export interface PrivateTerm {
+  text: string;
+  word: boolean;
+}
+
+/**
+ * What identifies the account holder on Accurate's screens (Dikerjakan oleh,
+ * Riwayat Hasil Stok Opname, user lookups): the full name, each part of it,
+ * the email and its local part.
+ */
+export function privateTerms(name: string, email: string): PrivateTerm[] {
+  const fullName = name.trim();
+  const terms: PrivateTerm[] = [];
+  const add = (text: string, word: boolean) => {
+    if (text.length >= 3 && !terms.some((term) => term.text.toLowerCase() === text.toLowerCase())) terms.push({ text, word });
+  };
+  add(fullName, false);
+  for (const part of fullName.split(/\s+/)) add(part, true);
+  add(email.trim(), false);
+  add(email.trim().split('@')[0], false);
+  return terms;
+}
+
+/** A capture step that would click a save, delete, process or memorize control. */
+export function unsafeStep(step: AccurateStep): boolean {
+  const target = 'click' in step ? step.click : 'upload' in step ? step.upload : '';
+  return (
+    /btn(Save|Process|Delete|Done)/i.test(target) ||
+    /data-bind\*?=["'][^"']*(save|delete|memorize|process|approve)/i.test(target) ||
+    /(has-text\(|text=)["'](Simpan|Hapus|Ya|Proses|Proses Opname)["']/.test(target)
+  );
 }
 
 /** Removes the account email and password from text that may be printed. */
@@ -240,13 +276,22 @@ async function runSession(
     } finally {
       guard.seeding = false;
     }
-    await app.addStyleTag({ content: HIDE_OVERLAYS });
+    // Each entry starts from a fresh page of the docs Data Usaha. Accurate keeps
+    // unsaved forms as drafts in localStorage and reopens them on the next load:
+    // drop them, so no entry shows another entry's unsaved form.
+    await context.addInitScript(() => {
+      for (const key of Object.keys(localStorage)) if (key.startsWith('draft-module-')) localStorage.removeItem(key);
+    });
+    const appUrl = app.url().split('#')[0];
+    const holder = ((await app.locator('.user-id-name .last-name').first().textContent()) ?? '').trim();
+    const terms = privateTerms(holder, settings.email);
+    await app.close();
 
     const results: CaptureResult[] = [];
     for (const entry of entries) {
       const file = screenshotFileName(entry, 'id');
       try {
-        await captureEntry(app, entry, join(outputDir, file), settings.email);
+        await captureEntry(context, appUrl, settings.dataUsaha, entry, join(outputDir, file), terms);
         results.push({ file });
       } catch (error) {
         results.push({ file, skipped: `capture failed (${firstLine(error)})` });
@@ -363,31 +408,124 @@ async function openDocsDataUsaha(context: BrowserContext, page: Page, name: stri
   return app;
 }
 
-async function captureEntry(app: Page, entry: AccurateScreenshot, path: string, email: string) {
-  const module = entry.screen.module;
-  await app.evaluate((hash) => {
-    location.hash = hash;
-  }, `#${module}`);
-  const container = app.locator(`#module-${module}`);
-  await container.waitFor({ state: 'visible' });
-  // Module screens load their fields and lists after the frame shows.
-  await app.waitForTimeout(3000);
-  await app.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
-  await app.mouse.move(VIEWPORT.width - 1, VIEWPORT.height - 1);
+const MASK_ATTRIBUTE = 'data-docs-private';
 
-  const target = entry.crop === 'full-screen' ? app.locator('body') : app.locator(entry.crop.selector);
-  if ((await target.innerText()).includes(email)) throw new Error('the cropped area shows the account email');
-  const box = await target.boundingBox();
-  const topBar = await app.locator('nav.navigation-bar').boundingBox();
-  if (!box || !topBar) throw new Error('the screen or Accurate top bar was not found');
-  // Cut Accurate's top bar (Data Usaha and account name) off every image.
-  const top = Math.max(box.y, topBar.y + topBar.height);
-  const bottom = Math.min(box.y + box.height, VIEWPORT.height);
-  if (bottom - top < 50) throw new Error('nothing to capture below the Accurate top bar');
-  await app.screenshot({
-    path,
-    clip: { x: Math.max(0, box.x), y: top, width: Math.min(box.width, VIEWPORT.width - box.x), height: bottom - top },
+async function captureEntry(context: BrowserContext, appUrl: string, dataUsaha: string, entry: AccurateScreenshot, path: string, terms: PrivateTerm[]) {
+  const page = await context.newPage();
+  try {
+    await page.goto(appUrl, { waitUntil: 'load' });
+    const alias = page.locator('.user-id-name .first-name').first();
+    await alias.filter({ hasText: /\S/ }).waitFor({ timeout: 90_000 });
+    // Same check as on opening: never capture any other Data Usaha.
+    if (((await alias.textContent()) ?? '').trim() !== dataUsaha) throw new Error(`Accurate opened a Data Usaha other than "${dataUsaha}"`);
+    await page.addStyleTag({ content: HIDE_OVERLAYS });
+    // Accurate opens its own start tabs (Berita, …) a moment after loading.
+    await page.waitForTimeout(4000);
+    await openModule(page, entry.screen.module);
+    for (const step of entry.screen.steps ?? []) {
+      if (unsafeStep(step)) throw new Error(`refusing a step that would change Accurate data: ${JSON.stringify(step)}`);
+      await runStep(page, step);
+    }
+    // Module screens load their fields and lists after the frame shows.
+    await page.waitForTimeout(2500);
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    await page.mouse.move(VIEWPORT.width - 1, VIEWPORT.height - 1);
+
+    const target = entry.crop === 'full-screen' ? page.locator('body') : page.locator(entry.crop.selector).first();
+    const box = await target.boundingBox();
+    const topBar = await page.locator('nav.navigation-bar').boundingBox();
+    if (!box || !topBar) throw new Error('the screen or Accurate top bar was not found');
+    // Cut Accurate's top bar (Data Usaha and account name) off every image.
+    const top = Math.max(box.y, topBar.y + topBar.height);
+    const bottom = Math.min(box.y + box.height, VIEWPORT.height);
+    if (bottom - top < 50) throw new Error('nothing to capture below the Accurate top bar');
+    // Paint over every element showing the account holder's name or email, in
+    // the page and in its frames (report output).
+    const masks = [];
+    for (const frame of page.frames()) {
+      if ((await frame.evaluate(markPrivateText, { terms, attribute: MASK_ATTRIBUTE }).catch(() => 0)) > 0) {
+        masks.push(frame.locator(`[${MASK_ATTRIBUTE}]`));
+      }
+    }
+    await page.screenshot({
+      path,
+      clip: { x: Math.max(0, box.x), y: top, width: Math.min(box.width, VIEWPORT.width - box.x), height: bottom - top },
+      mask: masks,
+      maskColor: '#c9ced6',
+    });
+  } finally {
+    await page.close();
+  }
+}
+
+/**
+ * Runs in the page: marks the smallest elements whose text, and the fields
+ * whose value, contain a private term. Returns how many it marked.
+ */
+function markPrivateText({ terms, attribute }: { terms: PrivateTerm[]; attribute: string }): number {
+  const patterns = terms.map((term) => {
+    const text = term.text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    return new RegExp(term.word ? `(^|[^\\p{L}\\p{N}])${text}($|[^\\p{L}\\p{N}])` : text, 'iu');
   });
+  const hasPrivate = (text: string | null | undefined) => Boolean(text) && patterns.some((pattern) => pattern.test(text as string));
+  let marked = 0;
+  for (const element of Array.from(document.querySelectorAll<HTMLElement>('body *'))) {
+    if (element.tagName === 'SCRIPT' || element.tagName === 'STYLE') continue;
+    const value = element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement ? element.value : '';
+    const ownText = hasPrivate(element.textContent) && !Array.from(element.children).some((child) => hasPrivate(child.textContent));
+    if (hasPrivate(value) || ownText) {
+      element.setAttribute(attribute, '');
+      marked += 1;
+    }
+  }
+  return marked;
+}
+
+const UPLOADS: Record<AccurateUpload, () => Promise<XlsxFile>> = {
+  'hasil-stok-opname.xlsx': async () => {
+    const fixture = loadFixture();
+    const counting = fixture.app.sessions.find((session) => session.state === 'counting');
+    if (!counting) throw new Error('the mock dataset has no counting session');
+    return xlsx('hasil-stok-opname.xlsx', await stockOpnameResultWorkbook(fixture, counting.counts));
+  },
+};
+
+async function runStep(page: Page, step: AccurateStep) {
+  if ('click' in step) {
+    await page.locator(step.click).first().click();
+  } else if ('pick' in step) {
+    const input = page.locator(step.pick).first();
+    await input.click();
+    await input.fill('');
+    await input.pressSequentially(step.text, { delay: 30 });
+    const hit = page.locator('ul.lookup-search-result:visible li').filter({ hasText: step.text }).first();
+    await hit.waitFor({ timeout: 15_000 });
+    await hit.click();
+  } else if ('fill' in step) {
+    const input = page.locator(step.fill).first();
+    await input.fill(step.text);
+    if (step.press) await input.press(step.press);
+  } else if ('upload' in step) {
+    const chooser = page.waitForEvent('filechooser', { timeout: 15_000 });
+    await page.locator(step.upload).first().click();
+    await (await chooser).setFiles(await UPLOADS[step.file]());
+  } else if ('waitFor' in step) {
+    await page.locator(step.waitFor).first().waitFor({ state: 'visible', timeout: 60_000 });
+  } else {
+    await page.waitForTimeout(step.pause);
+  }
+  // Accurate answers most actions with a request and an animation.
+  await page.waitForTimeout(1500);
+}
+
+interface XlsxFile {
+  name: string;
+  mimeType: string;
+  buffer: Buffer;
+}
+
+function xlsx(name: string, bytes: Uint8Array): XlsxFile {
+  return { name, mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', buffer: Buffer.from(bytes) };
 }
 
 function escapeRegExp(text: string): string {

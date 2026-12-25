@@ -19,6 +19,12 @@ Atur **Tanggal Mulai** dan tetapkan petugas pada **Dikerjakan Oleh**. Hanya peng
   caption="Perintah Stok Opname baru di Accurate Online. Pilih Gudang yang dihitung dan petugas pada Dikerjakan oleh."
 />
 
+<Screenshot
+  id="accurate-stock-opname-order-list"
+  alt="Daftar Perintah Stok Opname di Accurate Online dengan kolom Tanggal, Nomor, Tanggal Mulai, Gudang, Status, Keterangan dan Penanggung Jawab: OPO.00001 untuk GUDANG PUSAT berstatus Dalam Penghitungan dan OPO.00002 untuk GUDANG CABANG TIMUR berstatus Selesai."
+  caption="Daftar Perintah Stok Opname menampilkan status setiap perintah. Mulai penghitungan di aplikasi ini setelah perintah untuk gudang Anda berstatus Dalam Penghitungan."
+/>
+
 Jangan mencatat transaksi barang masuk atau keluar untuk gudang yang sedang dihitung selama proses penghitungan. Pertahankan sesi Accurate Online tetap aktif sampai hasil akhir dari aplikasi ini diimpor dan disimpan pada perintah yang sama, lalu perintah diproses dengan **Proses Opname**. Catat transaksi pengiriman yang tertunda hanya setelahnya, agar jumlah barang yang telah dikirim tidak dikurangi dua kali. Aplikasi ini tidak memeriksa status sesi Accurate secara otomatis.
 
 ## Ekspor stok dan referensi pelacakan dari Accurate Online
@@ -26,7 +32,37 @@ Jangan mencatat transaksi barang masuk atau keluar untuk gudang yang sedang dihi
 Simpan dua berkas Excel referensi untuk gudang dan batas waktu penghitungan yang sama. Accurate menyediakan laporan bawaan untuk keduanya; laporan pelacakan tidak perlu dimodifikasi untuk menampilkan tanggal kedaluwarsa.
 
 1. **Stok gudang:** buka **Daftar Laporan → Gudang → Kuantitas Barang per Gudang**. Isi **Per Tanggal**, pilih **[Semua Kategori]** atau kategori dalam cakupan opname, lalu pilih cabang dan gudang. Pilih **Tampilkan**, lalu **Modifikasi → Kolom Data**. Tambahkan **Kode Barang**, **Satuan → Nama**, **No. Seri**, **Tipe Nomor Seri**, dan **Pakai tanggal kadaluarsa**. Pada **Analisa → Baris Analisa**, tambahkan kolom tersebut ke baris yang ditampilkan dan nonaktifkan total tiap kolom tambahan. Simpan, lalu pilih **Ekspor → Excel**. Ekspor bawaan tidak memuat kode barang dan satuan yang dibutuhkan untuk impor. Lihat [panduan modifikasi laporan Accurate](https://help.accurate.id/product/accurate-online/fitur-aol/laporan/daftar-laporan/pesanan-belum-proses/).
+
+   <Screenshot
+     id="accurate-snapshot-report-columns"
+     alt="Dialog Modifikasi Accurate pada tab Kolom Data: daftar kolom di kiri dan Kolom Digunakan di kanan, dengan Nama Barang, Nama Gudang, Kuantitas, Total Biaya, Kode Barang, Nama Satuan dan No. Seri tercentang."
+     caption="Modifikasi → Kolom Data: kolom yang ditambahkan muncul di Kolom Digunakan."
+   />
+
+   <Screenshot
+     id="accurate-snapshot-report-analysis"
+     alt="Dialog Modifikasi Accurate pada tab Analisa: Baris Analisa berisi Nama Barang, Kode Barang, Nama Satuan dan No. Seri; Kolom Analisa berisi Nama Gudang; Data Analisa berisi Kuantitas dan Total Biaya."
+     caption="Analisa → Baris Analisa dengan kolom tambahan sebagai baris."
+   />
+
+   <Screenshot
+     id="accurate-snapshot-report-export"
+     alt="Laporan Kuantitas Barang per Gudang yang telah dimodifikasi dengan kolom Kode Barang, Nama Satuan, No. Seri, Tipe Nomor Seri dan Pakai tanggal kadaluarsa serta kuantitas per gudang; menu Ekspor terbuka dengan PDF, Excel, Text dan Memorize."
+     caption="Laporan hasil modifikasi, siap untuk Ekspor → Excel."
+   />
 2. **Referensi lot dan seri (bawaan):** buka **Daftar Laporan → Gudang → Stok Nomor Seri/Produksi per Gudang**. Isi **Per Tanggal** dengan batas waktu yang sama. Pada **Barang & Jasa**, pilih barang yang dilacak dalam cakupan opname. Jika pilihan kosong, Accurate dapat menampilkan **Barang harus ditentukan!**. Pilih **Tampilkan**, lalu **Ekspor → Excel**. Laporan mengelompokkan data berdasarkan **Kode Barang**, **Nama Barang**, dan gudang. Laporan sudah menampilkan **No Seri/Produksi**, **Kuantitas**, **Tgl Kadaluarsa**, dan **Sisa Hari(Kadaluarsa)**. Pertahankan judul kelompok agar setiap nomor terkait dengan barang dan gudang yang tepat. Pilih gudang yang sedang dihitung di aplikasi.
+
+   <Screenshot
+     id="accurate-tracking-report-parameters"
+     alt="Dialog Parameter Laporan Accurate untuk Stok Nomor Seri/Produksi per Gudang: Per Tanggal dan empat barang yang dilacak terpilih pada Barang & Jasa."
+     caption="Pilih barang yang dilacak pada Barang & Jasa sebelum Tampilkan."
+   />
+
+   <Screenshot
+     id="accurate-tracking-report"
+     alt="Laporan Stok Nomor Seri/Produksi per Gudang: untuk setiap Kode Barang dan Nama Barang, gudang beserta No Seri/Produksi, Kuantitas, Tgl Kadaluarsa dan Sisa Hari(Kadaluarsa), serta total per gudang."
+     caption="Laporan pelacakan mengelompokkan nomor per barang dan gudang, dengan total per kelompok."
+   />
 3. Cocokkan kuantitas nomor dengan laporan stok gudang berdasarkan kode barang, gudang, dan satuan yang sama. Laporan pelacakan menampilkan total kelompok serta baris setiap nomor; jangan menjumlahkan keduanya. Periksa selisih di Accurate. Jangan gunakan tanda hubung sebagai pengganti identitas yang tidak diketahui.
 
 **Periksa cakupan sebelum menghitung.** Cocokkan kode barang dengan cakupan perintah opname. Meskipun memilih **[Semua Kategori]**, laporan bisa tidak memuat barang yang belum memiliki aktivitas di gudang. Baris yang tidak ada bukan bukti stok nol. Periksa barang yang tidak tercantum sebelum menganggap snapshot lengkap.

@@ -4,10 +4,17 @@
 
 **Blocked by:** 03 (Separate docs job in CI); 04 (App screenshots on the Stock opname pages); 07 (Accurate test account secrets for the release pipeline); 09 (Accurate Data Usaha recreation and seeding)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] Accurate entries for the chosen sections: starting Perintah/Hasil Stok Opname, report export and modification, tracking report, Excel import of the result, Proses Opname, Accurate permissions on Access
-- [ ] EN and ID pages reference the shared Accurate images with captions and descriptions in each language
-- [ ] Release `docs` job passes the `ACCURATE_*` secrets; PR `docs` jobs do not; the release concurrency queue keeps Accurate capture to one run
-- [ ] A release with Accurate unavailable ships with Accurate images missing and a warning
-- [ ] The hand-taken Accurate PNGs in the private notes are deleted once scripted captures cover their screens
+- [x] Accurate entries for the chosen sections: starting Perintah/Hasil Stok Opname, report export and modification, tracking report, Excel import of the result, Proses Opname, Accurate permissions on Access
+- [x] EN and ID pages reference the shared Accurate images with captions and descriptions in each language
+- [x] Release `docs` job passes the `ACCURATE_*` secrets; PR `docs` jobs do not; the release concurrency queue keeps Accurate capture to one run
+- [x] A release with Accurate unavailable ships with Accurate images missing and a warning
+- [ ] The hand-taken Accurate PNGs in the private notes are deleted once scripted captures cover their screens (left to the user: the scripted captures cover the Hak Akses → Perusahaan and Persediaan screens, not Buku Besar)
+
+## Comments
+
+- 2026-12-25, 15 Accurate entries (`source: 'accurate'` in `docs/src/screenshots.ts`): Perintah Stok Opname form and list (sessions), Kuantitas Barang per Gudang (Snapshot) Modifikasi → Kolom Data and Analisa and Ekspor, Stok Nomor Seri/Produksi per Gudang parameters and output (sessions), Hasil Stok Opname Ambil → Impor dari Excel before and after importing the counting session's counts (unsaved), the counting order's Rincian Barang and Proses Opname button, the processed order's Informasi Proses (results), Akses Grup → Hak Akses → Perusahaan, Persediaan and Laporan for a new, unsaved group (access, new "Accurate Online permissions" section). Each opens in a fresh page; Accurate's `draft-module-*` localStorage drafts are dropped on every load.
+- Privacy: the account holder's name (read at runtime from the top bar) and email are painted over wherever they show (`privateTerms`, `markPrivateText`), in the page and its frames; seen masked in Dikerjakan oleh and Riwayat Hasil Stok Opname. Every produced PNG was looked at: no real name or email.
+- Release wiring: `ACCURATE_EMAIL` / `ACCURATE_PASSWORD` from secrets only when `github.event_name != 'pull_request'`; releases run the capture under `xvfb-run` when available. Ticket 07 (adding the secrets) is still open; until then releases skip Accurate with the usual warning.
+- From-empty seed verified with `ACCURATE_DOCS_DATA_USAHA="Docs Mock Data Verify"`: the capture created the Data Usaha, accepted the first-run setup and seeded it; two locator bugs fixed on the way (item import wizard step names and Preferensi texts show twice: strict-mode violations). The resumed seed finished every step, a further run logged "already seeded; nothing added", and its captures matched `Docs Mock Data`. The throwaway Data Usaha was then deactivated (Nonaktifkan Data, the only removal Accurate offers per Data Usaha; it shows under Data Usaha Nonaktif and Accurate deletes it permanently after 30 days).

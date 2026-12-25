@@ -49,3 +49,31 @@ Izin ini terpisah. Tinjau tidak memberi Persetujuan Sendiri, dan Persetujuan Sen
 **Template RBAC** (`/admin/rbac-template`) adalah halaman contoh untuk pengembang. Izin tidak bisa diubah di sana.
 
 Pilih **Simpan Izin**, muat ulang halaman, lalu periksa izinnya. Perubahan berlaku untuk semua pengguna dengan peran tersebut. Izin peran guest dan superadmin tidak bisa diubah. Sebelum menghapus peran, pindahkan penggunanya ke peran lain.
+
+## Hak akses di Accurate Online
+
+Langkah Stok Opname di Accurate Online juga memerlukan hak akses di sana; aplikasi ini tidak mengaturnya. Di Accurate, administrator mengaturnya untuk sebuah grup pada **Pengaturan → Akses Grup**, tab **Hak Akses**, lalu memasukkan pengguna ke grup tersebut pada **Pengaturan → Pengguna**. Tangkapan layar menampilkan grup baru dengan semua hak aktif; aktifkan hanya yang dibutuhkan setiap tugas:
+
+- **Persediaan**: **Perintah Stok Opname** dan **Hasil Stok Opname**, untuk membuat perintah, mengisi Hasil, dan memprosesnya; **Barang & Jasa** dan **Gudang**, untuk melihat barang dan gudang yang dihitung.
+- **Laporan**: **Kuantitas Barang per Gudang** dan **Stok Nomor Seri/Produksi per Gudang**, untuk mengekspor snapshot dan Referensi Pelacakan.
+- **Perusahaan → Preferensi**: hanya untuk petugas yang memeriksa akun beban selisih stok.
+
+<Screenshot
+  id="accurate-access-group-inventory"
+  alt="Formulir Akses Grup Accurate pada tab Hak Akses dengan Persediaan terpilih: kolom Aktif, Buat, Ubah, Hapus dan Lihat untuk Kategori Barang, Satuan Barang, Gudang, Barang & Jasa, Penyesuaian Persediaan, Perintah Stok Opname, Hasil Stok Opname dan lainnya."
+  caption="Hak Akses → Persediaan memuat hak Perintah Stok Opname dan Hasil Stok Opname."
+/>
+
+<Screenshot
+  id="accurate-access-group-reports"
+  alt="Formulir Akses Grup Accurate pada tab Hak Akses dengan Laporan terpilih dan disaring dengan per Gudang: Kuantitas Barang per Gudang dan Stok Nomor Seri/Produksi per Gudang tercentang di bawah Gudang."
+  caption="Hak Akses → Laporan: ketik nama laporan lalu tekan Enter untuk mencarinya."
+/>
+
+<Screenshot
+  id="accurate-access-group-company"
+  alt="Formulir Akses Grup Accurate pada tab Hak Akses dengan Perusahaan terpilih: hak untuk Pajak, Karyawan, Penomoran, Log Aktifitas, Preferensi dan lainnya."
+  caption="Hak Akses → Perusahaan, tempat Preferensi berada."
+/>
+
+Hanya pengguna yang dipilih pada **Dikerjakan oleh** di Perintah Stok Opname yang dapat mengisi Hasil-nya, apa pun hak grupnya.

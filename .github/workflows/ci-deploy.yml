@@ -75,8 +75,13 @@ jobs:
     runs-on: ubuntu-latest
     env:
       APP_VERSION: ${{ needs.plan.outputs.version }}
-      # Release-only capture settings (e.g. Accurate credentials) go here,
-      # guarded by github.event_name != 'pull_request'.
+      # Accurate test account (secrets ACCURATE_EMAIL / ACCURATE_PASSWORD):
+      # release runs only, never pull requests. Without them, or with Accurate
+      # down, the Accurate images are skipped with a warning. Releases share the
+      # "warehouse-release" concurrency queue above, so only one run at a time
+      # logs in and seeds the docs Data Usaha.
+      ACCURATE_EMAIL: ${{ github.event_name != 'pull_request' && secrets.ACCURATE_EMAIL || '' }}
+      ACCURATE_PASSWORD: ${{ github.event_name != 'pull_request' && secrets.ACCURATE_PASSWORD || '' }}
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup
@@ -85,7 +90,14 @@ jobs:
         continue-on-error: true
         run: pnpm exec playwright install --with-deps chromium
       - name: Capture screenshots and build docs
-        run: pnpm docs:build
+        # Releases run under a virtual display, so the Accurate capture can retry
+        # in a visible browser if Accurate rejects headless Chromium.
+        run: |
+          if [ -n "$ACCURATE_EMAIL" ] && command -v xvfb-run >/dev/null; then
+            xvfb-run --auto-servernum pnpm docs:build
+          else
+            pnpm docs:build
+          fi
       - uses: actions/upload-artifact@v4
         with:
           name: docs

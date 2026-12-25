@@ -19,6 +19,12 @@ Set **Tanggal Mulai** and assign the operator under **Dikerjakan Oleh**. Only as
   caption="A new Perintah Stok Opname in Accurate Online. Choose the Gudang being counted and the operator under Dikerjakan oleh."
 />
 
+<Screenshot
+  id="accurate-stock-opname-order-list"
+  alt="Accurate Online Perintah Stok Opname list with Tanggal, Nomor, Tanggal Mulai, Gudang, Status, Keterangan and Penanggung Jawab: OPO.00001 for GUDANG PUSAT is Dalam Penghitungan and OPO.00002 for GUDANG CABANG TIMUR is Selesai."
+  caption="The Perintah Stok Opname list shows each order's status. Start counting in this app once the order for your warehouse is Dalam Penghitungan."
+/>
+
 Do not record incoming or outgoing inventory transactions for the warehouse being counted while the count is in progress. Keep the Accurate Online count active until the completed result from this app has been imported and saved against the same order, and the order has been processed with **Proses Opname**. Record outstanding delivery transactions only afterward, so delivered quantities are not deducted twice. This app does not check Accurate's session status for you.
 
 ## Export stock and tracking references from Accurate Online
@@ -26,7 +32,37 @@ Do not record incoming or outgoing inventory transactions for the warehouse bein
 Keep two reference workbooks for the same warehouse and counting cutoff. Accurate has built-in reports for both; the tracking report does not need custom expiration-date columns.
 
 1. **Warehouse stock:** open **Daftar Laporan → Gudang → Kuantitas Barang per Gudang**. Set **Per Tanggal**, select **[Semua Kategori]** or the categories in scope, and select the branch and warehouse. Choose **Tampilkan**, then **Modifikasi → Kolom Data**. Add **Kode Barang**, **Satuan → Nama**, **No. Seri**, **Tipe Nomor Seri**, and **Pakai tanggal kadaluarsa**. Under **Analisa → Baris Analisa**, add those fields to the displayed rows and turn off each added field's total. Save and choose **Ekspor → Excel**. The default export omits the item code and unit required by the importer. See [Accurate's report modification instructions](https://help.accurate.id/product/accurate-online/fitur-aol/laporan/daftar-laporan/pesanan-belum-proses/).
+
+   <Screenshot
+     id="accurate-snapshot-report-columns"
+     alt="Accurate Modifikasi dialog on the Kolom Data tab: the field tree on the left and Kolom Digunakan on the right, with Nama Barang, Nama Gudang, Kuantitas, Total Biaya, Kode Barang, Nama Satuan and No. Seri ticked."
+     caption="Modifikasi → Kolom Data: the added fields appear under Kolom Digunakan."
+   />
+
+   <Screenshot
+     id="accurate-snapshot-report-analysis"
+     alt="Accurate Modifikasi dialog on the Analisa tab: Baris Analisa lists Nama Barang, Kode Barang, Nama Satuan and No. Seri; Kolom Analisa holds Nama Gudang; Data Analisa holds Kuantitas and Total Biaya."
+     caption="Analisa → Baris Analisa with the added fields as rows."
+   />
+
+   <Screenshot
+     id="accurate-snapshot-report-export"
+     alt="Modified Kuantitas Barang per Gudang report with Kode Barang, Nama Satuan, No. Seri, Tipe Nomor Seri and Pakai tanggal kadaluarsa columns and quantities per warehouse; the Ekspor menu is open with PDF, Excel, Text and Memorize."
+     caption="The modified report, ready for Ekspor → Excel."
+   />
 2. **Lot and serial reference (built in):** open **Daftar Laporan → Gudang → Stok Nomor Seri/Produksi per Gudang**. Set **Per Tanggal** to the same cutoff. Under **Barang & Jasa**, select the tracked items in scope. An empty selection can produce **Barang harus ditentukan!**. Choose **Tampilkan**, then **Ekspor → Excel**. The report groups by **Kode Barang**, **Nama Barang** and warehouse. It already displays **No Seri/Produksi**, **Kuantitas**, **Tgl Kadaluarsa** and **Sisa Hari(Kadaluarsa)**. Keep the group labels so each number is associated with the right item and warehouse. Select the warehouse being counted in the app.
+
+   <Screenshot
+     id="accurate-tracking-report-parameters"
+     alt="Accurate Parameter Laporan dialog for Stok Nomor Seri/Produksi per Gudang: Per Tanggal and four tracked items chosen under Barang & Jasa."
+     caption="Choose the tracked items under Barang & Jasa before Tampilkan."
+   />
+
+   <Screenshot
+     id="accurate-tracking-report"
+     alt="Stok Nomor Seri/Produksi per Gudang report: for each Kode Barang and Nama Barang, the warehouses with their No Seri/Produksi, Kuantitas, Tgl Kadaluarsa and Sisa Hari(Kadaluarsa), and a total per warehouse."
+     caption="The tracking report groups numbers by item and warehouse, with a total per group."
+   />
 3. Compare identifier quantities with the warehouse stock report by exact item code, warehouse and unit. The default tracking report shows group totals as well as individual number rows; do not add both. Investigate mismatches in Accurate. Do not substitute a dash for an unknown identifier.
 
 **Check coverage before counting.** Compare the item codes with the order's scope. Even with **[Semua Kategori]**, the report can omit items with no warehouse activity. A missing row is not evidence of zero stock. Investigate omissions before treating the snapshot as complete.
