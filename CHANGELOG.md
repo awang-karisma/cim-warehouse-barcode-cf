@@ -1,3 +1,18 @@
+## [0.3.0](https://github.com/awang-karisma/cim-warehouse-barcode-cf/compare/v0.2.0...v0.3.0) (2026-12-25)
+
+### Features
+
+* **opname:** add reconciliation report and acceptance fixes ([2571b4f](https://github.com/awang-karisma/cim-warehouse-barcode-cf/commit/2571b4fe75d4e4aa542eda2ecafe0a68ba09d0dc))
+* **opname:** add session review workspace ([abe02fb](https://github.com/awang-karisma/cim-warehouse-barcode-cf/commit/abe02fb228660126985787da0c34132d246ce95c))
+* **opname:** begin native workbook review ([e567ffb](https://github.com/awang-karisma/cim-warehouse-barcode-cf/commit/e567ffb688c3158cad58c933b5b3b79922ef75ef))
+* **opname:** capture tracking and pending dispatches ([ad3f3e4](https://github.com/awang-karisma/cim-warehouse-barcode-cf/commit/ad3f3e4460c920c760770e9d4a8ac8831cda0ee3))
+* **opname:** confirm tracking allocations and export readiness ([57a3a2c](https://github.com/awang-karisma/cim-warehouse-barcode-cf/commit/57a3a2c86520e7b560fa80d3b75791079ff7eb4a))
+* **opname:** define reconciliation and isolate sessions ([1fe3c0b](https://github.com/awang-karisma/cim-warehouse-barcode-cf/commit/1fe3c0b6f6323c7c0f6babdd517d2c5d4a240216))
+
+### Bug Fixes
+
+* **opname:** use total stock and skip unmapped lookup rows ([f067094](https://github.com/awang-karisma/cim-warehouse-barcode-cf/commit/f0670949cd8ebe6952961378d232dd7aef061bbd))
+
 ## [0.3.0-dev.1](https://github.com/awang-karisma/cim-warehouse-barcode-cf/compare/v0.2.0...v0.3.0-dev.1) (2026-12-24)
 
 ### Features
