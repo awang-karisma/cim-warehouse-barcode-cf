@@ -1,6 +1,6 @@
 // Prebuilt docs: the CI `docs` job builds the Astro site (with the committed
 // screenshots) once and
-// hands the result to `deploy` and the Docker image, which then skip their own
+// hands the result to `worker-build` and the Docker image, which then skip their own
 // docs build (see scripts/docs-build.ts and the Dockerfile).
 import { cpSync, existsSync, rmSync } from 'node:fs';
 import { join, resolve } from 'node:path';

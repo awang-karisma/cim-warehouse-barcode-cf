@@ -175,7 +175,7 @@ script. See `.scratch/docs-screenshots/issues/02-mock-dataset-and-app-seed.md`.
 
 Builds never capture. The CI `docs` job in `.github/workflows/ci-deploy.yml`
 runs `pnpm docs:build` (the Astro build, with the committed images) alongside
-the tests and uploads the result as the `docs` artifact; `deploy` and `image`
+the tests and uploads the result as the `docs` artifact; `worker-build` and `image`
 reuse it through `DOCS_PREBUILT_DIR` and `prebuilt-docs/`. No browser and no
 Accurate secrets there.
 

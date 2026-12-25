@@ -42,11 +42,13 @@ jobs:
       ACCURATE_PASSWORD: ${{ secrets.ACCURATE_PASSWORD }}
       DOCS_ACCURATE: '1'
     steps:
-      - uses: actions/checkout@v4
-      - uses: ./.github/actions/setup
-      - name: Install Chromium
+      - name: Check out the branch
+        uses: actions/checkout@v4
+      - name: Install pnpm, Node and dependencies
+        uses: ./.github/actions/setup
+      - name: Install Chromium and its system libraries
         run: pnpm exec playwright install --with-deps chromium
-      - name: Capture screenshots
+      - name: Capture screenshots (pnpm docs:screenshots)
         # Under a virtual display, so the Accurate capture can retry in a visible
         # browser if Accurate rejects headless Chromium. A skipped screenshot is a
         # warning (its committed image stays); a crash fails this step.
@@ -54,7 +56,7 @@ jobs:
           args=()
           if [ "$ONLY" != all ]; then args=(--only "$ONLY"); fi
           xvfb-run --auto-servernum pnpm docs:screenshots "${args[@]}"
-      - name: Open or update the pull request
+      - name: Open or update the screenshots pull request
         uses: peter-evans/create-pull-request@v7
         with:
           token: ${{ secrets.REPOSITORY_PUSH_ACCESS || github.token }}

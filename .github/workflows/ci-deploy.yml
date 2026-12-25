@@ -20,23 +20,25 @@ jobs:
     name: Lint, Typecheck & Test
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout
+      - name: Check out the commit
         uses: actions/checkout@v4
 
-      - uses: ./.github/actions/setup
+      - name: Install pnpm, Node and dependencies
+        uses: ./.github/actions/setup
 
-      - name: Lint
+      - name: Lint (oxlint)
         run: pnpm lint
 
-      - name: Typecheck
+      - name: Typecheck (tsc)
         run: pnpm exec tsc --noEmit
 
-      - name: Run unit tests
+      - name: Run unit tests (Vitest)
         run: pnpm test --run
 
-  # Runs alongside verify: docs needs the planned version before tests finish.
-  # image and deploy still require verify.
+  # Runs alongside verify, so docs can build with the planned version while the
+  # tests run; image and worker-build then start as soon as verify passes.
   plan:
+    name: Plan the release version
     if: >-
       github.event_name != 'pull_request' &&
       (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/dev') &&
@@ -50,11 +52,13 @@ jobs:
       target: ${{ steps.plan.outputs.target }}
       date: ${{ steps.plan.outputs.date }}
     steps:
-      - uses: actions/checkout@v4
+      - name: Check out the commit
+        uses: actions/checkout@v4
         with:
           fetch-depth: 0
           token: ${{ secrets.REPOSITORY_PUSH_ACCESS || github.token }}
-      - uses: ./.github/actions/setup
+      - name: Install pnpm, Node and dependencies
+        uses: ./.github/actions/setup
       - name: Plan release from Conventional Commits
         id: plan
         env:
@@ -62,12 +66,12 @@ jobs:
         run: node scripts/release.mjs plan
 
   # The Astro docs, built once with the committed screenshots and shipped by both
-  # image and deploy (artifact "docs", passed to them via DOCS_PREBUILT_DIR / the
-  # Docker build context). No browser and no Accurate login: screenshots are
+  # image and worker-build (artifact "docs", passed to them via DOCS_PREBUILT_DIR /
+  # the Docker build context). No browser and no Accurate login: screenshots are
   # refreshed by hand (pnpm docs:screenshots, or the refresh-screenshots
-  # workflow). A failed Astro build fails this job and so stops image and deploy.
+  # workflow). A failed Astro build fails this job and so stops the release.
   docs:
-    name: Docs
+    name: Build docs
     needs: plan
     if: >-
       !cancelled() &&
@@ -76,25 +80,31 @@ jobs:
     env:
       APP_VERSION: ${{ needs.plan.outputs.version }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: ./.github/actions/setup
-      - name: Build docs
+      - name: Check out the commit
+        uses: actions/checkout@v4
+      - name: Install pnpm, Node and dependencies
+        uses: ./.github/actions/setup
+      - name: Build the docs with the committed screenshots
         run: pnpm docs:build
-      - uses: actions/upload-artifact@v4
+      - name: Upload the docs artifact
+        uses: actions/upload-artifact@v4
         with:
           name: docs
           path: public/docs/
           if-no-files-found: error
           retention-days: 7
           overwrite: true
-      - name: Verify production build (PR)
+      - name: Build the app with these docs (pull requests only)
         if: github.event_name == 'pull_request'
         env:
           DOCS_PREBUILT_DIR: public/docs
         run: pnpm build
 
+  # image and worker-build run side by side once verify passes. Neither changes
+  # anything anyone uses: the image is pushed by digest only, the Worker is an
+  # artifact. publish releases both only when both succeeded.
   image:
-    name: Stage Docker image by digest
+    name: Build Docker image (${{ needs.plan.outputs.target }})
     needs: [verify, plan, docs]
     if: needs.plan.outputs.version != ''
     runs-on: ubuntu-latest
@@ -105,23 +115,30 @@ jobs:
       name: ${{ steps.meta.outputs.image }}
       digest: ${{ steps.build.outputs.digest }}
     steps:
-      - uses: actions/checkout@v4
+      - name: Check out the commit
+        uses: actions/checkout@v4
       # The Dockerfile uses prebuilt-docs/ from the build context when present.
-      - uses: actions/download-artifact@v4
+      - name: Download the docs into prebuilt-docs/
+        uses: actions/download-artifact@v4
         with:
           name: docs
           path: prebuilt-docs
-      - id: meta
+      - name: Name the image after the repository
+        id: meta
         run: echo "image=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
-      - uses: docker/setup-qemu-action@v3
+      - name: Set up QEMU for arm64 (prod only)
+        uses: docker/setup-qemu-action@v3
         if: needs.plan.outputs.target == 'prod'
-      - uses: docker/setup-buildx-action@v3
-      - uses: docker/login-action@v3
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ github.token }}
-      - uses: docker/build-push-action@v6
+      - name: Build and push the image by digest (no tags)
+        uses: docker/build-push-action@v6
         id: build
         with:
           context: .
@@ -140,23 +157,28 @@ jobs:
           cache-from: type=gha,scope=image-${{ needs.plan.outputs.target }}
           cache-to: type=gha,mode=max,scope=image-${{ needs.plan.outputs.target }}
 
-  deploy:
-    name: Deploy Worker (${{ needs.plan.outputs.target }})
-    needs: [verify, plan, docs, image]
+  worker-build:
+    name: Build Worker (${{ needs.plan.outputs.target }})
+    needs: [verify, plan, docs]
+    if: needs.plan.outputs.version != ''
     runs-on: ubuntu-latest
+    # For the environment's D1_DATABASE_ID and CUSTOM_DOMAIN, baked in at build time.
     environment: ${{ needs.plan.outputs.target }}
     env:
       TARGET_ENV: ${{ needs.plan.outputs.target }}
       APP_VERSION: ${{ needs.plan.outputs.version }}
       APP_BUILD_DATE: ${{ needs.plan.outputs.date }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: ./.github/actions/setup
-      - uses: actions/download-artifact@v4
+      - name: Check out the commit
+        uses: actions/checkout@v4
+      - name: Install pnpm, Node and dependencies
+        uses: ./.github/actions/setup
+      - name: Download the docs into prebuilt-docs/
+        uses: actions/download-artifact@v4
         with:
           name: docs
           path: prebuilt-docs
-      - name: Configure environment overrides
+      - name: Apply the environment's D1 database and custom domain to wrangler.jsonc
         env:
           OVERRIDE_D1_ID: ${{ vars.D1_DATABASE_ID }}
           CUSTOM_DOMAIN: ${{ vars.CUSTOM_DOMAIN }}
@@ -194,19 +216,64 @@ jobs:
             fs.writeFileSync('wrangler.jsonc', `${JSON.stringify(config, null, 2)}\n`);
           }
           EOF
-      - name: Build application with semver
+      - name: Build the app and Worker with the planned version
         env:
           CLOUDFLARE_ENV: ${{ needs.plan.outputs.target }}
           DOCS_PREBUILT_DIR: prebuilt-docs
         run: pnpm build
+      # The built Worker, Wrangler's hidden redirect to its generated config, and
+      # the overridden wrangler.jsonc, so publish deploys exactly this build.
+      - name: Pack the built Worker
+        run: tar -cf worker.tar dist .wrangler/deploy/config.json wrangler.jsonc
+      - name: Upload the Worker artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: worker
+          path: worker.tar
+          if-no-files-found: error
+          retention-days: 1
+          overwrite: true
 
-      - name: Apply D1 migrations
+  # The only job that changes anything anyone uses, and only after verify, docs,
+  # image and worker-build all succeeded: migrate D1 and deploy the prebuilt
+  # Worker, then promote the staged image, then commit the changelog, tag and
+  # publish the GitHub release. A failure stops everything after it.
+  publish:
+    name: Release v${{ needs.plan.outputs.version }} (${{ needs.plan.outputs.target }})
+    needs: [verify, plan, docs, image, worker-build]
+    runs-on: ubuntu-latest
+    environment: ${{ needs.plan.outputs.target }}
+    permissions:
+      contents: write
+      packages: write
+    env:
+      TARGET_ENV: ${{ needs.plan.outputs.target }}
+      APP_VERSION: ${{ needs.plan.outputs.version }}
+    steps:
+      - name: Check out the commit with full history
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          token: ${{ secrets.REPOSITORY_PUSH_ACCESS || github.token }}
+      - name: Stop if the branch moved since this run started
+        # A newer push releases instead; never deploy an outdated commit.
+        run: test "$(git ls-remote origin "$GITHUB_REF" | cut -f1)" = "$GITHUB_SHA"
+      - name: Install pnpm, Node and dependencies
+        uses: ./.github/actions/setup
+      - name: Download the Worker artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: worker
+      - name: Unpack the built Worker
+        run: tar -xf worker.tar && rm worker.tar
+
+      - name: Apply D1 migrations to the remote database
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
         run: pnpm exec wrangler d1 migrations apply DB --remote --env "$TARGET_ENV" -y
 
-      - name: Sync Worker secrets (if provided)
+      - name: Sync Worker secrets (when set in the environment)
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
@@ -243,7 +310,7 @@ jobs:
           );
           EOF
 
-      - name: Deploy Worker to Cloudflare
+      - name: Deploy the prebuilt Worker to Cloudflare
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
@@ -254,33 +321,24 @@ jobs:
             --message "Deploy v${APP_VERSION} ($GITHUB_SHA)"
           echo "Deployed **v${APP_VERSION}** to Cloudflare **${TARGET_ENV}**" >> "$GITHUB_STEP_SUMMARY"
 
-  publish:
-    needs: [plan, image, deploy]
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-      packages: write
-    env:
-      APP_VERSION: ${{ needs.plan.outputs.version }}
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-          token: ${{ secrets.REPOSITORY_PUSH_ACCESS || github.token }}
-      - uses: ./.github/actions/setup
-      - uses: docker/setup-buildx-action@v3
-      - uses: docker/login-action@v3
+      - name: Restore the checked-out wrangler.jsonc
+        # The artifact's copy holds the environment overrides; keep them out of
+        # the release checkout.
+        run: git checkout -- wrangler.jsonc
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ github.token }}
-      - name: Promote staged image after Worker deployment
+      - name: Tag the staged Docker image with the release version
         env:
           IMAGE: ${{ needs.image.outputs.name }}
           DIGEST: ${{ needs.image.outputs.digest }}
           RELEASE: ${{ needs.plan.outputs.release }}
         run: |
-          test "$(git ls-remote origin "$GITHUB_REF" | cut -f1)" = "$GITHUB_SHA"
           tags=(-t "$IMAGE:$APP_VERSION")
           if [[ $RELEASE == true ]]; then
             if [[ $GITHUB_REF_NAME == main ]]; then
@@ -291,12 +349,12 @@ jobs:
           fi
           docker buildx imagetools create "${tags[@]}" "$IMAGE@$DIGEST"
           echo "Published **$IMAGE:$APP_VERSION** ($DIGEST)" >> "$GITHUB_STEP_SUMMARY"
-      - name: Commit changelog, tag and publish GitHub release
+      - name: Commit the changelog, tag and publish the GitHub release
         if: needs.plan.outputs.release == 'true'
         env:
           GITHUB_TOKEN: ${{ secrets.REPOSITORY_PUSH_ACCESS || github.token }}
         run: node scripts/release.mjs publish
-      - name: Merge the stable tag back into dev
+      - name: Merge the stable tag back into dev (main only)
         if: github.ref == 'refs/heads/main' && needs.plan.outputs.release == 'true'
         run: |
           git config user.name 'github-actions[bot]'
@@ -317,11 +375,12 @@ jobs:
       contents: read
       pull-requests: write
     steps:
-      - uses: actions/checkout@v4
+      - name: Check out dev with full history
+        uses: actions/checkout@v4
         with:
           ref: dev
           fetch-depth: 0
-      - name: Create or refresh release PR
+      - name: Create or refresh the dev → main pull request
         env:
           GH_TOKEN: ${{ secrets.REPOSITORY_PUSH_ACCESS || github.token }}
         run: |
