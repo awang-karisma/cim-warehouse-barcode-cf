@@ -4,7 +4,7 @@
 
 **Blocked by:** 09
 
-**Status:** needs-triage
+**Status:** resolved
 
 Parent: [Stock Opname reconciliation specification](../spec.md). Follow the agreed decisions and testing seams in the parent spec.
 
