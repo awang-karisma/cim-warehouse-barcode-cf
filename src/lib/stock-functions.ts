@@ -10,14 +10,27 @@ import {
   requireString,
 } from '../server/request';
 import {
-  completeStockCountSession,
   assertStockSessionVisible,
+  acquireStockCountSession,
+  canReviewStockCountSession,
+  submitStockCountSession,
+  verifyStockCountSession,
+  returnStockCountSession,
   deleteStockCountSession,
   getStockCountExportRows,
+  getStockCountReconciliationReport,
   getStockCountSessionDetail,
+  getStockCountReferenceReview,
+  getStockCountExportReadiness,
+  listStockCountExportHistory,
+  recordStockCountExport,
+  recordStockCountReconciliationReport,
+  setStockCountReferenceReuse,
   listStockCountScanEvents,
   listStockCountSessions,
-  reopenStockCountSession,
+  recordLineTracking,
+  setLineExpirationRequired,
+  replaceLineExpirationEntries,
   replaceLineTrackingEntries,
   scanStockCount,
   setLinePendingIssues,
@@ -31,6 +44,7 @@ import type {
   SessionStatus,
   StockCountEventsResponse,
   StockCountExportRowsResponse,
+  StockReconciliationReportResponse,
   StockCountLine,
   StockCountSessionDetail,
   StockCountSessionListResponse,
@@ -57,17 +71,31 @@ async function requireVisibleSession(
   }
 }
 
+function reviewGrants(user: AuthUser) {
+  return { review: hasPermission(user, 'opname:review'), selfApprove: hasPermission(user, 'opname:self-approve') };
+}
+
+async function withReviewCapability(db: D1Database, user: AuthUser, detail: StockCountSessionDetail): Promise<StockCountSessionDetail> {
+  return { ...detail, can_review: await canReviewStockCountSession(db, detail.id, user.email, reviewGrants(user)) };
+}
+
 const TrackingEntriesSchema = v.array(
   v.strictObject({
     identifier: v.string(),
     quantity: v.string(),
+    expiration_date: v.optional(v.nullable(v.string())),
   }),
 );
+const ExpirationEntriesSchema = v.array(v.strictObject({ expiration_date: v.string(), quantity: v.string() }));
 
 const PendingIssuesSchema = v.array(
   v.strictObject({
     reference: v.string(),
     quantity: v.string(),
+    recipient: v.string(),
+    notes: v.optional(v.nullable(v.string())),
+    expiration_date: v.optional(v.nullable(v.string())),
+    tracking_entries: v.optional(TrackingEntriesSchema),
   }),
 );
 
@@ -102,11 +130,50 @@ export async function getStockSession(
       const sessionId = requirePositiveInt(id, 'id');
       await requireVisibleSession(bindings.DB, sessionId, user);
       const safeToken = optionalString(token, 'token');
-      return getStockCountSessionDetail(bindings.DB, sessionId, safeToken, {
+      return withReviewCapability(bindings.DB, user, await getStockCountSessionDetail(bindings.DB, sessionId, safeToken, {
         actor: user.email,
-      });
+      }));
     },
   );
+}
+
+export async function getStockReconciliationSession(id: number, token?: string): Promise<WarehouseResult<StockCountSessionDetail>> {
+  'use server';
+  return executeAuthorizedCall('getStockReconciliationSession', { mutation: false }, async ({ bindings, user }) => {
+    const sessionId = requirePositiveInt(id, 'id');
+    await requireVisibleSession(bindings.DB, sessionId, user);
+    return withReviewCapability(bindings.DB, user, await getStockCountSessionDetail(bindings.DB, sessionId, optionalString(token, 'token'), { actor: user.email, unredact: true }));
+  });
+}
+
+export async function getStockReferenceReview(id: number) {
+  'use server';
+  return executeAuthorizedCall('getStockReferenceReview', { mutation: false }, async ({ bindings, user }) => {
+    const sessionId = requirePositiveInt(id, 'id');
+    await requireVisibleSession(bindings.DB, sessionId, user);
+    if (!hasPermission(user, 'opname:review') && !hasPermission(user, 'opname:self-approve')) throw new DomainError(403, 'Insufficient permissions');
+    return getStockCountReferenceReview(bindings.DB, sessionId);
+  });
+}
+
+export async function getStockExportReadiness(id: number) {
+  'use server';
+  return executeAuthorizedCall('getStockExportReadiness', { mutation: false }, async ({ bindings, user }) => {
+    const sessionId = requirePositiveInt(id, 'id');
+    await requireVisibleSession(bindings.DB, sessionId, user);
+    if (!hasPermission(user, 'opname:review') && !hasPermission(user, 'opname:self-approve') && !hasPermission(user, 'opname:export')) throw new DomainError(403, 'Insufficient permissions');
+    return getStockCountExportReadiness(bindings.DB, sessionId);
+  });
+}
+
+export async function setStockReferenceReuse(id: number, lineId: number, token: string, confirmed: boolean, confirmedUnit: string, snapshotNonce: string) {
+  'use server';
+  return executeAuthorizedCall('setStockReferenceReuse', { mutation: true }, async ({ bindings, user }) => {
+    const sessionId = requirePositiveInt(id, 'id');
+    await requireVisibleSession(bindings.DB, sessionId, user);
+    if (!hasPermission(user, 'opname:review') && !hasPermission(user, 'opname:self-approve')) throw new DomainError(403, 'Insufficient permissions');
+    return setStockCountReferenceReuse(bindings.DB, sessionId, requirePositiveInt(lineId, 'lineId'), requireBoolean(confirmed, 'confirmed'), confirmed ? requireString(confirmedUnit, 'confirmedUnit') : '', requireString(snapshotNonce, 'snapshotNonce', 409), user.email, requireString(token, 'token', 409));
+  });
 }
 
 export async function listStockEvents(
@@ -226,7 +293,9 @@ export async function replaceStockTrackingEntries(
   id: number,
   lineId: number,
   token: string,
-  entries: Array<{ identifier: string; quantity: string }>,
+  entries: Array<{ identifier: string; quantity: string; expiration_date?: string | null }>,
+  expectedEntries: Array<{ identifier: string; quantity: string; expiration_date?: string | null }>,
+  derive?: { mode: 'derive'; expected_count: string | null },
 ): Promise<WarehouseResult<StockCountLine>> {
   'use server';
   return executeAuthorizedCall(
@@ -238,7 +307,9 @@ export async function replaceStockTrackingEntries(
       const targetLineId = requirePositiveInt(lineId, 'lineId');
       const lockToken = requireString(token, 'token', 409);
       const parsed = v.safeParse(TrackingEntriesSchema, entries);
-      if (!parsed.success) {
+      const expected = v.safeParse(TrackingEntriesSchema, expectedEntries);
+      const deriveResult = v.safeParse(v.optional(v.strictObject({ mode: v.literal('derive'), expected_count: v.nullable(v.string()) })), derive);
+      if (!parsed.success || !expected.success || !deriveResult.success) {
         throw new DomainError(422, 'invalid tracking entry');
       }
       return replaceLineTrackingEntries(
@@ -246,11 +317,52 @@ export async function replaceStockTrackingEntries(
         sessionId,
         targetLineId,
         parsed.output,
+        expected.output,
+        deriveResult.output,
         user.email,
         lockToken,
       );
     },
   );
+}
+
+export async function recordStockTracking(
+  id: number,
+  lineId: number,
+  token: string,
+  entry: { identifier: string; quantity: string; mode: 'count' | 'attach'; expiration_date?: string | null },
+): Promise<WarehouseResult<StockCountLine>> {
+  'use server';
+  return executeAuthorizedCall('recordStockTracking', { mutation: true }, async ({ bindings, user }) => {
+    const sessionId = requirePositiveInt(id, 'id');
+    await requireVisibleSession(bindings.DB, sessionId, user, 'opname:write');
+    const targetLineId = requirePositiveInt(lineId, 'lineId');
+    const lockToken = requireString(token, 'token', 409);
+    const parsed = v.safeParse(v.strictObject({ identifier: v.string(), quantity: v.string(), mode: v.picklist(['count', 'attach']), expiration_date: v.optional(v.nullable(v.string())) }), entry);
+    if (!parsed.success) throw new DomainError(422, 'invalid tracking entry');
+    return recordLineTracking(bindings.DB, sessionId, targetLineId, parsed.output, user.email, lockToken);
+  });
+}
+
+export async function replaceStockExpirationEntries(id: number, lineId: number, token: string, entries: Array<{ expiration_date: string; quantity: string }>, expectedEntries: Array<{ expiration_date: string; quantity: string }>): Promise<WarehouseResult<StockCountLine>> {
+  'use server';
+  return executeAuthorizedCall('replaceStockExpirationEntries', { mutation: true }, async ({ bindings, user }) => {
+    const sessionId = requirePositiveInt(id, 'id');
+    await requireVisibleSession(bindings.DB, sessionId, user, 'opname:write');
+    const parsed = v.safeParse(ExpirationEntriesSchema, entries);
+    const expected = v.safeParse(ExpirationEntriesSchema, expectedEntries);
+    if (!parsed.success || !expected.success) throw new DomainError(422, 'invalid expiration entry');
+    return replaceLineExpirationEntries(bindings.DB, sessionId, requirePositiveInt(lineId, 'lineId'), parsed.output, expected.output, user.email, requireString(token, 'token', 409));
+  });
+}
+
+export async function setStockExpirationRequired(id: number, lineId: number, token: string, required: boolean): Promise<WarehouseResult<StockCountLine>> {
+  'use server';
+  return executeAuthorizedCall('setStockExpirationRequired', { mutation: true }, async ({ bindings, user }) => {
+    const sessionId = requirePositiveInt(id, 'id');
+    await requireVisibleSession(bindings.DB, sessionId, user, 'opname:write');
+    return setLineExpirationRequired(bindings.DB, sessionId, requirePositiveInt(lineId, 'lineId'), requireBoolean(required, 'required'), user.email, requireString(token, 'token', 409));
+  });
 }
 
 export async function takeOverStockSession(
@@ -271,28 +383,6 @@ export async function takeOverStockSession(
   );
 }
 
-export async function completeStockSession(
-  id: number,
-  token: string,
-): Promise<WarehouseResult<StockCountSessionDetail>> {
-  'use server';
-  return executeAuthorizedCall(
-    'completeStockSession',
-    { mutation: true },
-    async ({ bindings, user }) => {
-      const sessionId = requirePositiveInt(id, 'id');
-      await requireVisibleSession(bindings.DB, sessionId, user, 'opname:write');
-      const lockToken = requireString(token, 'token', 409);
-      return completeStockCountSession(
-        bindings.DB,
-        sessionId,
-        user.email,
-        lockToken,
-      );
-    },
-  );
-}
-
 export async function deleteStockSession(
   id: number,
   expectedStatus: SessionStatus,
@@ -304,7 +394,7 @@ export async function deleteStockSession(
     async ({ bindings, user }) => {
       const sessionId = requirePositiveInt(id, 'id');
       await requireVisibleSession(bindings.DB, sessionId, user);
-      if (expectedStatus !== 'active' && expectedStatus !== 'completed') {
+      if (!['active', 'submitted', 'verified', 'completed'].includes(expectedStatus)) {
         throw new DomainError(400, 'invalid stock count session status');
       }
       await deleteStockCountSession(bindings.DB, sessionId, expectedStatus, {
@@ -319,7 +409,7 @@ export async function replaceStockPendingIssues(
   id: number,
   lineId: number,
   token: string,
-  issues: Array<{ reference: string; quantity: string }>,
+  issues: Array<{ reference: string; quantity: string; recipient: string; notes?: string | null; expiration_date?: string | null; tracking_entries?: Array<{ identifier: string; quantity: string; expiration_date?: string | null }> }>,
 ): Promise<WarehouseResult<StockCountLine>> {
   'use server';
   return executeAuthorizedCall(
@@ -327,7 +417,7 @@ export async function replaceStockPendingIssues(
     { mutation: true },
     async ({ bindings, user }) => {
       const sessionId = requirePositiveInt(id, 'id');
-      await requireVisibleSession(bindings.DB, sessionId, user, 'opname:review');
+      await requireVisibleSession(bindings.DB, sessionId, user, 'opname:write');
       const targetLineId = requirePositiveInt(lineId, 'lineId');
       const lockToken = requireString(token, 'token', 409);
       const parsed = v.safeParse(PendingIssuesSchema, issues);
@@ -371,23 +461,52 @@ export async function setStockBlindMode(
   );
 }
 
-export async function reopenStockSession(
-  id: number,
-): Promise<WarehouseResult<StockCountSessionMutationResponse>> {
+export async function submitStockSession(id: number, token: string, revision: number): Promise<WarehouseResult<StockCountSessionDetail>> {
   'use server';
-  return executeAuthorizedCall(
-    'reopenStockSession',
-    { mutation: true },
-    async ({ bindings, user }) => {
-      const sessionId = requirePositiveInt(id, 'id');
-      await requireVisibleSession(bindings.DB, sessionId, user, 'opname:review');
-      return reopenStockCountSession(bindings.DB, sessionId, user.email);
-    },
-  );
+  return executeAuthorizedCall('submitStockSession', { mutation: true }, async ({ bindings, user }) => {
+    const sessionId = requirePositiveInt(id, 'id');
+    await requireVisibleSession(bindings.DB, sessionId, user, 'opname:write');
+    const detail = await submitStockCountSession(bindings.DB, sessionId, requirePositiveInt(revision, 'revision'), user.email, requireString(token, 'token', 409));
+    return withReviewCapability(bindings.DB, user, detail);
+  });
+}
+
+export async function verifyStockSession(id: number, revision: number): Promise<WarehouseResult<StockCountSessionDetail>> {
+  'use server';
+  return executeAuthorizedCall('verifyStockSession', { mutation: true }, async ({ bindings, user }) => {
+    const sessionId = requirePositiveInt(id, 'id');
+    await requireVisibleSession(bindings.DB, sessionId, user);
+    const detail = await verifyStockCountSession(bindings.DB, sessionId, requirePositiveInt(revision, 'revision'), user.email, reviewGrants(user));
+    return withReviewCapability(bindings.DB, user, detail);
+  });
+}
+
+export async function returnStockSession(id: number, revision: number, edit: boolean, reason?: string, exportAcknowledgement?: number): Promise<WarehouseResult<StockCountSessionMutationResponse>> {
+  'use server';
+  return executeAuthorizedCall('returnStockSession', { mutation: true }, async ({ bindings, user }) => {
+    const sessionId = requirePositiveInt(id, 'id');
+    await requireVisibleSession(bindings.DB, sessionId, user);
+    const wantsEdit = requireBoolean(edit, 'edit');
+    if (wantsEdit && !hasPermission(user, 'opname:write')) throw new DomainError(403, 'Import & Count permission is required to edit');
+    const result = await returnStockCountSession(bindings.DB, sessionId, requirePositiveInt(revision, 'revision'), user.email, reviewGrants(user), wantsEdit, optionalString(reason, 'reason'), exportAcknowledgement === undefined ? undefined : requirePositiveInt(exportAcknowledgement, 'exportAcknowledgement'));
+    return { ...result, session: await withReviewCapability(bindings.DB, user, result.session) };
+  });
+}
+
+export async function acquireStockSession(id: number): Promise<WarehouseResult<StockCountSessionMutationResponse>> {
+  'use server';
+  return executeAuthorizedCall('acquireStockSession', { mutation: true }, async ({ bindings, user }) => {
+    const sessionId = requirePositiveInt(id, 'id');
+    await requireVisibleSession(bindings.DB, sessionId, user, 'opname:write');
+    const result = await acquireStockCountSession(bindings.DB, sessionId, user.email);
+    return { ...result, session: await withReviewCapability(bindings.DB, user, result.session) };
+  });
 }
 
 export async function getStockExportRows(
   id: number,
+  revision?: number,
+  snapshotNonce?: string,
 ): Promise<WarehouseResult<StockCountExportRowsResponse>> {
   'use server';
   return executeAuthorizedCall(
@@ -396,7 +515,51 @@ export async function getStockExportRows(
     async ({ bindings, user }) => {
       const sessionId = requirePositiveInt(id, 'id');
       await requireVisibleSession(bindings.DB, sessionId, user, 'opname:export');
-      return getStockCountExportRows(bindings.DB, sessionId);
+      if (revision === undefined || !snapshotNonce) throw new DomainError(409, 'Export is unavailable without the verified snapshot');
+      return getStockCountExportRows(bindings.DB, sessionId, requirePositiveInt(revision, 'revision'), requireString(snapshotNonce, 'snapshotNonce', 409));
     },
   );
+}
+
+export async function getStockExportHistory(id: number) {
+  'use server';
+  return executeAuthorizedCall('getStockExportHistory', { mutation: false }, async ({ bindings, user }) => {
+    const sessionId = requirePositiveInt(id, 'id');
+    await requireVisibleSession(bindings.DB, sessionId, user);
+    return listStockCountExportHistory(bindings.DB, sessionId);
+  });
+}
+
+export async function recordStockExport(id: number, revision: number, snapshotNonce: string) {
+  'use server';
+  return executeAuthorizedCall('recordStockExport', { mutation: true }, async ({ bindings, user }) => {
+    const sessionId = requirePositiveInt(id, 'id');
+    await requireVisibleSession(bindings.DB, sessionId, user, 'opname:export');
+    await recordStockCountExport(bindings.DB, sessionId, requirePositiveInt(revision, 'revision'), requireString(snapshotNonce, 'snapshotNonce', 409), user.email);
+    return true;
+  });
+}
+
+export async function getStockReconciliationReport(
+  id: number,
+  revision?: number,
+  snapshotNonce?: string,
+): Promise<WarehouseResult<StockReconciliationReportResponse>> {
+  'use server';
+  return executeAuthorizedCall('getStockReconciliationReport', { mutation: false }, async ({ bindings, user }) => {
+    const sessionId = requirePositiveInt(id, 'id');
+    await requireVisibleSession(bindings.DB, sessionId, user, 'opname:export');
+    if (revision === undefined || !snapshotNonce) throw new DomainError(409, 'Reconciliation Report is unavailable without the verified snapshot');
+    return getStockCountReconciliationReport(bindings.DB, sessionId, requirePositiveInt(revision, 'revision'), requireString(snapshotNonce, 'snapshotNonce', 409));
+  });
+}
+
+export async function recordStockReconciliationReport(id: number, revision: number, snapshotNonce: string) {
+  'use server';
+  return executeAuthorizedCall('recordStockReconciliationReport', { mutation: true }, async ({ bindings, user }) => {
+    const sessionId = requirePositiveInt(id, 'id');
+    await requireVisibleSession(bindings.DB, sessionId, user, 'opname:export');
+    await recordStockCountReconciliationReport(bindings.DB, sessionId, requirePositiveInt(revision, 'revision'), requireString(snapshotNonce, 'snapshotNonce', 409), user.email);
+    return true;
+  });
 }

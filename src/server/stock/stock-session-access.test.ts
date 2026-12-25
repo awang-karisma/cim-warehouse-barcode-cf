@@ -3,21 +3,36 @@ import { DatabaseSync } from 'node:sqlite';
 import type { SQLInputValue } from 'node:sqlite';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type * as WarehouseSession from '../warehouse-session';
+import { buildExportWorkbookBlob, buildReconciliationReportWorkbookBlob } from '../../lib/warehouse-xlsx-export';
+import { readExcelSheet } from '../../lib/excel-import';
 import {
-  completeStockSession,
   correctStockLine,
   deleteStockSession,
   getStockExportRows,
+  getStockReconciliationReport,
   getStockSession,
+  getStockReconciliationSession,
+  getStockReferenceReview,
+  getStockExportReadiness,
+  recordStockExport,
+  recordStockReconciliationReport,
+  getStockExportHistory,
+  setStockReferenceReuse as setStockReferenceReuseAction,
   listStockEvents,
   listStockSessions,
-  reopenStockSession,
+  recordStockTracking,
   replaceStockPendingIssues,
   replaceStockTrackingEntries,
+  replaceStockExpirationEntries,
   scanStockSession,
   setStockBlindMode,
+  setStockExpirationRequired,
   setStockTracking,
   takeOverStockSession,
+  submitStockSession,
+  verifyStockSession,
+  returnStockSession,
+  acquireStockSession,
 } from '../../lib/stock-functions';
 import { setRolePermissions } from '../auth-repository';
 import type { WorkerBindings } from '../env';
@@ -73,6 +88,12 @@ function database(): D1Database {
 function count(table: string, predicate = '1'): number {
   return Number(sqlite.prepare(`SELECT COUNT(*) AS count FROM ${table} WHERE ${predicate}`).get()?.count);
 }
+async function setStockReferenceReuse(id: number, lineId: number, token: string, confirmed: boolean, unit: string) {
+  const readiness = await getStockExportReadiness(id);
+  if (!readiness.ok) throw new Error('expected readiness');
+  return setStockReferenceReuseAction(id, lineId, token, confirmed, unit, readiness.data.snapshot_nonce);
+}
+
 
 beforeEach(() => {
   sqlite = new DatabaseSync(':memory:');
@@ -97,6 +118,13 @@ beforeEach(() => {
     INSERT INTO stock_count_scan_events (session_id, line_id, scanned_code, delta_micros, actor)
       VALUES (1, 11, 'ITEM', 1000000, 'operator'), (2, 22, 'ITEM', 1000000, 'operator');
   `);
+  sqlite.exec(readFileSync('migrations/0007_stock_session_contributors.sql', 'utf8'));
+  sqlite.exec(readFileSync('migrations/0008_stock_tracking_expiration.sql', 'utf8'));
+  sqlite.exec(readFileSync('migrations/0009_native_snapshot_reference.sql', 'utf8'));
+  sqlite.exec(readFileSync('migrations/0010_stock_dispatch_evidence.sql', 'utf8'));
+  sqlite.exec(readFileSync('migrations/0011_stock_session_verification.sql', 'utf8'));
+  sqlite.exec(readFileSync('migrations/0012_stock_reference_reuse.sql', 'utf8'));
+  sqlite.exec(readFileSync('migrations/0013_stock_export_history.sql', 'utf8'));
   context.email = 'admin@example.com';
   context.event = {
     request: new Request('https://example.com/', { method: 'POST' }),
@@ -106,8 +134,778 @@ beforeEach(() => {
 });
 
 afterEach(() => sqlite.close());
+describe('session verification', () => {
+  it('allows the local bypass identity to review its own work and access other creators\' sessions', async () => {
+    context.event = {
+      request: new Request('http://localhost/opname', { method: 'POST' }),
+      response: { headers: new Headers() },
+      locals: { warehouseBindings: { DB: database(), GOOGLE_CLIENT_ID: '' } },
+    };
+    sqlite.exec(`DELETE FROM stock_count_pending_issues WHERE line_id = 11`);
+    expect(await getStockSession(2)).toMatchObject({ ok: true, data: { status: 'completed' } });
+    const takeover = await takeOverStockSession(1);
+    if (!takeover.ok) throw new Error(takeover.message);
+    const token = takeover.data.lock_token;
+    expect(await correctStockLine(1, 11, token, '1')).toMatchObject({ ok: true });
+    expect(await submitStockSession(1, token, 1)).toMatchObject({ ok: true });
+    expect(await verifyStockSession(1, 1)).toMatchObject({ ok: true, data: { verified_by: 'auth-bypass' } });
+    const readiness = await getStockExportReadiness(1);
+    if (!readiness.ok) throw new Error(readiness.message);
+    expect(await getStockReconciliationReport(1, 1, readiness.data.snapshot_nonce)).toMatchObject({ ok: true });
+    expect(await deleteStockSession(2, 'completed')).toMatchObject({ ok: true });
+  });
+  it('exports the exact verified reconciled quantity and real lot allocations', async () => {
+    sqlite.exec(`UPDATE stock_count_sessions SET locked_by = 'admin@example.com', contributor_history_complete = 1 WHERE id = 1;
+      UPDATE stock_count_lines SET counted_micros = 1000000, tracking_type = 'lot', expiration_required = 0 WHERE id = 11;
+      DELETE FROM stock_count_pending_issues WHERE line_id = 11`);
+    expect(await submitStockSession(1, 'token1', 1)).toMatchObject({ ok: true });
+    context.email = 'super@example.com';
+    expect(await verifyStockSession(1, 1)).toMatchObject({ ok: true });
+    const readiness = await getStockExportReadiness(1);
+    if (!readiness.ok) throw new Error('expected readiness');
+    expect(await getStockExportRows(1, 1, readiness.data.snapshot_nonce)).toMatchObject({ ok: true, data: { rows: [['Item', 'ITEM', 'pcs', '1', 'YA', 'YA', 'A', '1']] } });
+  });
+  it('writes the verified shortage and dispatched allocations in the eight native cells', async () => {
+    sqlite.exec(`UPDATE stock_count_sessions SET locked_by = 'admin@example.com', contributor_history_complete = 1 WHERE id = 1;
+      UPDATE stock_count_lines SET item_code = '000123', item_name = 'Test Item', unit = 'PCS', expected_micros = 3000000, counted_micros = 1000000, tracking_type = 'lot', expiration_required = 0 WHERE id = 11;
+      UPDATE stock_count_tracking_entries SET identifier = '000LOT', identifier_key = '000lot', quantity_micros = 1000000 WHERE line_id = 11;
+      DELETE FROM stock_count_pending_issues WHERE line_id = 11;
+      INSERT INTO stock_count_pending_issues (line_id, reference, quantity_micros, recipient, tracking_entries) VALUES (11, 'SJ-1', 1000000, 'Customer', '[{"identifier":"LOT-B","quantity":"1"}]')`);
+    expect(await submitStockSession(1, 'token1', 1)).toMatchObject({ ok: true });
+    context.email = 'super@example.com';
+    expect(await verifyStockSession(1, 1)).toMatchObject({ ok: true });
+    const ready = await getStockExportReadiness(1);
+    if (!ready.ok) throw new Error('expected readiness');
+    const output = await getStockExportRows(1, 1, ready.data.snapshot_nonce);
+    if (!output.ok) throw new Error(output.message);
+    const sheet = await readExcelSheet(await buildExportWorkbookBlob(output.data.rows), 'Hasil Stok Opname');
+    expect(sheet.rows[0]).toEqual(['Nama Barang', 'Kode', 'Unit', 'Kuantitas', 'No. Seri/Produksi Aktif', 'Merupakan No. Produksi', 'Nomor Unik/Produksi', 'Kuantitas Nomor Produksi']);
+    expect(sheet.rows[1]).toEqual(['Test Item', '000123', 'PCS', { raw: '2' }, 'YA', 'YA', '000LOT;LOT-B', '1;1']);
+    expect(await getStockExportRows(1, 2, ready.data.snapshot_nonce)).toMatchObject({ ok: false, status: 409 });
+    expect(await getStockExportRows(1, 1, 'stale')).toMatchObject({ ok: false, status: 409 });
+  });
+  it('exports a real zero Lot result but blocks ambiguous identifiers and unverified snapshots', async () => {
+    sqlite.exec(`UPDATE stock_count_sessions SET locked_by = 'admin@example.com', contributor_history_complete = 1 WHERE id = 1;
+      UPDATE stock_count_lines SET counted_micros = 0, tracking_type = 'lot', expiration_required = 0 WHERE id = 11;
+      DELETE FROM stock_count_tracking_entries WHERE line_id = 11;
+      DELETE FROM stock_count_pending_issues WHERE line_id = 11`);
+    expect(await getStockExportRows(1, 1, 'stale')).toMatchObject({ ok: false, status: 409 });
+    await submitStockSession(1, 'token1', 1);
+    context.email = 'super@example.com';
+    await verifyStockSession(1, 1);
+    const ready = await getStockExportReadiness(1);
+    if (!ready.ok) throw new Error('expected readiness');
+    expect(await getStockExportRows(1, 1, ready.data.snapshot_nonce)).toMatchObject({ ok: true, data: { rows: [['Item', 'ITEM', 'pcs', '0', 'YA', 'YA', '', '']] } });
+    await returnStockSession(1, 1, true);
+    expect(await getStockExportRows(1, 1, ready.data.snapshot_nonce)).toMatchObject({ ok: false, status: 409 });
+  });
+  it('rejects ambiguous native allocation delimiters and insufficient Export authority', async () => {
+    sqlite.exec(`UPDATE stock_count_sessions SET locked_by = 'admin@example.com', contributor_history_complete = 1 WHERE id = 1;
+      UPDATE stock_count_lines SET counted_micros = 1000000, tracking_type = 'lot', expiration_required = 0 WHERE id = 11;
+      UPDATE stock_count_tracking_entries SET identifier = 'LOT;BAD', identifier_key = 'lot;bad' WHERE line_id = 11;
+      DELETE FROM stock_count_pending_issues WHERE line_id = 11`);
+    await submitStockSession(1, 'token1', 1);
+    context.email = 'super@example.com';
+    await verifyStockSession(1, 1);
+    const ready = await getStockExportReadiness(1);
+    if (!ready.ok) throw new Error('expected readiness');
+    expect(ready.data.ready).toBe(false);
+    expect(await getStockExportRows(1, 1, ready.data.snapshot_nonce)).toMatchObject({ ok: false, status: 409 });
+    sqlite.exec(`INSERT INTO roles (name) VALUES ('viewer'); UPDATE users SET role = 'viewer' WHERE email = 'user@example.com'`);
+    await setRolePermissions(database(), Number(sqlite.prepare(`SELECT id FROM roles WHERE name = 'viewer'`).get()?.id), ['opname:read-all']);
+    context.email = 'user@example.com';
+    expect(await getStockExportRows(1, 1, ready.data.snapshot_nonce)).toMatchObject({ ok: false, status: 403 });
+    expect(await recordStockExport(1, 1, ready.data.snapshot_nonce)).toMatchObject({ ok: false, status: 403 });
+  });
+  it('requires acknowledgement of the latest generated Accurate output before return', async () => {
+    sqlite.exec(`UPDATE stock_count_sessions SET locked_by = 'admin@example.com', contributor_history_complete = 1 WHERE id = 1;
+      UPDATE stock_count_lines SET counted_micros = 1000000, tracking_type = 'lot', expiration_required = 0 WHERE id = 11;
+      DELETE FROM stock_count_pending_issues WHERE line_id = 11`);
+    await submitStockSession(1, 'token1', 1);
+    context.email = 'super@example.com';
+    await verifyStockSession(1, 1);
+    const ready = await getStockExportReadiness(1);
+    if (!ready.ok) throw new Error('expected readiness');
+    expect(await recordStockExport(1, 1, ready.data.snapshot_nonce)).toMatchObject({ ok: true });
+    const history = await getStockExportHistory(1);
+    if (!history.ok) throw new Error('expected export history');
+    expect(history.data).toMatchObject([{ revision: 1, output_type: 'accurate_import', actor: 'super@example.com' }]);
+    expect(await returnStockSession(1, 1, false)).toMatchObject({ ok: false, status: 409 });
+    await recordStockExport(1, 1, ready.data.snapshot_nonce);
+    expect(await returnStockSession(1, 1, false, undefined, history.data[0].id)).toMatchObject({ ok: false, status: 409 });
+    const latest = await getStockExportHistory(1);
+    if (!latest.ok) throw new Error('expected export history');
+    expect(await returnStockSession(1, 1, false, undefined, latest.data[0].id)).toMatchObject({ ok: true });
+    expect(await recordStockExport(1, 1, ready.data.snapshot_nonce)).toMatchObject({ ok: false, status: 409 });
+  });
+  it('separates quantity verification from incomplete tracking readiness', async () => {
+    sqlite.exec(`UPDATE stock_count_sessions SET locked_by = 'admin@example.com', contributor_history_complete = 1 WHERE id = 1;
+      UPDATE stock_count_lines SET counted_micros = 1000000, tracking_type = 'unknown' WHERE id = 11;
+      DELETE FROM stock_count_pending_issues WHERE line_id = 11`);
+    expect(await submitStockSession(1, 'token1', 1)).toMatchObject({ ok: true });
+    context.email = 'super@example.com';
+    expect(await verifyStockSession(1, 1)).toMatchObject({ ok: true });
+    expect(await getStockExportReadiness(1)).toMatchObject({ ok: true, data: { ready: false, revision: 1, lines: [{ item_code: 'ITEM', blockers: expect.arrayContaining(['Tracking Type is unclassified']) }] } });
+  });
+  it('downloads a distinct report for a verified revision with incomplete tracking', async () => {
+    sqlite.exec(`UPDATE stock_count_sessions SET locked_by = 'admin@example.com', contributor_history_complete = 1 WHERE id = 1;
+      UPDATE stock_count_lines SET counted_micros = 1000000, tracking_type = 'unknown', expiration_required = NULL WHERE id = 11;
+      DELETE FROM stock_count_pending_issues WHERE line_id = 11`);
+    expect(await submitStockSession(1, 'token1', 1)).toMatchObject({ ok: true });
+    context.email = 'super@example.com';
+    expect(await verifyStockSession(1, 1)).toMatchObject({ ok: true });
+    const readiness = await getStockExportReadiness(1);
+    if (!readiness.ok) throw new Error('expected readiness');
+    expect(readiness.data.ready).toBe(false);
+    const report = await getStockReconciliationReport(1, 1, readiness.data.snapshot_nonce);
+    expect(report).toMatchObject({ ok: true, data: { revision: 1, snapshot_nonce: readiness.data.snapshot_nonce, metadata: { warehouse_name: 'A', source_filename: 'a.xlsx', verified_by: 'super@example.com' }, rows: [{ item_code: 'ITEM', physical_qty: '1', physical_quantity_state: 'recorded', dispatch_qty: '0', dispatch_quantity_state: 'none', quantity_status: 'matched', tracking_type: 'unknown', allocation_provenance: 'actual', blockers: expect.stringContaining('Tracking Type is unclassified') }] } });
+    if (!report.ok) throw new Error('expected report');
+    expect(report.data.rows[0]).toMatchObject({ expiration_flags: '', blockers: expect.stringContaining('Expiration requirement is unclassified') });
+    const sheet = await readExcelSheet(await buildReconciliationReportWorkbookBlob(report.data), 'Reconciliation Report');
+    expect(sheet.rows.some(row => row.includes('Reconciliation Report'))).toBe(true);
+    expect(await recordStockReconciliationReport(1, 1, readiness.data.snapshot_nonce)).toMatchObject({ ok: true });
+    expect(await getStockExportHistory(1)).toMatchObject({ ok: true, data: [{ revision: 1, output_type: 'reconciliation_report', actor: 'super@example.com' }] });
+    expect(await getStockExportRows(1, 1, readiness.data.snapshot_nonce)).toMatchObject({ ok: false, status: 409 });
+    expect(await getStockReconciliationReport(1, 1, 'stale')).toMatchObject({ ok: false, status: 409 });
+    sqlite.exec(`INSERT INTO roles (name) VALUES ('report-viewer'); UPDATE users SET role = 'report-viewer' WHERE email = 'user@example.com'`);
+    await setRolePermissions(database(), Number(sqlite.prepare(`SELECT id FROM roles WHERE name = 'report-viewer'`).get()?.id), ['opname:read-all']);
+    context.email = 'user@example.com';
+    expect(await getStockReconciliationReport(1, 1, readiness.data.snapshot_nonce)).toMatchObject({ ok: false, status: 403 });
+  });
+  it('rejects reuse confirmation when the displayed evidence has changed', async () => {
+    sqlite.exec(`UPDATE stock_count_sessions SET locked_by = 'admin@example.com', contributor_history_complete = 1 WHERE id = 1;
+      UPDATE stock_count_lines SET counted_micros = 1000000, tracking_type = 'lot', expiration_required = 0 WHERE id = 11;
+      DELETE FROM stock_count_pending_issues WHERE line_id = 11;
+      INSERT INTO stock_count_reference_reports (id, session_id, source_filename, item_code, item_name, identity_source, source_group_row, source_warehouse, source_cutoff)
+        VALUES (1, 1, 'ref.xlsx', 'ITEM', 'Item', 'report', 5, 'A', '2026-01-01');
+      INSERT INTO stock_count_reference_entries (report_id, identifier, quantity_micros, source_row) VALUES (1, 'A', 1000000, 8)`);
+    const displayed = await getStockExportReadiness(1);
+    if (!displayed.ok) throw new Error('expected readiness');
+    expect(displayed.data.lines[0]).not.toHaveProperty('evidence');
+    expect(await getStockReconciliationSession(1, 'token1')).toMatchObject({ ok: true, data: { snapshot_nonce: displayed.data.snapshot_nonce } });
+    expect(await correctStockLine(1, 11, 'token1', '2')).toMatchObject({ ok: true });
+    expect(await setStockReferenceReuseAction(1, 11, 'token1', true, 'pcs', displayed.data.snapshot_nonce)).toMatchObject({ ok: false, status: 409 });
+    expect(count('stock_count_reference_reuse', 'line_id = 11')).toBe(0);
+    expect(await getStockExportReadiness(1)).toMatchObject({ ok: true, data: { lines: [{ reference_confirmed: false, confirmed_by: null }] } });
+  });
+  it('reports an out-of-range legacy reference quantity as an item blocker', async () => {
+    sqlite.exec(`UPDATE stock_count_sessions SET locked_by = 'admin@example.com', contributor_history_complete = 1 WHERE id = 1;
+      UPDATE stock_count_lines SET counted_micros = 1000000, tracking_type = 'lot', expiration_required = 0 WHERE id = 11;
+      DELETE FROM stock_count_pending_issues WHERE line_id = 11;
+      INSERT INTO stock_count_reference_reports (id, session_id, source_filename, item_code, item_name, identity_source, source_group_row)
+        VALUES (1, 1, 'legacy.xlsx', 'ITEM', 'Item', 'report', 5);
+      INSERT INTO stock_count_reference_entries (report_id, identifier, quantity_micros, source_row) VALUES (1, 'A', 999000000000000001, 8)`);
+    expect(await getStockExportReadiness(1)).toMatchObject({ ok: true, data: { ready: false, lines: [{ item_code: 'ITEM', blockers: expect.arrayContaining(['Reference quantity is invalid or out of range: A']) }] } });
+  });
+  it('reports out-of-range reference totals and malformed legacy dispatch allocations', async () => {
+    sqlite.exec(`UPDATE stock_count_sessions SET locked_by = 'admin@example.com', contributor_history_complete = 1 WHERE id = 1;
+      UPDATE stock_count_lines SET counted_micros = 1000000, tracking_type = 'lot', expiration_required = 0 WHERE id = 11;
+      DELETE FROM stock_count_pending_issues WHERE line_id = 11;
+      INSERT INTO stock_count_reference_reports (id, session_id, source_filename, item_code, item_name, identity_source, source_group_row)
+        VALUES (1, 1, 'legacy.xlsx', 'ITEM', 'Item', 'report', 5);
+      INSERT INTO stock_count_reference_entries (report_id, identifier, quantity_micros, source_row)
+        VALUES (1, 'A', 600000000000000000, 8), (1, 'B', 600000000000000000, 9)`);
+    expect(await getStockExportReadiness(1)).toMatchObject({ ok: true, data: { lines: [{ blockers: expect.arrayContaining(['Tracking Reference total is out of range']) }] } });
+    sqlite.exec(`DELETE FROM stock_count_reference_reports WHERE id = 1;
+      INSERT INTO stock_count_pending_issues (line_id, reference, quantity_micros, recipient, tracking_entries) VALUES (11, 'SJ', 1000000, 'Customer', '[{"identifier":"X","quantity":"invalid"}]')`);
+    expect(await getStockExportReadiness(1)).toMatchObject({ ok: true, data: { lines: [{ blockers: expect.arrayContaining(['Dispatch identifier quantity is invalid or out of range: SJ / X']) }] } });
+  });
+  it('reuses only explicitly confirmed reference evidence and freezes the verified decision', async () => {
+    sqlite.exec(`UPDATE stock_count_sessions SET locked_by = 'admin@example.com', contributor_history_complete = 1 WHERE id = 1;
+      UPDATE stock_count_lines SET counted_micros = 1000000, tracking_type = 'lot', expiration_required = 0 WHERE id = 11;
+      UPDATE stock_count_tracking_entries SET quantity_micros = 500000 WHERE line_id = 11;
+      DELETE FROM stock_count_pending_issues WHERE line_id = 11;
+      INSERT INTO stock_count_reference_reports (id, session_id, source_filename, item_code, item_name, identity_source, source_group_row, source_warehouse, source_cutoff)
+        VALUES (1, 1, 'reference.xlsx', 'ITEM', 'Item', 'report', 5, 'A', '2026-01-01');
+      INSERT INTO stock_count_reference_entries (report_id, identifier, quantity_micros, source_row) VALUES (1, 'A', 1000000, 8)`);
+    expect(await setStockReferenceReuse(1, 11, 'token1', true, 'pcs')).toMatchObject({ ok: true, data: { lines: [{ reference_confirmed: true, blockers: [] }] } });
+    expect(await submitStockSession(1, 'token1', 1)).toMatchObject({ ok: true });
+    context.email = 'super@example.com';
+    expect(await verifyStockSession(1, 1)).toMatchObject({ ok: true });
+    const verified = await getStockExportReadiness(1);
+    expect(verified).toMatchObject({ ok: true, data: { ready: true, revision: 1, verified_revision: 1, snapshot_nonce: expect.any(String), lines: [{ allocations: [{ identifier: 'A', quantity: '1', provenance: 'reference' }] }] } });
+    expect(await setStockReferenceReuse(1, 11, 'token1', false, '')).toMatchObject({ ok: false, status: 409 });
+    const returned = await returnStockSession(1, 1, true);
+    expect(returned).toMatchObject({ ok: true, data: { session: { revision: 2, verified_revision: null } } });
+    const current = await getStockExportReadiness(1);
+    expect(current).toMatchObject({ ok: true, data: { ready: false, revision: 2, verified_revision: null } });
+    if (!verified.ok || !current.ok) throw new Error('expected readiness');
+    expect(current.data.snapshot_nonce).not.toBe(verified.data.snapshot_nonce);
+  });
+  it('blocks unproven or mismatched reference scope without blocking complete actual tracking', async () => {
+    sqlite.exec(`UPDATE stock_count_sessions SET locked_by = 'admin@example.com', contributor_history_complete = 1 WHERE id = 1;
+      UPDATE stock_count_lines SET counted_micros = 1000000, tracking_type = 'lot', expiration_required = 0 WHERE id = 11;
+      UPDATE stock_count_tracking_entries SET quantity_micros = 500000 WHERE line_id = 11;
+      DELETE FROM stock_count_pending_issues WHERE line_id = 11;
+      INSERT INTO stock_count_reference_reports (id, session_id, source_filename, item_code, item_name, identity_source, source_group_row)
+        VALUES (1, 1, 'old.xlsx', 'ITEM', 'Item', 'report', 5);
+      INSERT INTO stock_count_reference_entries (report_id, identifier, quantity_micros, source_row) VALUES (1, 'A', 1000000, 8)`);
+    expect(await setStockReferenceReuse(1, 11, 'token1', true, 'pcs')).toMatchObject({ ok: true, data: { lines: [{ blockers: expect.arrayContaining(['Tracking Reference warehouse or cutoff is unproven']) }] } });
+    sqlite.exec(`UPDATE stock_count_reference_reports SET source_warehouse = 'other', source_cutoff = '2026-01-01' WHERE id = 1`);
+    expect(await setStockReferenceReuse(1, 11, 'token1', true, 'pcs')).toMatchObject({ ok: true, data: { lines: [{ blockers: expect.arrayContaining(['Tracking Reference warehouse or cutoff conflicts with Snapshot']) }] } });
+    sqlite.exec(`UPDATE stock_count_reference_reports SET source_warehouse = 'A', source_unit = 'BOX' WHERE id = 1`);
+    expect(await setStockReferenceReuse(1, 11, 'token1', true, 'pcs')).toMatchObject({ ok: true, data: { lines: [{ blockers: expect.arrayContaining(['Tracking Reference unit conflicts with Snapshot']) }] } });
+    expect(await setStockReferenceReuse(1, 11, 'token1', true, 'BOX')).toMatchObject({ ok: false, status: 422 });
+    expect(await replaceStockTrackingEntries(1, 11, 'token1', [{ identifier: 'A', quantity: '1' }], [{ identifier: 'A', quantity: '0.5', expiration_date: null }])).toMatchObject({ ok: true });
+    expect(await submitStockSession(1, 'token1', 1)).toMatchObject({ ok: true });
+    context.email = 'super@example.com';
+    expect(await verifyStockSession(1, 1)).toMatchObject({ ok: true });
+    expect(await getStockExportReadiness(1)).toMatchObject({ ok: true, data: { ready: true, lines: [{ reference_confirmed: false, allocations: [{ identifier: 'A', provenance: 'actual' }] }] } });
+  });
+  it('accepts a fully identified dispatch despite a stale reference and blocks missing dispatch identifiers', async () => {
+    sqlite.exec(`UPDATE stock_count_sessions SET locked_by = 'admin@example.com', contributor_history_complete = 1 WHERE id = 1;
+      UPDATE stock_count_lines SET counted_micros = 0, tracking_type = 'lot', expiration_required = 0 WHERE id = 11;
+      DELETE FROM stock_count_tracking_entries WHERE line_id = 11;
+      DELETE FROM stock_count_pending_issues WHERE line_id = 11;
+      INSERT INTO stock_count_reference_reports (id, session_id, source_filename, item_code, item_name, identity_source, source_group_row)
+        VALUES (1, 1, 'old.xlsx', 'ITEM', 'Item', 'report', 5);
+      INSERT INTO stock_count_reference_entries (report_id, identifier, quantity_micros, source_row) VALUES (1, 'OLD', 2000000, 8)`);
+    expect(await replaceStockPendingIssues(1, 11, 'token1', [{ reference: 'SJ-1', recipient: 'Customer', quantity: '1' }])).toMatchObject({ ok: true });
+    expect(await getStockExportReadiness(1)).toMatchObject({ ok: true, data: { lines: [{ blockers: expect.arrayContaining(['Dispatch identifiers incomplete: SJ-1']) }] } });
+    expect(await replaceStockPendingIssues(1, 11, 'token1', [{ reference: 'SJ-1', recipient: 'Customer', quantity: '1', tracking_entries: [{ identifier: 'NEW', quantity: '1' }] }])).toMatchObject({ ok: true });
+    expect(await submitStockSession(1, 'token1', 1)).toMatchObject({ ok: true });
+    context.email = 'super@example.com';
+    expect(await verifyStockSession(1, 1)).toMatchObject({ ok: true });
+    expect(await getStockExportReadiness(1)).toMatchObject({ ok: true, data: { ready: true, lines: [{ allocations: [{ identifier: 'NEW', quantity: '1', provenance: 'actual' }] }] } });
+  });
+  it.each([
+    { reference: '-', quantity: 1000000, actual: 'A', actualDate: null, referenceDate: null, issue: 'Tracking Reference is missing, ambiguous or has an inconsistent total' },
+    { reference: 'B', quantity: 1000000, actual: 'A', actualDate: null, referenceDate: null, issue: 'Tracking Reference contradicts actual allocation: A' },
+    { reference: 'A', quantity: 2000000, actual: 'A', actualDate: null, referenceDate: null, issue: 'Tracking Reference is missing, ambiguous or has an inconsistent total' },
+    { reference: 'A', quantity: 1000000, actual: 'A', actualDate: '2027-01-01', referenceDate: '2028-01-01', issue: 'Tracking Reference contradicts actual allocation: A' },
+  ])('blocks contradictory reference evidence: $issue', async ({ reference, quantity, actual, actualDate, referenceDate, issue }) => {
+    sqlite.exec(`UPDATE stock_count_sessions SET locked_by = 'admin@example.com', contributor_history_complete = 1 WHERE id = 1;
+      UPDATE stock_count_lines SET counted_micros = 1000000, tracking_type = 'lot', expiration_required = 0 WHERE id = 11;
+      DELETE FROM stock_count_pending_issues WHERE line_id = 11;
+      INSERT INTO stock_count_reference_reports (id, session_id, source_filename, item_code, item_name, identity_source, source_group_row, source_warehouse, source_cutoff)
+        VALUES (1, 1, 'ref.xlsx', 'ITEM', 'Item', 'report', 5, 'A', '2026-01-01')`);
+    sqlite.prepare(`UPDATE stock_count_tracking_entries SET identifier = ?, quantity_micros = 500000, expiration_date = ? WHERE line_id = 11`).run(actual, actualDate);
+    sqlite.prepare(`INSERT INTO stock_count_reference_entries (report_id, identifier, quantity_micros, expiration_date, source_row) VALUES (1, ?, ?, ?, 8)`).run(reference, quantity, referenceDate);
+    expect(await setStockReferenceReuse(1, 11, 'token1', true, 'pcs')).toMatchObject({ ok: true, data: { lines: [{ allocations: [], blockers: expect.arrayContaining([issue]) }] } });
+  });
+  it('reuses a complete reference with partial physical observations and fully documented dispatch', async () => {
+    sqlite.exec(`UPDATE stock_count_sessions SET locked_by = 'admin@example.com', contributor_history_complete = 1 WHERE id = 1;
+      UPDATE stock_count_lines SET expected_micros = 2000000, counted_micros = 1000000, tracking_type = 'lot', expiration_required = 0 WHERE id = 11;
+      UPDATE stock_count_tracking_entries SET quantity_micros = 500000 WHERE line_id = 11;
+      DELETE FROM stock_count_pending_issues WHERE line_id = 11;
+      INSERT INTO stock_count_reference_reports (id, session_id, source_filename, item_code, item_name, identity_source, source_group_row, source_warehouse, source_cutoff)
+        VALUES (1, 1, 'ref.xlsx', 'ITEM', 'Item', 'report', 5, 'A', '2026-01-01');
+      INSERT INTO stock_count_reference_entries (report_id, identifier, quantity_micros, source_row) VALUES (1, 'A', 1000000, 8), (1, 'B', 1000000, 9)`);
+    expect(await replaceStockPendingIssues(1, 11, 'token1', [{ reference: 'SJ-1', recipient: 'Customer', quantity: '1', tracking_entries: [{ identifier: 'B', quantity: '1' }] }])).toMatchObject({ ok: true });
+    expect(await setStockReferenceReuse(1, 11, 'token1', true, 'pcs')).toMatchObject({ ok: true, data: { lines: [{ blockers: [], allocations: [{ identifier: 'A', quantity: '1' }, { identifier: 'B', quantity: '1' }] }] } });
+    expect(await replaceStockPendingIssues(1, 11, 'token1', [{ reference: 'SJ-1', recipient: 'Customer', quantity: '1', tracking_entries: [{ identifier: 'C', quantity: '1' }] }])).toMatchObject({ ok: true });
+    expect(await getStockExportReadiness(1)).toMatchObject({ ok: true, data: { lines: [{ reference_confirmed: false, blockers: expect.arrayContaining(['Physical identifiers do not cover Physical Quantity']) }] } });
+  });
+  it('keeps physical expiration gaps blocking while reporting changed and new lot dates on complete actual allocations', async () => {
+    sqlite.exec(`UPDATE stock_count_sessions SET locked_by = 'admin@example.com', contributor_history_complete = 1 WHERE id = 1;
+      UPDATE stock_count_lines SET counted_micros = 1000000, tracking_type = 'lot', expiration_required = 1 WHERE id = 11;
+      DELETE FROM stock_count_pending_issues WHERE line_id = 11;
+      INSERT INTO stock_count_reference_reports (id, session_id, source_filename, item_code, item_name, identity_source, source_group_row, source_warehouse, source_cutoff)
+        VALUES (1, 1, 'ref.xlsx', 'ITEM', 'Item', 'report', 5, 'A', '2026-01-01');
+      INSERT INTO stock_count_reference_entries (report_id, identifier, quantity_micros, expiration_date, source_row) VALUES (1, 'A', 1000000, '2027-01-01', 8)`);
+    expect(await getStockExportReadiness(1)).toMatchObject({ ok: true, data: { lines: [{ blockers: expect.arrayContaining(['Physical Expiration Date is missing']) }] } });
+    expect(await replaceStockTrackingEntries(1, 11, 'token1', [{ identifier: 'A', quantity: '1', expiration_date: '2028-01-01' }], [{ identifier: 'A', quantity: '1', expiration_date: null }])).toMatchObject({ ok: true });
+    expect(await submitStockSession(1, 'token1', 1)).toMatchObject({ ok: true });
+    context.email = 'super@example.com';
+    expect(await verifyStockSession(1, 1)).toMatchObject({ ok: true });
+    expect(await getStockExportReadiness(1)).toMatchObject({ ok: true, data: { ready: true, lines: [{ warnings: expect.arrayContaining(['Expiration Date differs: A']), allocations: [{ identifier: 'A', expiration_date: '2028-01-01', provenance: 'actual' }] }] } });
+    const returned = await returnStockSession(1, 1, true);
+    expect(returned).toMatchObject({ ok: true });
+    if (!returned.ok) throw new Error('expected return');
+    expect(await replaceStockTrackingEntries(1, 11, returned.data.lock_token, [{ identifier: 'NEW', quantity: '1', expiration_date: '2029-01-01' }], [{ identifier: 'A', quantity: '1', expiration_date: '2028-01-01' }])).toMatchObject({ ok: true });
+    expect(await getStockExportReadiness(1)).toMatchObject({ ok: true, data: { ready: false, lines: [{ blockers: [], warnings: expect.arrayContaining(['New identifier: NEW']) }] } });
+  });
+
+  it('compares documented dispatch dates with reference dates without guessing missing identifiers', async () => {
+    sqlite.exec(`UPDATE stock_count_sessions SET locked_by = 'admin@example.com', contributor_history_complete = 1 WHERE id = 1;
+      UPDATE stock_count_lines SET counted_micros = 0, tracking_type = 'lot', expiration_required = 0 WHERE id = 11;
+      DELETE FROM stock_count_tracking_entries WHERE line_id = 11;
+      DELETE FROM stock_count_pending_issues WHERE line_id = 11;
+      INSERT INTO stock_count_reference_reports (id, session_id, source_filename, item_code, item_name, identity_source, source_group_row, source_warehouse, source_cutoff)
+        VALUES (1, 1, 'ref.xlsx', 'ITEM', 'Item', 'report', 5, 'A', '2026-01-01');
+      INSERT INTO stock_count_reference_entries (report_id, identifier, quantity_micros, expiration_date, source_row) VALUES (1, 'A', 1000000, '2027-01-01', 8)`);
+    expect(await replaceStockPendingIssues(1, 11, 'token1', [{ reference: 'SJ-1', recipient: 'Customer', quantity: '1', expiration_date: '2028-01-01' }])).toMatchObject({ ok: true });
+    expect(await setStockReferenceReuse(1, 11, 'token1', true, 'pcs')).toMatchObject({ ok: true, data: { lines: [{ allocations: [], blockers: expect.arrayContaining(['Tracking Reference contradicts documented Expiration Date: 2028-01-01']) }] } });
+    expect(await replaceStockPendingIssues(1, 11, 'token1', [{ reference: 'SJ-1', recipient: 'Customer', quantity: '1', expiration_date: '2027-01-01', tracking_entries: [{ identifier: 'A', quantity: '1', expiration_date: '2028-01-01' }] }])).toMatchObject({ ok: true });
+    expect(await getStockExportReadiness(1)).toMatchObject({ ok: true, data: { lines: [{ blockers: expect.arrayContaining(['Dispatch Expiration Date conflicts: SJ-1']) }] } });
+  });
+
+  it('preserves a legitimate fractional shortage with complete actual lot allocation', async () => {
+    sqlite.exec(`UPDATE stock_count_sessions SET locked_by = 'admin@example.com', contributor_history_complete = 1 WHERE id = 1;
+      UPDATE stock_count_lines SET counted_micros = 750001, tracking_type = 'lot', expiration_required = 0 WHERE id = 11;
+      UPDATE stock_count_tracking_entries SET quantity_micros = 750001 WHERE line_id = 11;
+      DELETE FROM stock_count_pending_issues WHERE line_id = 11`);
+    expect(await submitStockSession(1, 'token1', 1)).toMatchObject({ ok: true });
+    context.email = 'super@example.com';
+    expect(await verifyStockSession(1, 1)).toMatchObject({ ok: true });
+    expect(await getStockExportReadiness(1)).toMatchObject({ ok: true, data: { ready: true, lines: [{ allocations: [{ identifier: 'A', quantity: '0.750001', provenance: 'actual' }] }] } });
+  });
+  it('requires distinct unit-sized serial allocations and refuses duplicate reference identities', async () => {
+    sqlite.exec(`UPDATE stock_count_sessions SET locked_by = 'admin@example.com', contributor_history_complete = 1 WHERE id = 1;
+      UPDATE stock_count_lines SET expected_micros = 2000000, counted_micros = 2000000, tracking_type = 'serial', expiration_required = 0 WHERE id = 11;
+      DELETE FROM stock_count_pending_issues WHERE line_id = 11;
+      INSERT INTO stock_count_tracking_entries (line_id, identifier, identifier_key, quantity_micros) VALUES (11, 'B', 'b', 1000000);
+      INSERT INTO stock_count_reference_reports (id, session_id, source_filename, item_code, item_name, identity_source, source_group_row, source_warehouse, source_cutoff)
+        VALUES (1, 1, 'ref.xlsx', 'ITEM', 'Item', 'report', 5, 'A', '2026-01-01');
+      INSERT INTO stock_count_reference_entries (report_id, identifier, quantity_micros, source_row) VALUES (1, 'A', 1000000, 8), (1, 'A', 1000000, 9)`);
+    expect(await setStockReferenceReuse(1, 11, 'token1', true, 'pcs')).toMatchObject({ ok: true, data: { lines: [{ blockers: expect.arrayContaining(['Tracking Reference is missing, ambiguous or has an inconsistent total']) }] } });
+    expect(await setStockReferenceReuse(1, 11, 'token1', false, '')).toMatchObject({ ok: true });
+    expect(await submitStockSession(1, 'token1', 1)).toMatchObject({ ok: true });
+    context.email = 'super@example.com';
+    expect(await verifyStockSession(1, 1)).toMatchObject({ ok: true });
+    expect(await getStockExportReadiness(1)).toMatchObject({ ok: true, data: { ready: false, lines: [{ blockers: expect.arrayContaining(['This Serial result has not been established as compatible with Accurate']), allocations: [{ identifier: 'A', quantity: '1', provenance: 'actual' }, { identifier: 'B', quantity: '1', provenance: 'actual' }] }] } });
+  });
+  it('blocks None tracking when duplicate reference groups contain identifiers', async () => {
+    sqlite.exec(`UPDATE stock_count_sessions SET locked_by = 'admin@example.com', contributor_history_complete = 1 WHERE id = 1;
+      UPDATE stock_count_lines SET counted_micros = 1000000, tracking_type = 'none', expiration_required = 0 WHERE id = 11;
+      DELETE FROM stock_count_tracking_entries WHERE line_id = 11;
+      DELETE FROM stock_count_pending_issues WHERE line_id = 11;
+      INSERT INTO stock_count_reference_reports (id, session_id, source_filename, item_code, item_name, identity_source, source_group_row, source_warehouse, source_cutoff)
+        VALUES (1, 1, 'ref-a.xlsx', 'ITEM', 'Item', 'report', 5, 'A', '2026-01-01'), (2, 1, 'ref-b.xlsx', 'ITEM', 'Item', 'report', 8, 'A', '2026-01-01');
+      INSERT INTO stock_count_reference_entries (report_id, identifier, quantity_micros, source_row) VALUES (1, 'LOT-A', 1000000, 6), (2, 'LOT-B', 1000000, 9)`);
+    expect(await getStockExportReadiness(1)).toMatchObject({ ok: true, data: { lines: [{ blockers: expect.arrayContaining(['Tracking identifiers conflict with None']) }] } });
+  });
+
+  it.each([['A', true], ['OTHER', false]])('checks observed serial %s against the unchanged scoped balance', async (identifier, ready) => {
+    sqlite.exec(`UPDATE stock_count_sessions SET locked_by = 'admin@example.com', contributor_history_complete = 1 WHERE id = 1;
+      UPDATE stock_count_lines SET counted_micros = 1000000, tracking_type = 'serial', expiration_required = 0 WHERE id = 11;
+      DELETE FROM stock_count_pending_issues WHERE line_id = 11;
+      INSERT INTO stock_count_reference_reports (id, session_id, source_filename, item_code, item_name, identity_source, source_group_row, source_warehouse, source_cutoff, source_unit)
+        VALUES (1, 1, 'ref.xlsx', 'ITEM', 'Item', 'report', 5, 'A', '2026-01-01', 'pcs');
+      INSERT INTO stock_count_reference_entries (report_id, identifier, quantity_micros, source_row) VALUES (1, 'A', 1000000, 8)`);
+    sqlite.prepare('UPDATE stock_count_tracking_entries SET identifier = ?, identifier_key = ? WHERE line_id = 11').run(identifier, identifier.toLowerCase());
+    expect(await submitStockSession(1, 'token1', 1)).toMatchObject({ ok: true });
+    context.email = 'super@example.com';
+    expect(await verifyStockSession(1, 1)).toMatchObject({ ok: true });
+    const readiness = await getStockExportReadiness(1);
+    expect(readiness).toMatchObject({ ok: true, data: { ready, lines: [{ allocations: [{ identifier, provenance: 'actual' }] }] } });
+    if (!readiness.ok) throw new Error('Readiness request failed');
+    const result = await getStockExportRows(1, 1, readiness.data.snapshot_nonce);
+    if (ready) expect(result).toMatchObject({ ok: true, data: { rows: [['Item', 'ITEM', 'pcs', '1', 'YA', '', 'A', '']] } });
+    else expect(result).toMatchObject({ ok: false, status: 409 });
+  });
+
+  it('blocks fractional serial evidence even if the reconciled total matches', async () => {
+    sqlite.exec(`UPDATE stock_count_sessions SET locked_by = 'admin@example.com', contributor_history_complete = 1 WHERE id = 1;
+      UPDATE stock_count_lines SET counted_micros = 500000, tracking_type = 'serial', expiration_required = 0 WHERE id = 11;
+      UPDATE stock_count_tracking_entries SET quantity_micros = 500000 WHERE line_id = 11;
+      DELETE FROM stock_count_pending_issues WHERE line_id = 11`);
+    expect(await getStockExportReadiness(1)).toMatchObject({ ok: true, data: { lines: [{ blockers: expect.arrayContaining(['Invalid identifier allocation: A']) }] } });
+  });
+  it('submits unresolved counts but verifies only a resolved submitted revision', async () => {
+    sqlite.exec(`UPDATE stock_count_sessions SET locked_by = 'admin@example.com', contributor_history_complete = 1 WHERE id = 1;
+      DELETE FROM stock_count_pending_issues WHERE line_id = 11`);
+    expect(await submitStockSession(1, 'token1', 1)).toMatchObject({ ok: true, data: { status: 'submitted', revision: 1, lines: [{ expected_qty: null, variance: null }] } });
+    context.email = 'super@example.com';
+    expect(await verifyStockSession(1, 1)).toMatchObject({ ok: false, status: 409 });
+    expect(await returnStockSession(1, 1, true)).toMatchObject({ ok: true, data: { session: { status: 'active', revision: 2, lines: [{ expected_qty: null, variance: null }] } } });
+  });
+  it('enforces contributors, independent grants, frozen writes and return lock transfer', async () => {
+    sqlite.exec(`UPDATE stock_count_sessions SET created_by = 'admin@example.com', locked_by = 'admin@example.com', contributor_history_complete = 1 WHERE id = 1;
+      INSERT INTO stock_count_contributors (session_id, actor) VALUES (1, 'admin@example.com');
+      UPDATE stock_count_lines SET counted_micros = 500000, tracking_type = 'unknown' WHERE id = 11;
+      DELETE FROM stock_count_pending_issues WHERE line_id = 11;
+      INSERT INTO roles (name) VALUES ('reviewer'); UPDATE users SET role = 'reviewer' WHERE email = 'user@example.com'`);
+    const roleId = Number(sqlite.prepare(`SELECT id FROM roles WHERE name = 'reviewer'`).get()?.id);
+    await setRolePermissions(database(), roleId, ['opname:read-all', 'opname:review']);
+    expect(await submitStockSession(1, 'token1', 1)).toMatchObject({ ok: true, data: { status: 'submitted', locked_by: '' } });
+    expect(await scanStockSession(1, 'token1', 'ITEM')).toMatchObject({ ok: false, status: 409 });
+    expect(await takeOverStockSession(1)).toMatchObject({ ok: false, status: 409 });
+    expect(await verifyStockSession(1, 1)).toMatchObject({ ok: false, status: 403 });
+    context.email = 'user@example.com';
+    expect(await verifyStockSession(1, 2)).toMatchObject({ ok: false, status: 409 });
+    expect(await verifyStockSession(1, 1)).toMatchObject({ ok: true, data: { status: 'verified', verified_revision: 1, verified_by: 'user@example.com' } });
+    expect(await returnStockSession(1, 1, true)).toMatchObject({ ok: false, status: 403 });
+    expect(await returnStockSession(1, 1, false, 'recount')).toMatchObject({ ok: true, data: { session: { status: 'active', revision: 2, locked_by: '', verified_by: null } } });
+    expect(await scanStockSession(1, 'token1', 'ITEM')).toMatchObject({ ok: false, status: 403 });
+    context.email = 'admin@example.com';
+    const acquired = await acquireStockSession(1);
+    expect(acquired).toMatchObject({ ok: true, data: { session: { is_lock_owner: true } } });
+    if (!acquired.ok) throw new Error('expected lock');
+    expect(await submitStockSession(1, acquired.data.lock_token, 1)).toMatchObject({ ok: false, status: 409 });
+    expect(await submitStockSession(1, acquired.data.lock_token, 2)).toMatchObject({ ok: true });
+    context.email = 'user@example.com';
+    await setRolePermissions(database(), roleId, ['opname:read-all', 'opname:self-approve']);
+    expect(await verifyStockSession(1, 2)).toMatchObject({ ok: false, status: 403 });
+    await setRolePermissions(database(), roleId, ['opname:read-all', 'opname:review', 'opname:write']);
+    const returned = await returnStockSession(1, 2, true);
+    expect(returned).toMatchObject({ ok: true, data: { session: { revision: 3, is_lock_owner: true } } });
+    if (!returned.ok) throw new Error('expected return');
+    expect(await correctStockLine(1, 11, returned.data.lock_token, '2')).toMatchObject({ ok: true });
+    expect(await submitStockSession(1, returned.data.lock_token, 3)).toMatchObject({ ok: true });
+    expect(await verifyStockSession(1, 3)).toMatchObject({ ok: false, status: 403 });
+    await setRolePermissions(database(), roleId, ['opname:read-all', 'opname:self-approve']);
+    expect(await verifyStockSession(1, 3)).toMatchObject({ ok: true, data: { status: 'verified', revision: 3 } });
+  });
+
+  it('does not treat an unrecorded actor as a legacy contributor', async () => {
+    sqlite.exec(`UPDATE stock_count_sessions SET locked_by = 'admin@example.com' WHERE id = 1;
+      UPDATE stock_count_lines SET counted_micros = 1000000 WHERE id = 11;
+      INSERT INTO roles (name) VALUES ('reviewer'); UPDATE users SET role = 'reviewer' WHERE email = 'user@example.com'`);
+    const roleId = Number(sqlite.prepare(`SELECT id FROM roles WHERE name = 'reviewer'`).get()?.id);
+    await setRolePermissions(database(), roleId, ['opname:read-all', 'opname:review']);
+    expect(await submitStockSession(1, 'token1', 1)).toMatchObject({ ok: true });
+    context.email = 'user@example.com';
+    expect(await getStockSession(1)).toMatchObject({ ok: true, data: { can_review: false } });
+    expect(await verifyStockSession(1, 1)).toMatchObject({ ok: false, status: 403 });
+    await setRolePermissions(database(), roleId, ['opname:read-all', 'opname:self-approve']);
+    expect(await verifyStockSession(1, 1)).toMatchObject({ ok: false, status: 403 });
+    expect(await returnStockSession(1, 1, false)).toMatchObject({ ok: false, status: 403 });
+    await setRolePermissions(database(), roleId, ['opname:read-all', 'opname:review', 'opname:self-approve']);
+    expect(await verifyStockSession(1, 1)).toMatchObject({ ok: true });
+  });
+
+  it('accepts an exactly fully dispatched uncounted item without requiring tracking', async () => {
+    sqlite.exec(`UPDATE stock_count_sessions SET locked_by = 'admin@example.com', contributor_history_complete = 1 WHERE id = 1;
+      UPDATE stock_count_lines SET counted_micros = NULL, tracking_type = 'unknown' WHERE id = 11;
+      DELETE FROM stock_count_pending_issues WHERE line_id = 11`);
+    expect(await replaceStockPendingIssues(1, 11, 'token1', [{ reference: 'SJ', recipient: 'Clinic', quantity: '1' }])).toMatchObject({ ok: true });
+    expect(await getStockReconciliationSession(1, 'token1')).toMatchObject({ ok: true, data: { lines: [{ quantity_status: 'fully_dispatched' }] } });
+    expect(await submitStockSession(1, 'token1', 1)).toMatchObject({ ok: true });
+    context.email = 'super@example.com';
+    expect(await verifyStockSession(1, 1)).toMatchObject({ ok: true, data: { status: 'verified', lines: [{ counted_qty: null, expected_qty: null }] } });
+    expect(await getStockReconciliationSession(1)).toMatchObject({ ok: true, data: { lines: [{ proposed_reconciled_qty: '1' }] } });
+    expect(await getStockExportRows(1)).toMatchObject({ ok: false, status: 409 });
+    expect(await deleteStockSession(1, 'submitted')).toMatchObject({ ok: false, status: 409 });
+    expect(await deleteStockSession(1, 'verified')).toMatchObject({ ok: true });
+    expect(await getStockSession(2)).toMatchObject({ ok: true, data: { status: 'completed', verified_by: null } });
+  });
+
+  it('preserves direct-ID visibility and denies stale tokens after return', async () => {
+    sqlite.exec(`UPDATE stock_count_sessions SET locked_by = 'admin@example.com', contributor_history_complete = 1 WHERE id = 1;
+      UPDATE stock_count_lines SET counted_micros = 1000000 WHERE id = 11`);
+    expect(await submitStockSession(1, 'token1', 1)).toMatchObject({ ok: true });
+    context.email = 'user@example.com';
+    expect(await getStockSession(1)).toMatchObject({ ok: false, status: 404 });
+    expect(await verifyStockSession(1, 1)).toMatchObject({ ok: false, status: 404 });
+    expect(await returnStockSession(1, 1, false)).toMatchObject({ ok: false, status: 404 });
+    context.email = 'super@example.com';
+    expect(await returnStockSession(1, 1, false)).toMatchObject({ ok: true });
+    context.email = 'admin@example.com';
+    expect(await scanStockSession(1, 'token1', 'ITEM')).toMatchObject({ ok: false, status: 409 });
+    expect(await acquireStockSession(1)).toMatchObject({ ok: true });
+    expect(await acquireStockSession(1)).toMatchObject({ ok: false, status: 409 });
+  });
+
+  it('does not infer a zero count from a partial receipt', async () => {
+    sqlite.exec(`UPDATE stock_count_sessions SET locked_by = 'admin@example.com', contributor_history_complete = 1 WHERE id = 1;
+      UPDATE stock_count_lines SET counted_micros = NULL WHERE id = 11;
+      DELETE FROM stock_count_pending_issues WHERE line_id = 11`);
+    expect(await replaceStockPendingIssues(1, 11, 'token1', [{ reference: 'SJ', recipient: 'Clinic', quantity: '0.5' }])).toMatchObject({ ok: true });
+    expect(await submitStockSession(1, 'token1', 1)).toMatchObject({ ok: true });
+    context.email = 'super@example.com';
+    expect(await verifyStockSession(1, 1)).toMatchObject({ ok: false, status: 409, message: expect.stringMatching(/missing count/i) });
+  });
+
+  it('allows only one competing transition against the same submitted revision', async () => {
+    sqlite.exec(`UPDATE stock_count_sessions SET locked_by = 'admin@example.com', contributor_history_complete = 1 WHERE id = 1;
+      UPDATE stock_count_lines SET counted_micros = 1000000 WHERE id = 11`);
+    expect(await submitStockSession(1, 'token1', 1)).toMatchObject({ ok: true });
+    context.email = 'super@example.com';
+    const outcomes = await Promise.all([verifyStockSession(1, 1), returnStockSession(1, 1, false)]);
+    expect(outcomes.filter(result => result.ok)).toHaveLength(1);
+    expect(outcomes.filter(result => !result.ok)).toMatchObject([{ status: 409 }]);
+  });
+
+  it('requires Review, not Import & Count alone, to change blind mode', async () => {
+    sqlite.exec(`INSERT INTO roles (name) VALUES ('operator');
+      UPDATE users SET role = 'operator' WHERE email = 'user@example.com';
+      UPDATE stock_count_sessions SET created_by = 'user@example.com', locked_by = 'user@example.com' WHERE id = 1`);
+    const roleId = Number(sqlite.prepare(`SELECT id FROM roles WHERE name = 'operator'`).get()?.id);
+    context.email = 'user@example.com';
+    await setRolePermissions(database(), roleId, ['opname:read', 'opname:write']);
+    expect(await setStockBlindMode(1, 'token1', false)).toMatchObject({ ok: false, status: 403 });
+    await setRolePermissions(database(), roleId, ['opname:read', 'opname:review']);
+    expect(await setStockBlindMode(1, 'token1', false)).toMatchObject({ ok: true, data: { blind_mode: false } });
+  });
+
+  it('requires Review rather than write permission to change reference reuse', async () => {
+    sqlite.exec(`INSERT INTO roles (name) VALUES ('operator');
+      UPDATE users SET role = 'operator' WHERE email = 'user@example.com';
+      UPDATE stock_count_sessions SET created_by = 'user@example.com', locked_by = 'user@example.com' WHERE id = 1`);
+    const roleId = Number(sqlite.prepare(`SELECT id FROM roles WHERE name = 'operator'`).get()?.id);
+    const initialReadiness = await getStockExportReadiness(1);
+    if (!initialReadiness.ok) throw new Error('expected readiness');
+    context.email = 'user@example.com';
+    await setRolePermissions(database(), roleId, ['opname:read', 'opname:write']);
+    expect(await setStockReferenceReuseAction(1, 11, 'token1', false, '', initialReadiness.data.snapshot_nonce)).toMatchObject({ ok: false, status: 403 });
+    await setRolePermissions(database(), roleId, ['opname:read', 'opname:review']);
+    expect(await setStockReferenceReuseAction(1, 11, 'token1', false, '', initialReadiness.data.snapshot_nonce)).toMatchObject({ ok: true });
+  });
+});
+
+describe('legacy result safety', () => {
+  it('does not export historical completed sessions as verified results', async () => {
+    sqlite.exec(`UPDATE stock_count_lines SET tracking_type = 'none', counted_micros = 1000000 WHERE id = 22;
+      DELETE FROM stock_count_tracking_entries WHERE line_id = 22;
+      DELETE FROM stock_count_pending_issues WHERE line_id = 22`);
+    expect(await getStockExportRows(2)).toMatchObject({ ok: false, status: 409 });
+  });
+});
+
+describe('pending dispatch recording', () => {
+  it('records receipt evidence on an uncounted item without review authority', async () => {
+    sqlite.exec(`UPDATE stock_count_sessions SET locked_by = 'user@example.com', created_by = 'user@example.com' WHERE id = 1;
+      DELETE FROM stock_count_pending_issues WHERE line_id = 11`);
+    context.email = 'user@example.com';
+    const result = await replaceStockPendingIssues(1, 11, 'token1', [{ reference: 'SJ-1', recipient: 'Clinic', quantity: '1' }]);
+    expect(result).toMatchObject({ ok: true, data: { counted_qty: null, pending_issues: [{ reference: 'SJ-1', recipient: 'Clinic', quantity: '1' }] } });
+  });
+  it('distinguishes fully dispatched, missing count and an explicit zero', async () => {
+    sqlite.exec(`UPDATE stock_count_sessions SET locked_by = 'user@example.com', created_by = 'user@example.com', blind_mode = 0 WHERE id = 1;
+      UPDATE stock_count_lines SET expected_micros = 10000000 WHERE id = 11;
+      DELETE FROM stock_count_pending_issues WHERE line_id = 11`);
+    context.email = 'user@example.com';
+    const record = (quantity: string) => replaceStockPendingIssues(1, 11, 'token1', [{ reference: 'SJ', recipient: 'Clinic', quantity }]);
+    expect(await record('6')).toMatchObject({ ok: true, data: { counted_qty: null, quantity_status: 'missing_count', proposed_dispatch_qty: '6', proposed_reconciled_qty: null } });
+    expect(await record('10')).toMatchObject({ ok: true, data: { counted_qty: null, quantity_status: 'fully_dispatched', proposed_reconciled_qty: '10' } });
+    expect(await correctStockLine(1, 11, 'token1', '0')).toMatchObject({ ok: true, data: { counted_qty: '0', quantity_status: 'reconciled_by_dispatch', proposed_reconciled_qty: '10' } });
+  });
+  it('retains partial actual tracking while rejecting invalid allocations atomically', async () => {
+    sqlite.exec(`UPDATE stock_count_sessions SET locked_by = 'user@example.com', created_by = 'user@example.com' WHERE id = 1;
+      UPDATE stock_count_lines SET tracking_type = 'serial' WHERE id = 11;
+      DELETE FROM stock_count_pending_issues WHERE line_id = 11`);
+    context.email = 'user@example.com';
+    const issue = { reference: 'SJ', recipient: 'Clinic', quantity: '3', tracking_entries: [{ identifier: 'SN-1', quantity: '1', expiration_date: '2028-01-01' }] };
+    expect(await replaceStockPendingIssues(1, 11, 'token1', [issue])).toMatchObject({ ok: true, data: { pending_issues: [issue] } });
+    expect(await replaceStockPendingIssues(1, 11, 'token1', [{ ...issue, tracking_entries: [{ identifier: 'SN-1', quantity: '2' }] }])).toMatchObject({ ok: false, status: 422 });
+    expect(await getStockSession(1, 'token1')).toMatchObject({ ok: true, data: { lines: [{ pending_issues: [issue] }] } });
+  });
+  it('retains historical approval evidence when adding a new receipt', async () => {
+    sqlite.exec(`UPDATE stock_count_sessions SET locked_by = 'user@example.com', created_by = 'user@example.com' WHERE id = 1`);
+    context.email = 'user@example.com';
+    const result = await replaceStockPendingIssues(1, 11, 'token1', [
+      { reference: 'A', quantity: '1', recipient: '' },
+      { reference: 'SJ', quantity: '1', recipient: 'Clinic' },
+    ]);
+    expect(result).toMatchObject({ ok: true, data: { pending_issues: [
+      expect.objectContaining({ reference: 'A', recipient: null, approved_by: 'reviewer', approved_at: '2026-01-01T00:00:00Z', recorded_by: null }),
+      expect.objectContaining({ reference: 'SJ', recipient: 'Clinic', approved_by: null }),
+    ] } });
+  });
+  it('preserves recorded_by on existing nonlegacy receipts when another operator adds one', async () => {
+    sqlite.exec(`UPDATE stock_count_sessions SET locked_by = 'admin@example.com', lock_token = 'token1' WHERE id = 1;
+      DELETE FROM stock_count_pending_issues WHERE line_id = 11;
+      INSERT INTO stock_count_pending_issues (line_id, reference, quantity_micros, recorded_by, recipient, tracking_entries)
+        VALUES (11, 'EXISTING', 1000000, 'original@example.com', 'Clinic', '[]')`);
+    context.email = 'admin@example.com';
+    const result = await replaceStockPendingIssues(1, 11, 'token1', [
+      { reference: 'EXISTING', quantity: '2', recipient: 'Clinic' },
+      { reference: 'NEW', quantity: '1', recipient: 'Ward' },
+    ]);
+    expect(result).toMatchObject({ ok: true, data: { pending_issues: [
+      expect.objectContaining({ reference: 'EXISTING', recorded_by: 'original@example.com' }),
+      expect.objectContaining({ reference: 'NEW', recorded_by: 'admin@example.com' }),
+    ] } });
+  });
+  it('keeps the original historical receipt inspectable after correction or removal', async () => {
+    sqlite.exec(`UPDATE stock_count_sessions SET locked_by = 'user@example.com', created_by = 'user@example.com' WHERE id = 1`);
+    context.email = 'user@example.com';
+    expect(await replaceStockPendingIssues(1, 11, 'token1', [{ reference: 'A', quantity: '2', recipient: 'Clinic' }])).toMatchObject({ ok: true });
+    expect(await replaceStockPendingIssues(1, 11, 'token1', [])).toMatchObject({ ok: true });
+    expect(await getStockSession(1, 'token1')).toMatchObject({ ok: true, data: { lines: [{ pending_issues: [], legacy_dispatch_evidence: [{ reference: 'A', quantity: '1', approved_by: 'reviewer', approved_at: '2026-01-01T00:00:00Z' }] }] } });
+  });
+  it('rejects duplicate receipt/item, missing evidence, and invalid quantities atomically', async () => {
+    sqlite.exec(`UPDATE stock_count_sessions SET locked_by = 'user@example.com', created_by = 'user@example.com', blind_mode = 0 WHERE id = 1;
+      UPDATE stock_count_lines SET tracking_type = 'none', expected_micros = 10000000 WHERE id = 11;
+      DELETE FROM stock_count_pending_issues WHERE line_id = 11;
+      INSERT INTO stock_count_lines (id, session_id, line_order, code_key, item_code, item_name, unit, expected_micros) VALUES (12, 1, 1, 'other', 'OTHER', 'Other', 'pcs', 1000000)`);
+    context.email = 'user@example.com';
+    const issue = { reference: 'SJ-1', recipient: 'Clinic', quantity: '0.000001' };
+    expect(await replaceStockPendingIssues(1, 11, 'token1', [issue])).toMatchObject({ ok: true, data: { proposed_dispatch_qty: '0.000001', quantity_status: 'missing_count' } });
+    expect(await replaceStockPendingIssues(1, 12, 'token1', [issue])).toMatchObject({ ok: true });
+    for (const rejected of [
+      [issue, { ...issue, reference: 'sj-1' }],
+      [{ ...issue, recipient: ' ' }], [{ ...issue, quantity: '0' }], [{ ...issue, quantity: '0.0000001' }],
+      [{ ...issue, expiration_date: '2027-02-29' }], [{ ...issue, tracking_entries: [{ identifier: '-', quantity: '1' }] }],
+    ]) expect(await replaceStockPendingIssues(1, 11, 'token1', rejected)).toMatchObject({ ok: false, status: 422 });
+    expect(await replaceStockPendingIssues(1, 11, 'bad-token', [])).toMatchObject({ ok: false, status: 409 });
+    expect(await getStockReconciliationSession(1, 'token1')).toMatchObject({ ok: true, data: { lines: [{ pending_issues: [issue] }, { pending_issues: [issue] }] } });
+  });
+  it('distinguishes over-dispatch and a physical count using exact millionths', async () => {
+    sqlite.exec(`UPDATE stock_count_sessions SET locked_by = 'user@example.com', created_by = 'user@example.com', blind_mode = 0 WHERE id = 1;
+      UPDATE stock_count_lines SET expected_micros = 1000000 WHERE id = 11;
+      DELETE FROM stock_count_pending_issues WHERE line_id = 11`);
+    context.email = 'user@example.com';
+    const record = (quantity: string) => replaceStockPendingIssues(1, 11, 'token1', [{ reference: 'SJ', recipient: 'Clinic', quantity }]);
+    expect(await record('1.000001')).toMatchObject({ ok: true, data: { counted_qty: null, quantity_status: 'missing_count', proposed_reconciled_qty: null } });
+    expect(await correctStockLine(1, 11, 'token1', '0')).toMatchObject({ ok: true, data: { quantity_status: 'surplus', variance: '0.000001' } });
+    expect(await record('0.000001')).toMatchObject({ ok: true, data: { quantity_status: 'shortage', variance: '-0.999999' } });
+    expect(await correctStockLine(1, 11, 'token1', '0.999999')).toMatchObject({ ok: true, data: { quantity_status: 'reconciled_by_dispatch', proposed_reconciled_qty: '1', variance: '0' } });
+  });
+  it('retains optional real identifier and date on an untracked dispatch', async () => {
+    sqlite.exec(`UPDATE stock_count_sessions SET locked_by = 'user@example.com', created_by = 'user@example.com' WHERE id = 1;
+      UPDATE stock_count_lines SET tracking_type = 'none' WHERE id = 11;
+      DELETE FROM stock_count_pending_issues WHERE line_id = 11`);
+    context.email = 'user@example.com';
+    const issue = { reference: 'SJ', recipient: 'Clinic', quantity: '5', tracking_entries: [{ identifier: 'LOT-REAL', quantity: '2', expiration_date: '2028-02-29' }] };
+    expect(await replaceStockPendingIssues(1, 11, 'token1', [issue])).toMatchObject({ ok: true, data: { pending_issues: [issue] } });
+  });
+  it('reveals expected quantities in reconciliation without exposing them in counting', async () => {
+    sqlite.exec(`UPDATE stock_count_sessions SET locked_by = 'user@example.com', created_by = 'user@example.com', blind_mode = 1 WHERE id = 1;
+      DELETE FROM stock_count_pending_issues WHERE line_id = 11`);
+    context.email = 'user@example.com';
+    await replaceStockPendingIssues(1, 11, 'token1', [{ reference: 'SJ', recipient: 'Clinic', quantity: '1' }]);
+    expect(await getStockSession(1, 'token1')).toMatchObject({ ok: true, data: { lines: [{ expected_qty: null, quantity_status: null }] } });
+    expect(await getStockReconciliationSession(1, 'token1')).toMatchObject({ ok: true, data: { lines: [{ expected_qty: '1', quantity_status: 'fully_dispatched', proposed_reconciled_qty: '1' }] } });
+  });
+  it('rejects repeated serial allocations and incompatible later classification', async () => {
+    sqlite.exec(`UPDATE stock_count_sessions SET locked_by = 'user@example.com', created_by = 'user@example.com' WHERE id = 1;
+      DELETE FROM stock_count_pending_issues WHERE line_id = 11`);
+    context.email = 'user@example.com';
+    expect(await replaceStockPendingIssues(1, 11, 'token1', [{ reference: 'A', recipient: 'Clinic', quantity: '1.5' }])).toMatchObject({ ok: true });
+    expect(await setStockTracking(1, 11, 'token1', 'serial')).toMatchObject({ ok: false, status: 422 });
+    expect(await replaceStockPendingIssues(1, 11, 'token1', [])).toMatchObject({ ok: true });
+    expect(await setStockTracking(1, 11, 'token1', 'serial')).toMatchObject({ ok: true });
+    const allocation = [{ identifier: 'SN-1', quantity: '1' }];
+    expect(await replaceStockPendingIssues(1, 11, 'token1', [{ reference: 'A', recipient: 'Clinic', quantity: '1', tracking_entries: allocation }, { reference: 'B', recipient: 'Clinic', quantity: '1', tracking_entries: allocation }])).toMatchObject({ ok: false, status: 422 });
+  });
+  it('rejects conflicting serial evidence in either direction without losing the original', async () => {
+    sqlite.exec(`UPDATE stock_count_sessions SET locked_by = 'user@example.com', created_by = 'user@example.com' WHERE id = 1;
+      UPDATE stock_count_lines SET tracking_type = 'serial', counted_micros = 1000000 WHERE id = 11;
+      DELETE FROM stock_count_pending_issues WHERE line_id = 11`);
+    context.email = 'user@example.com';
+    const physical = [{ identifier: 'A', quantity: '1', expiration_date: null }];
+    const issue = { reference: 'SJ', recipient: 'Clinic', quantity: '1', tracking_entries: [{ identifier: 'a', quantity: '1' }] };
+    expect(await replaceStockPendingIssues(1, 11, 'token1', [issue])).toMatchObject({ ok: false, status: 422 });
+    expect(await getStockSession(1, 'token1')).toMatchObject({ ok: true, data: { lines: [{ tracking_entries: physical, pending_issues: [] }] } });
+    const valid = { ...issue, tracking_entries: [{ identifier: 'B', quantity: '1' }] };
+    expect(await replaceStockPendingIssues(1, 11, 'token1', [valid])).toMatchObject({ ok: true });
+    expect(await recordStockTracking(1, 11, 'token1', { identifier: 'b', quantity: '1', mode: 'count' })).toMatchObject({ ok: false, status: 422 });
+    expect(await replaceStockTrackingEntries(1, 11, 'token1', [{ identifier: 'B', quantity: '1' }], physical)).toMatchObject({ ok: false, status: 422 });
+    expect(await getStockSession(1, 'token1')).toMatchObject({ ok: true, data: { lines: [{ counted_qty: '1', tracking_entries: physical, pending_issues: [valid] }] } });
+  });
+});
+
+
+describe('serial physical counting', () => {
+  it('rejects fractional quantities without changing the count', async () => {
+    sqlite.exec(`UPDATE stock_count_sessions SET locked_by = 'admin@example.com', created_by = 'admin@example.com' WHERE id = 1;
+      UPDATE stock_count_lines SET code_key = 'ITEM', tracking_type = 'serial', counted_micros = 2000000 WHERE id = 11`);
+    expect(await scanStockSession(1, 'token1', 'ITEM', '0.5')).toMatchObject({ ok: false, status: 422 });
+    expect(await correctStockLine(1, 11, 'token1', '1.5')).toMatchObject({ ok: false, status: 422 });
+    expect(await getStockSession(1, 'token1')).toMatchObject({ ok: true, data: { lines: [expect.objectContaining({ counted_qty: '2' })] } });
+  });
+});
+
+describe('counting with tracking', () => {
+  it('adds tracked units atomically and attaches identifiers without recounting', async () => {
+    sqlite.exec(`UPDATE stock_count_sessions SET locked_by = 'admin@example.com', created_by = 'admin@example.com' WHERE id = 1;
+      UPDATE stock_count_lines SET tracking_type = 'lot', counted_micros = NULL WHERE id = 11;
+      DELETE FROM stock_count_tracking_entries WHERE line_id = 11`);
+    const record = (identifier: string, quantity: string, mode: 'count' | 'attach') =>
+      recordStockTracking(1, 11, 'token1', { identifier, quantity, mode });
+    expect(await record('LOT-A', '3', 'count')).toMatchObject({ ok: true, data: { counted_qty: '3', tracking_entries: [{ identifier: 'LOT-A', quantity: '3' }] } });
+    expect(await record('LOT-A', '2', 'count')).toMatchObject({ ok: true, data: { counted_qty: '5', tracking_entries: [{ identifier: 'LOT-A', quantity: '5' }] } });
+    expect(await correctStockLine(1, 11, 'token1', '8')).toMatchObject({ ok: true });
+    expect(await record('LOT-B', '2', 'attach')).toMatchObject({ ok: true, data: { counted_qty: '8', tracking_entries: [{ identifier: 'LOT-A', quantity: '5' }, { identifier: 'LOT-B', quantity: '2' }] } });
+    expect(await record('LOT-C', '2', 'attach')).toMatchObject({ ok: false, status: 422 });
+    expect(await getStockSession(1, 'token1')).toMatchObject({ ok: true, data: { lines: [{ counted_qty: '8', tracking_entries: [{ identifier: 'LOT-A', quantity: '5' }, { identifier: 'LOT-B', quantity: '2' }] }] } });
+  });
+  it('persists actual expiration dates and rejects conflicting lot dates', async () => {
+    sqlite.exec(`UPDATE stock_count_sessions SET locked_by = 'admin@example.com', created_by = 'admin@example.com' WHERE id = 1;
+      UPDATE stock_count_lines SET tracking_type = 'lot', counted_micros = NULL WHERE id = 11;
+      DELETE FROM stock_count_tracking_entries WHERE line_id = 11`);
+    expect(await recordStockTracking(1, 11, 'token1', { identifier: 'LOT-A', quantity: '1', mode: 'count', expiration_date: '2027-02-28' })).toMatchObject({ ok: true, data: { tracking_entries: [{ identifier: 'LOT-A', expiration_date: '2027-02-28' }] } });
+    expect(await recordStockTracking(1, 11, 'token1', { identifier: 'LOT-A', quantity: '1', mode: 'count', expiration_date: '2027-02-29' })).toMatchObject({ ok: false, status: 422 });
+    expect(await recordStockTracking(1, 11, 'token1', { identifier: 'LOT-A', quantity: '1', mode: 'count', expiration_date: '2028-02-28' })).toMatchObject({ ok: false, status: 422 });
+    expect(await getStockSession(1, 'token1')).toMatchObject({ ok: true, data: { lines: [{ counted_qty: '1', tracking_entries: [{ expiration_date: '2027-02-28' }] }] } });
+  });
+  it('keeps expiration applicability independent of tracking type and lease protected', async () => {
+    sqlite.exec(`UPDATE stock_count_sessions SET locked_by = 'admin@example.com', created_by = 'admin@example.com' WHERE id = 1`);
+    expect(await setStockExpirationRequired(1, 11, 'wrong', true)).toMatchObject({ ok: false, status: 409 });
+    expect(await setStockExpirationRequired(1, 11, 'token1', true)).toMatchObject({ ok: true, data: { tracking_type: 'unknown', expiration_required: true } });
+    expect(await setStockTracking(1, 11, 'token1', 'none')).toMatchObject({ ok: true, data: { tracking_type: 'none', expiration_required: true } });
+    expect(await setStockExpirationRequired(1, 11, 'token1', false)).toMatchObject({ ok: true, data: { expiration_required: false } });
+  });
+  it('rejects duplicate or fractional serials and preserves explicit zero on failure', async () => {
+    sqlite.exec(`UPDATE stock_count_sessions SET locked_by = 'admin@example.com', created_by = 'admin@example.com' WHERE id = 1;
+      UPDATE stock_count_lines SET tracking_type = 'serial', counted_micros = 0 WHERE id = 11;
+      DELETE FROM stock_count_tracking_entries WHERE line_id = 11`);
+    const entry = { identifier: '0001', quantity: '1', mode: 'count' as const };
+    expect(await recordStockTracking(1, 11, 'bad-token', entry)).toMatchObject({ ok: false, status: 409 });
+    expect(await recordStockTracking(1, 11, 'token1', { ...entry, quantity: '0.5' })).toMatchObject({ ok: false, status: 422 });
+    expect(await getStockSession(1, 'token1')).toMatchObject({ ok: true, data: { lines: [{ counted_qty: '0', tracking_entries: [] }] } });
+    expect(await recordStockTracking(1, 11, 'token1', entry)).toMatchObject({ ok: true, data: { counted_qty: '1' } });
+    expect(await recordStockTracking(1, 11, 'token1', entry)).toMatchObject({ ok: false, status: 422 });
+    context.email = 'user@example.com';
+    expect(await recordStockTracking(1, 11, 'token1', { ...entry, identifier: '0002' })).toMatchObject({ ok: false, status: 404 });
+  });
+
+  it('serializes concurrent lot counts and retains dates through later edits', async () => {
+    sqlite.exec(`UPDATE stock_count_sessions SET locked_by = 'admin@example.com', created_by = 'admin@example.com' WHERE id = 1;
+      UPDATE stock_count_lines SET tracking_type = 'lot', counted_micros = NULL WHERE id = 11;
+      DELETE FROM stock_count_tracking_entries WHERE line_id = 11`);
+    const entry = { identifier: 'LOT', quantity: '1', mode: 'count' as const, expiration_date: '2028-01-01' };
+    const results = await Promise.all([recordStockTracking(1, 11, 'token1', entry), recordStockTracking(1, 11, 'token1', entry)]);
+    expect(results.every((result) => result.ok)).toBe(true);
+    expect(await getStockSession(1, 'token1')).toMatchObject({ ok: true, data: { lines: [{ counted_qty: '2', tracking_entries: [{ identifier: 'LOT', quantity: '2', expiration_date: '2028-01-01' }] }] } });
+    expect(await replaceStockTrackingEntries(1, 11, 'token1', [{ identifier: 'LOT', quantity: '1', expiration_date: '2028-01-01' }], [{ identifier: 'LOT', quantity: '2', expiration_date: '2028-01-01' }])).toMatchObject({ ok: true, data: { counted_qty: '2', tracking_entries: [{ quantity: '1', expiration_date: '2028-01-01' }] } });
+  });
+
+  it('rejects a stale tracking editor instead of overwriting newly counted identifiers', async () => {
+    sqlite.exec(`UPDATE stock_count_sessions SET locked_by = 'admin@example.com', created_by = 'admin@example.com' WHERE id = 1;
+      UPDATE stock_count_lines SET tracking_type = 'serial', counted_micros = NULL WHERE id = 11;
+      DELETE FROM stock_count_tracking_entries WHERE line_id = 11`);
+    const stale: Array<{ identifier: string; quantity: string }> = [];
+    expect(await recordStockTracking(1, 11, 'token1', { identifier: 'NEW', quantity: '1', mode: 'count' })).toMatchObject({ ok: true });
+    expect(await replaceStockTrackingEntries(1, 11, 'token1', [], stale)).toMatchObject({ ok: false, status: 409 });
+    expect(await getStockSession(1, 'token1')).toMatchObject({ ok: true, data: { lines: [{ counted_qty: '1', tracking_entries: [{ identifier: 'NEW' }] }] } });
+  });
+
+  it('derives physical quantity only when the operator confirms complete tracking', async () => {
+    sqlite.exec(`UPDATE stock_count_sessions SET locked_by = 'admin@example.com', created_by = 'admin@example.com' WHERE id = 1;
+      UPDATE stock_count_lines SET tracking_type = 'lot', counted_micros = NULL WHERE id = 11;
+      DELETE FROM stock_count_tracking_entries WHERE line_id = 11`);
+    expect(await replaceStockTrackingEntries(1, 11, 'token1', [], [], { mode: 'derive', expected_count: null })).toMatchObject({ ok: false, status: 422 });
+    expect(await replaceStockTrackingEntries(1, 11, 'token1', [{ identifier: 'A', quantity: '2' }], [], { mode: 'derive', expected_count: null })).toMatchObject({ ok: true, data: { counted_qty: '2' } });
+    expect(await replaceStockTrackingEntries(1, 11, 'token1', [{ identifier: 'A', quantity: '3' }], [{ identifier: 'A', quantity: '2' }], { mode: 'derive', expected_count: null })).toMatchObject({ ok: false, status: 409 });
+    expect(await getStockSession(1, 'token1')).toMatchObject({ ok: true, data: { lines: [{ counted_qty: '2', tracking_entries: [{ identifier: 'A', quantity: '2' }] }] } });
+  });
+
+  it('records expiry allocations without identifiers or recounting and rejects stale edits', async () => {
+    sqlite.exec(`UPDATE stock_count_sessions SET locked_by = 'admin@example.com', created_by = 'admin@example.com' WHERE id = 1;
+      UPDATE stock_count_lines SET tracking_type = 'none', expiration_required = 1, counted_micros = 3000000 WHERE id = 11;
+      DELETE FROM stock_count_tracking_entries WHERE line_id = 11`);
+    const entries = [{ expiration_date: '2028-01-31', quantity: '2' }];
+    expect(await replaceStockExpirationEntries(1, 11, 'token1', entries, [])).toMatchObject({ ok: true, data: { counted_qty: '3', expiration_entries: entries } });
+    expect(await replaceStockExpirationEntries(1, 11, 'token1', [], [])).toMatchObject({ ok: false, status: 409 });
+    expect(await replaceStockExpirationEntries(1, 11, 'token1', [{ expiration_date: '2028-02-30', quantity: '1' }], entries)).toMatchObject({ ok: false, status: 422 });
+    expect(await replaceStockExpirationEntries(1, 11, 'token1', [{ expiration_date: '2028-01-31', quantity: '4' }], entries)).toMatchObject({ ok: false, status: 422 });
+    expect(await replaceStockExpirationEntries(1, 11, 'bad-token', [], entries)).toMatchObject({ ok: false, status: 409 });
+    context.email = 'user@example.com';
+    expect(await replaceStockExpirationEntries(1, 11, 'token1', [], entries)).toMatchObject({ ok: false, status: 404 });
+    context.email = 'admin@example.com';
+    expect(await getStockSession(1, 'token1')).toMatchObject({ ok: true, data: { lines: [{ counted_qty: '3', expiration_entries: entries }] } });
+  });
+});
 
 describe('permanent stock session deletion', () => {
+  it('preserves known historical actors and cascades contributors on deletion', async () => {
+    expect(sqlite.prepare('SELECT actor FROM stock_count_contributors WHERE session_id = 1 ORDER BY actor').all()).toEqual([
+      { actor: 'operator' }, { actor: 'other@example.com' },
+    ]);
+    expect(await deleteStockSession(1, 'active')).toEqual({ ok: true, data: undefined });
+    expect(count('stock_count_contributors', 'session_id = 1')).toBe(0);
+    expect(count('stock_count_contributors', 'session_id = 2')).toBe(2);
+  });
+
+  it('submits a legacy tracked dispatch but refuses its unsafe native export', async () => {
+    sqlite.exec(`UPDATE stock_count_sessions SET locked_by = 'admin@example.com' WHERE id = 1;
+      UPDATE stock_count_lines SET tracking_type = 'lot', counted_micros = 1000000 WHERE id = 11`);
+    expect(await submitStockSession(1, 'token1', 1)).toMatchObject({ ok: true, data: { status: 'submitted' } });
+    expect(await getStockExportRows(1)).toMatchObject({ ok: false, status: 409, message: expect.stringMatching(/export is unavailable/i) });
+  });
+
+  it('submits a zero unclassified legacy line but refuses its export', async () => {
+    sqlite.exec(`UPDATE stock_count_sessions SET locked_by = 'admin@example.com' WHERE id = 1;
+      UPDATE stock_count_lines SET counted_micros = 0 WHERE id = 11;
+      DELETE FROM stock_count_tracking_entries WHERE line_id = 11;
+      DELETE FROM stock_count_pending_issues WHERE line_id = 11`);
+    expect(await submitStockSession(1, 'token1', 1)).toMatchObject({ ok: true });
+    expect(await getStockExportRows(1)).toMatchObject({ ok: false, status: 409, message: expect.stringMatching(/export is unavailable/i) });
+  });
+
   it.each([[1, 'active', 2, 22], [2, 'completed', 1, 11]] as const)(
     'deletes run %s (%s) and its dependent records without affecting other runs or the catalog',
     async (id, status, otherId, otherLine) => {
@@ -195,9 +993,9 @@ describe('permanent stock session deletion', () => {
     for (const result of await Promise.all([
       getStockSession(1, 'token1'), listStockEvents(1), getStockExportRows(1),
       scanStockSession(1, 'token1', 'ITEM'), correctStockLine(1, 11, 'token1', '1'),
-      setStockTracking(1, 11, 'token1', 'none'), replaceStockTrackingEntries(1, 11, 'token1', []),
+      setStockTracking(1, 11, 'token1', 'none'), replaceStockTrackingEntries(1, 11, 'token1', [], []),
       replaceStockPendingIssues(1, 11, 'token1', []), setStockBlindMode(1, 'token1', false),
-      completeStockSession(1, 'token1'), takeOverStockSession(1), reopenStockSession(2),
+      submitStockSession(1, 'token1', 1), takeOverStockSession(1), returnStockSession(2, 1, false), verifyStockSession(2, 1), acquireStockSession(1),
       deleteStockSession(1, 'active'),
     ])) expect(result).toMatchObject({ ok: false, status: 404 });
   });
@@ -217,6 +1015,61 @@ describe('permanent stock session deletion', () => {
     expect(takeover.ok).toBe(true);
     expect(await scanStockSession(1, 'token1', 'ITEM')).toMatchObject({ ok: false, status: 409 });
     if (takeover.ok) expect((await getStockSession(1, takeover.data.lock_token))).toMatchObject({ ok: true, data: { is_lock_owner: true } });
+  });
+
+  it('does not inherit catalog classification into a new snapshot', async () => {
+    sqlite.exec("INSERT INTO stock_count_items (code_key, item_code, item_name, unit, tracking_type) VALUES ('ITEM', 'item', 'Item', 'pcs', 'lot')");
+    const request = () => new Request('https://example.com/_warehouse/stock-import', {
+      method: 'POST', headers: { 'content-type': 'application/x-ndjson' },
+      body: [JSON.stringify({ warehouse_name: 'New', snapshot_at: '2026-01-01T00:00:00Z', source_filename: 'new.xlsx' }),
+        JSON.stringify({ item_code: 'item', item_name: 'Item', unit: 'pcs', expected_qty: '1' })].join('\n'),
+    });
+    const bindings = { DB: database(), GOOGLE_CLIENT_ID: 'client', JWT_SECRET: 'a'.repeat(32), SUPERADMIN_EMAILS: 'super@example.com' } as WorkerBindings;
+    const response = await handleStockImport(request(), bindings);
+    expect(response.status).toBe(201);
+    const imported = await response.json() as { session: { id: number }; lock_token: string };
+    const detail = await getStockSession(imported.session.id, imported.lock_token);
+    expect(detail).toMatchObject({ ok: true, data: { lines: [{ tracking_type: 'unknown', counted_qty: null, tracking_entries: [], pending_issues: [] }] } });
+    expect(count('stock_count_contributors', `session_id = ${imported.session.id} AND actor = 'admin@example.com'`)).toBe(1);
+    context.email = 'super@example.com';
+    const takeover = await takeOverStockSession(imported.session.id);
+    expect(takeover.ok).toBe(true);
+    expect(count('stock_count_contributors', `session_id = ${imported.session.id} AND actor = 'super@example.com'`)).toBe(0);
+    if (!takeover.ok || !detail.ok) throw new Error('expected session and takeover');
+    expect((await setStockTracking(imported.session.id, detail.data.lines[0].id, takeover.data.lock_token, 'none')).ok).toBe(true);
+    const secondResponse = await handleStockImport(request(), bindings);
+    expect(secondResponse.status).toBe(201);
+    const second = await secondResponse.json() as { session: { id: number }; lock_token: string };
+    expect(await getStockSession(second.session.id, second.lock_token)).toMatchObject({ ok: true, data: { lines: [{ tracking_type: 'unknown', counted_qty: null }] } });
+    expect(await deleteStockSession(second.session.id, 'active')).toEqual({ ok: true, data: undefined });
+    expect(await getStockSession(imported.session.id, takeover.data.lock_token)).toMatchObject({ ok: true, data: { lines: [{ tracking_type: 'none' }] } });
+    expect(count('stock_count_items', "code_key = 'ITEM'")).toBe(1);
+    expect((await correctStockLine(imported.session.id, detail.data.lines[0].id, takeover.data.lock_token, '2')).ok).toBe(true);
+    expect(count('stock_count_contributors', `session_id = ${imported.session.id} AND actor = 'super@example.com'`)).toBe(1);
+  });
+
+  it('keeps native accounting references separate and protects imported source flags', async () => {
+    const bindings = { DB: database(), GOOGLE_CLIENT_ID: 'client', JWT_SECRET: 'a'.repeat(32), SUPERADMIN_EMAILS: 'super@example.com' } as WorkerBindings;
+    const records = [
+      { warehouse_name: 'A', snapshot_at: '2026-12-23T00:00:00Z', source_filename: 'stock.xlsx' },
+      { item_code: '001', item_name: 'Item', unit: 'PCS', expected_qty: '10', snapshot_tracking_type: 'lot', snapshot_expiration_required: '1' },
+      { item_code: '002', item_name: 'Other', unit: 'PCS', expected_qty: '2', snapshot_tracking_type: 'lot', snapshot_expiration_required: '' },
+      { kind: 'reference', source_filename: 'reference.xlsx', item_code: '001', item_name: 'Item', identity_source: 'manual', source_warehouse: 'A', source_cutoff: '2026-12-23', source_unit: 'PCS' },
+      { kind: 'reference_entry', identifier: '0001', quantity: '10', expiration_date: '2027-06-30', source_row: '10' },
+      { kind: 'reference', source_filename: 'reference.xlsx', item_code: '002', item_name: 'Other', identity_source: 'report', source_group_row: '20' },
+      { kind: 'reference_entry', identifier: 'LOT-B', quantity: '2', expiration_date: '', source_row: '24' },
+    ];
+    const response = await handleStockImport(new Request('https://example.com/_warehouse/stock-import', { method: 'POST', headers: { 'content-type': 'application/x-ndjson' }, body: records.map((record) => JSON.stringify(record)).join('\n') }), bindings);
+    expect(response.status).toBe(201);
+    const imported = await response.json() as { session: { id: number }; lock_token: string };
+    const detail = await getStockSession(imported.session.id, imported.lock_token);
+    expect(detail).toMatchObject({ ok: true, data: { lines: [{ expected_qty: null, counted_qty: null, tracking_type: 'lot', expiration_required: true, tracking_entries: [], pending_issues: [] }, { expected_qty: null, counted_qty: null, tracking_entries: [] }] } });
+    if (!detail.ok) throw new Error('missing imported session');
+    const line = detail.data.lines[0];
+    expect(JSON.stringify(detail.data)).not.toContain('0001');
+    expect(await getStockReferenceReview(imported.session.id)).toMatchObject({ ok: true, data: { provenance: [{ warehouse: 'A', itemCode: '001', sourceFilename: 'reference.xlsx', identitySource: 'manual', mappedBy: 'admin@example.com', groupRow: 5 }, { itemCode: '002', groupRow: 20 }], comparisons: [{ itemCode: '001', expected: '10', reference: '10', difference: '0', report: { entries: [{ identifier: '0001', expirationDate: '2027-06-30' }] } }, { itemCode: '002', expected: '2', reference: '2', report: { entries: [{ identifier: 'LOT-B', row: 24 }] } }] } });
+    expect(await setStockTracking(imported.session.id, line.id, imported.lock_token, 'none')).toMatchObject({ ok: false, status: 409 });
+    expect(await setStockExpirationRequired(imported.session.id, line.id, imported.lock_token, false)).toMatchObject({ ok: false, status: 409 });
   });
 
   it('requires a view grant along with write to import', async () => {

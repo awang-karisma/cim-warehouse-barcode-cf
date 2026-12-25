@@ -28,20 +28,16 @@ describe('stock quantity & buildExportRows', () => {
     expect(stockCodeKey('𐐷')).toBe('𐐏');
   });
 
-  it('builds exact Accurate export rows and rejects oversized serial placeholders before allocation', () => {
+  it('blocks unclassified zero and dispatches without actual tracking allocations', () => {
+    const base = { id: 1, item_code: 'ITEM', item_name: 'Item', unit: 'PCS', expected_qty: '0', counted_qty: '0', variance: '0', tracking_entries: [], pending_issues: [] };
+    expect(() => buildExportRows([{ ...base, tracking_type: 'unknown' }])).toThrow(/classification/i);
+    expect(() => buildExportRows([{ ...base, tracking_type: 'lot', pending_issues: [{ reference: 'DO', quantity: '1', approved_by: 'rev', approved_at: '2026-01-01', recipient: null, notes: null, expiration_date: null, recorded_by: null, tracking_entries: [] }] }])).toThrow(/tracking/i);
+    expect(() => buildExportRows([{ ...base, tracking_type: 'serial', counted_qty: '1', tracking_entries: [{ identifier: '-', quantity: '1' }] }])).toThrow(/tracking entry/i);
+    expect(() => buildExportRows([{ ...base, tracking_type: 'lot', counted_qty: '2', tracking_entries: [{ identifier: 'LOT-A', quantity: '1' }] }])).toThrow(/physical count/i);
+  });
+
+  it('builds Accurate rows with complete allocations', () => {
     const rows = buildExportRows([
-      {
-        id: 1,
-        item_code: 'PMP001',
-        item_name: 'Confirmed Zero',
-        unit: 'PCS',
-        tracking_type: 'unknown',
-        expected_qty: '0',
-        counted_qty: '0',
-        variance: '0',
-        tracking_entries: [],
-        pending_issues: [],
-      },
       {
         id: 2,
         item_code: 'NONE-1',
@@ -68,9 +64,7 @@ describe('stock quantity & buildExportRows', () => {
           { identifier: 'abc124', quantity: '3' },
           { identifier: 'abc125', quantity: '6' },
         ],
-        pending_issues: [
-          { reference: 'DO-1', quantity: '2', approved_by: 'rev', approved_at: '2026-01-01T00:00:00Z' },
-        ],
+        pending_issues: [],
       },
       {
         id: 4,
@@ -86,41 +80,15 @@ describe('stock quantity & buildExportRows', () => {
           { identifier: 'abcde2', quantity: '1' },
           { identifier: 'abcde3', quantity: '1' },
         ],
-        pending_issues: [
-          { reference: 'DO-2', quantity: '2', approved_by: 'rev', approved_at: '2026-01-01T00:00:00Z' },
-        ],
+        pending_issues: [],
       },
     ]);
 
     expect(rows).toEqual([
-      ['Confirmed Zero', 'PMP001', 'PCS', '0', '', '', '', ''],
       ['None Item', 'NONE-1', 'PCS', '5', 'TIDAK', '', '', ''],
-      ['Lot Item', 'LOT-1', 'PCS', '13', 'YA', 'YA', 'abc123;abc124;abc125;-', '2;3;6;2'],
-      ['Serial Item', 'SER-1', 'PCS', '5', 'YA', '', 'abcde1;abcde2;abcde3;-;-', ''],
+      ['Lot Item', 'LOT-1', 'PCS', '11', 'YA', 'YA', 'abc123;abc124;abc125', '2;3;6'],
+      ['Serial Item', 'SER-1', 'PCS', '3', 'YA', '', 'abcde1;abcde2;abcde3', ''],
     ]);
 
-    expect(() =>
-      buildExportRows([
-        {
-          id: 5,
-          item_code: 'BIG-SER',
-          item_name: 'Serial Oversize',
-          unit: 'PCS',
-          tracking_type: 'serial',
-          expected_qty: '0',
-          counted_qty: '0',
-          variance: '0',
-          tracking_entries: [],
-          pending_issues: [
-            {
-              reference: 'dispatch',
-              quantity: '999000000000',
-              approved_by: 'rev',
-              approved_at: '2026-01-01T00:00:00Z',
-            },
-          ],
-        },
-      ]),
-    ).toThrow(/Excel cell limit/);
   });
 });

@@ -62,7 +62,7 @@ export const SessionStep: Component<SessionStepProps> = (props) => {
 
   const [sessionSearch, setSessionSearch] = createSignal('');
   const [sessionStatusFilter, setSessionStatusFilter] = createSignal<
-    'all' | 'active' | 'completed'
+    'all' | StockCountSessionHeader['status']
   >('all');
 
   const [warehouse, setWarehouse] = createSignal('');
@@ -85,12 +85,10 @@ export const SessionStep: Component<SessionStepProps> = (props) => {
 
   const renderStatusBadge = (session: StockCountSessionHeader) => (
     <Badge
-      variant={session.status === 'completed' ? 'success' : 'warning'}
+      variant={session.status === 'completed' || session.status === 'verified' ? 'success' : 'warning'}
       class="whitespace-nowrap font-medium"
     >
-      {session.status === 'active'
-        ? t('localCount.active')
-        : t('localCount.completed')}
+      {t(`localCount.lifecycle_${session.status}`)}
     </Badge>
   );
 
@@ -175,6 +173,7 @@ export const SessionStep: Component<SessionStepProps> = (props) => {
                 destination="opname"
                 submitLabel={t('localCount.import')}
                 disabled={props.isImporting}
+                nativeContext={{ warehouse: warehouse(), cutoff: snapshotAt(), onWarehouseChange: setWarehouse }}
                 onCommit={(review) => props.onImportSnapshot({ warehouse: warehouse(), snapshotAt: snapshotAt(), review })}
               />
             </div>
@@ -250,14 +249,16 @@ export const SessionStep: Component<SessionStepProps> = (props) => {
                 value={sessionStatusFilter()}
                 onChange={(e) =>
                   setSessionStatusFilter(
-                    e.currentTarget.value as 'all' | 'active' | 'completed',
+                    e.currentTarget.value as 'all' | StockCountSessionHeader['status'],
                   )
                 }
                 class="h-10 sm:h-9 w-full rounded-md border border-input bg-background px-2.5 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
                 <option value="all">{t('common.all')}</option>
-                <option value="active">{t('localCount.active')}</option>
-                <option value="completed">{t('localCount.completed')}</option>
+                <option value="active">{t('localCount.lifecycle_active')}</option>
+                <option value="submitted">{t('localCount.lifecycle_submitted')}</option>
+                <option value="verified">{t('localCount.lifecycle_verified')}</option>
+                <option value="completed">{t('localCount.lifecycle_completed')}</option>
               </select>
             </div>
           </div>

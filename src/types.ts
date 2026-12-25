@@ -9,7 +9,7 @@ import type {
 export type { BarcodeHeight, BarcodeSymbology, FontSize, MediaTracking, QtyMode } from './domain';
 
 export type TrackingType = 'unknown' | 'none' | 'lot' | 'serial';
-export type SessionStatus = 'active' | 'completed';
+export type SessionStatus = 'active' | 'submitted' | 'verified' | 'completed';
 
 export type WarehouseResult<T> =
   | { ok: true; data: T }
@@ -210,6 +210,11 @@ export interface StockCountSessionHeader {
   blind_mode: boolean;
   locked_by: string;
   is_lock_owner: boolean;
+  can_review?: boolean;
+  verified_by?: string | null;
+  verified_at?: string | null;
+  verified_revision?: number | null;
+  snapshot_nonce?: string;
   created_by: string;
   created_at: string;
   updated_at: string;
@@ -218,13 +223,19 @@ export interface StockCountSessionHeader {
 export interface StockCountTrackingEntry {
   identifier: string;
   quantity: string;
+  expiration_date?: string | null;
 }
 
 export interface StockCountPendingIssue {
   reference: string;
   quantity: string;
-  approved_by: string;
-  approved_at: string;
+  approved_by: string | null;
+  approved_at: string | null;
+  recipient: string | null;
+  notes: string | null;
+  expiration_date: string | null;
+  recorded_by: string | null;
+  tracking_entries: StockCountTrackingEntry[];
 }
 
 export interface StockCountLine {
@@ -233,9 +244,15 @@ export interface StockCountLine {
   item_name: string;
   unit: string;
   tracking_type: TrackingType;
+  expiration_required?: boolean | null;
+  expiration_entries?: Array<{ expiration_date: string; quantity: string }>;
   expected_qty: string | null;
   counted_qty: string | null;
   variance: string | null;
+  proposed_dispatch_qty?: string;
+  legacy_dispatch_evidence?: Array<{ reference: string; quantity: string; approved_by: string; approved_at: string }>;
+  proposed_reconciled_qty?: string | null;
+  quantity_status?: 'matched' | 'reconciled_by_dispatch' | 'fully_dispatched' | 'shortage' | 'surplus' | 'missing_count' | null;
   tracking_entries: StockCountTrackingEntry[];
   pending_issues: StockCountPendingIssue[];
 }
@@ -282,4 +299,44 @@ export interface StockCountSessionMutationResponse {
 export interface StockCountExportRowsResponse {
   filename: string;
   rows: StockExportRow[];
+}
+
+export interface StockReconciliationReportRow {
+  item_code: string;
+  item_name: string;
+  unit: string;
+  expected_qty: string | null;
+  physical_qty: string | null;
+  physical_quantity_state: 'missing' | 'recorded_zero' | 'recorded';
+  dispatch_qty: string;
+  dispatch_quantity_state: 'none' | 'recorded';
+  reconciled_qty: string | null;
+  variance: string | null;
+  quantity_status: string;
+  tracking_type: TrackingType;
+  physical_tracking: string;
+  dispatch_tracking: string;
+  accounting_allocations: string;
+  allocation_provenance: string;
+  reference_sources: string;
+  receipts: string;
+  expiration_dates: string;
+  expiration_flags: string;
+  blockers: string;
+  warnings: string;
+}
+
+export interface StockReconciliationReportResponse {
+  filename: string;
+  revision: number;
+  snapshot_nonce: string;
+  metadata: {
+    warehouse_name: string;
+    cutoff: string;
+    source_filename: string;
+    revision: number;
+    verified_by: string | null;
+    verified_at: string | null;
+  };
+  rows: StockReconciliationReportRow[];
 }

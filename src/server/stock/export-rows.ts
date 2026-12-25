@@ -33,16 +33,8 @@ function addQuantity(a: bigint, b: bigint, itemCode: string, context: string): b
   return a + b;
 }
 
-function joinedUtf16Len(values: string[]): number {
-  let length = 0;
-  for (let i = 0; i < values.length; i++) {
-    if (i > 0) length += 1;
-    length += values[i].length;
-  }
-  return length;
-}
 
-export function buildExportRows(lines: StockCountLine[]): StockExportRow[] {
+function processLines(lines: StockCountLine[], forExport: boolean): StockExportRow[] {
   const rows: StockExportRow[] = [];
 
   for (const line of lines) {
@@ -140,6 +132,19 @@ export function buildExportRows(lines: StockCountLine[]): StockExportRow[] {
       'output quantity',
     );
 
+    if (line.tracking_type === 'unknown') {
+      if (forExport || physicalMicros !== 0n || pendingMicros !== 0n || identifiers.length !== 0) {
+        throw new DomainError(409, `${line.item_code}: choose a tracking classification before export`);
+      }
+      continue;
+    }
+    if (forExport && pendingMicros > 0n && (line.tracking_type === 'lot' || line.tracking_type === 'serial')) {
+      throw new DomainError(409, `${line.item_code}: pending dispatch tracking allocations are missing; resolve them before export`);
+    }
+    if (line.tracking_type === 'serial' && pendingMicros % STOCK_MICRO_SCALE !== 0n) {
+      throw new DomainError(409, `${line.item_code}: serial pending issue is not whole`);
+    }
+
     let serialActive = '';
     let isProductionBatch = '';
     let serialBatchNumbers = '';
@@ -165,21 +170,6 @@ export function buildExportRows(lines: StockCountLine[]): StockExportRow[] {
         }
         serialActive = 'YA';
         isProductionBatch = 'YA';
-        if (pendingMicros > 0n) {
-          const pendingStr = formatStockQuantity(pendingMicros);
-          const sep = identifiers.length > 0 ? 1 : 0;
-          if (
-            joinedUtf16Len(identifiers) + sep + 1 > MAX_EXCEL_CELL_UTF16 ||
-            joinedUtf16Len(quantities) + sep + pendingStr.length > MAX_EXCEL_CELL_UTF16
-          ) {
-            throw new DomainError(
-              409,
-              `${line.item_code}: identifiers exceed Excel cell limit`,
-            );
-          }
-          identifiers.push('-');
-          quantities.push(pendingStr);
-        }
         serialBatchNumbers = identifiers.join(';');
         batchQuantities = quantities.join(';');
         break;
@@ -191,42 +181,10 @@ export function buildExportRows(lines: StockCountLine[]): StockExportRow[] {
             `${line.item_code}: serial entries do not equal physical count`,
           );
         }
-        if (pendingMicros % STOCK_MICRO_SCALE !== 0n) {
-          throw new DomainError(
-            409,
-            `${line.item_code}: serial pending issue is not whole`,
-          );
-        }
         serialActive = 'YA';
-        const pendingUnits = pendingMicros / STOCK_MICRO_SCALE;
-        let totalUnits = BigInt(joinedUtf16Len(identifiers));
-        if (pendingUnits > 0n) {
-          if (identifiers.length > 0) {
-            totalUnits += 1n;
-          }
-          totalUnits += 2n * pendingUnits - 1n;
-        }
-        if (totalUnits > BigInt(MAX_EXCEL_CELL_UTF16)) {
-          throw new DomainError(
-            409,
-            `${line.item_code}: identifiers exceed Excel cell limit`,
-          );
-        }
-        for (let i = 0n; i < pendingUnits; i++) {
-          identifiers.push('-');
-        }
         serialBatchNumbers = identifiers.join(';');
         break;
       }
-
-      case 'unknown':
-        if (physicalMicros !== 0n || pendingMicros !== 0n || identifiers.length !== 0) {
-          throw new DomainError(
-            409,
-            `${line.item_code}: positive count requires tracking classification`,
-          );
-        }
-        break;
 
       default:
         throw new DomainError(409, `${line.item_code}: invalid tracking type`);
@@ -241,6 +199,7 @@ export function buildExportRows(lines: StockCountLine[]): StockExportRow[] {
         `${line.item_code}: identifiers exceed Excel cell limit`,
       );
     }
+    if (!forExport) continue;
 
     rows.push([
       line.item_name,
@@ -255,4 +214,12 @@ export function buildExportRows(lines: StockCountLine[]): StockExportRow[] {
   }
 
   return rows;
+}
+
+export function validateStockCompletion(lines: StockCountLine[]): void {
+  processLines(lines, false);
+}
+
+export function buildExportRows(lines: StockCountLine[]): StockExportRow[] {
+  return processLines(lines, true);
 }

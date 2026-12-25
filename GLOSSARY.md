@@ -9,15 +9,33 @@ The user docs carry an English and an Indonesian copy of these terms in `docs/sr
 ### Stock Opname
 
 **Stock Opname**:
-A physical count of the goods in a warehouse, compared against the quantities the books say should be there.
+A physical count of goods in a warehouse, reconciled with goods that have already departed but remain in the books, to establish the correct stock balance for Accurate.
 _Avoid_: Stock count, stocktake, inventory count
 
 **Opname Session**:
 One Stock Opname of exactly one warehouse, taken against a single Snapshot.
 _Avoid_: Count session, audit
 
+**Session Independence**:
+Each **Opname Session** starts from its own **Snapshot** and does not inherit counting decisions or tracking records from a previous session. The shared item catalog is for item lookup and printing.
+
+**Submitted Session**:
+An **Opname Session** awaiting verification, with its counts and recorded dispatches locked against editing.
+
+**Verified Session**:
+An **Opname Session** whose reconciliation has been accepted by an authorized reviewer. Its records remain locked unless the session is returned to counting.
+
+**Accurate Import**:
+The workbook for entering a verified revision's reconciled stock into Accurate. It contains no Expiration Dates and does not prove that Accurate processed the result.
+
+**Reconciliation Report**:
+The review workbook for a verified revision, including physical counts, dispatch evidence, tracking provenance and unresolved export blockers. It is not an Accurate import file.
+
 **Session Creator**:
 The user who imports the **Snapshot** that starts an **Opname Session**; transferring the Counting Lock does not change the creator.
+
+**Session Contributor**:
+A user who creates an **Opname Session** or contributes to its counting, tracking, or dispatch records. Verifying one's own contributed session requires self-approval authority.
 
 **Counting Lock**:
 Control of edits to an active **Opname Session**, held by one operator and browser at a time. Its holder is not necessarily the **Session Creator**.
@@ -25,6 +43,9 @@ Control of edits to an active **Opname Session**, held by one operator and brows
 **Snapshot**:
 The expected quantity of every item in a warehouse at a point in time, imported from a file to start an Opname Session.
 _Avoid_: Baseline, stock file
+
+**Tracking Reference**:
+The Lot Numbers, Serial Numbers, quantities and available Expiration Dates recorded in Accurate at the **Snapshot** cutoff. These are accounting references for the current session, not observations of physical stock.
 
 **Opname Line**:
 One item within an Opname Session, holding its expected quantity from the Snapshot and the quantity counted so far.
@@ -35,22 +56,44 @@ A single scan that adds to an Opname Line's counted quantity.
 _Avoid_: Count, tap
 
 **Blind Mode**:
-An Opname Session setting that hides each Opname Line's expected quantity from the people counting, so the count is not influenced by what the books say.
+An **Opname Session** setting that hides each **Opname Line**'s expected quantity and **Tracking Reference** from the people counting, so the physical count is not influenced by what the books say.
 _Avoid_: Hidden mode
 
 **Pending Dispatch**:
-A quantity of an item that has physically left the warehouse on an approved delivery order the books have not yet posted, so it still counts as stock in the Opname Session.
+A quantity of an item that has physically left the warehouse with a **Delivery Receipt** but has not yet been recorded as an outgoing transaction in Accurate. It may be recorded for any **Tracking Type**; its individual Lot Numbers, Serial Numbers and Expiration Dates are optional.
 _Avoid_: Pending issue, outbound dispatch, approved dispatch
+
+**Verified Pending Dispatch**:
+A **Pending Dispatch** whose receipt and quantity have been accepted as part of verification of its **Opname Session**.
+
+**Physical Quantity**:
+The quantity of an item physically present in the warehouse during an **Opname Session**, regardless of whether its tracking information was recorded.
+
+**Fully Dispatched**:
+An item with no physical stock recorded whose expected quantity is entirely accounted for by verified **Pending Dispatches**.
+
+**Reconciled Quantity**:
+The **Physical Quantity** plus the quantities from **Verified Pending Dispatches** for the item; the stock balance intended for Accurate.
+
+**Quantity Variance**:
+The difference between an item's **Reconciled Quantity** and its expected quantity in the **Snapshot**. A nonzero variance may be a legitimate inventory difference rather than an incorrect count.
+
+**Delivery Receipt**:
+Paperwork documenting goods sent to a customer, including urgent deliveries made before the corresponding transaction is entered in Accurate.
+_Avoid_: Delivery order (when referring to the receipt alone)
 
 ### Tracking
 
 **Tracking Type**:
-How an item's units are told apart physically: None, Lot, or Serial, or Unclassified until someone chooses. It belongs to the item, not to its category, so a medical device may be Lot-tracked.
+How an item's units are told apart physically: None, Lot, or Serial, or Unclassified until established. The classification for an **Opname Session** is independent of classifications in prior sessions.
 _Avoid_: Tracking classification
 
 **Lot Number**:
 The number of a production batch, shared by every unit made in it; typical for consumables.
 _Avoid_: Batch, batch number
+
+**Expiration Date**:
+The date after which an item is no longer valid for use according to its manufacturer; recorded with tracking information for items that have an expiration date.
 
 **Serial Number**:
 A number that identifies exactly one unit; typical for medical devices.

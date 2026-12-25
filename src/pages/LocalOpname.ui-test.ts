@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createComponent } from 'solid-js';
+import { createComponent, createSignal, flush } from 'solid-js';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@solidjs/testing-library';
 import type { CountingStep as CountingStepComponent } from './opname/CountingStep';
 import type { TrackingStep as TrackingStepComponent } from './opname/TrackingStep';
+import type { ReferenceReview as ReferenceReviewComponent } from './opname/ReferenceReview';
 import ConsoleLanding from '~/routes/index';
 
 const state = vi.hoisted(() => ({
@@ -11,8 +12,22 @@ const state = vi.hoisted(() => ({
   creator: 'OWNER@example.com',
   email: 'owner@example.com',
   lockOwner: false,
-  status: 'active' as 'active' | 'completed',
+  status: 'active' as 'active' | 'submitted' | 'verified' | 'completed',
+  lines: [] as Array<{ id: number; item_code: string; item_name: string; unit: string; tracking_type: 'unknown' | 'lot'; counted_qty: string; expected_qty: string; variance: string; tracking_entries: Array<{ identifier: string; quantity: string }>; pending_issues: Array<{ reference: string; quantity: string; approved_by: string; approved_at: string }> }>,
   remove: vi.fn(),
+  submit: vi.fn(),
+  reconcile: vi.fn(),
+  replaceTracking: vi.fn(),
+  verify: vi.fn(),
+  returnSession: vi.fn(),
+  reference: vi.fn(),
+  readiness: vi.fn(),
+  exportHistory: vi.fn(),
+  exportRows: vi.fn(),
+  recordExport: vi.fn(),
+  report: vi.fn(),
+  recordReport: vi.fn(),
+  referenceReuse: vi.fn(),
   navigate: vi.fn(),
   toastError: vi.fn(),
 }));
@@ -25,24 +40,50 @@ vi.mock('~/auth', () => ({
     hasAnyPermission: (...permissions: string[]) => permissions.some((permission) => state.permissions.has(permission)),
   }),
 }));
-vi.mock('~/i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }));
+vi.mock('~/i18n', () => ({ useI18n: () => ({ t: (key: string) => key, locale: () => 'en' }) }));
 vi.mock('~/stores/barcodeWorkspace', () => ({ useBarcodeWorkspace: () => ({ queueSummary: () => ({ rowCount: 0 }) }) }));
 vi.mock('~/components/ui/toast', () => ({ toast: { success: vi.fn(), warning: vi.fn(), error: state.toastError, info: vi.fn() } }));
 vi.mock('~/lib/stock-functions', () => ({
   listStockSessions: vi.fn(async () => ({ ok: true, data: { items: [], has_more: false } })),
-  getStockSession: vi.fn(async () => ({ ok: true, data: { id: 1, warehouse_name: 'Warehouse', status: state.status, created_by: state.creator, locked_by: 'Other', is_lock_owner: state.lockOwner, revision: 1, source_filename: 'stock.xlsx', lines: [] } })),
+  getStockSession: vi.fn(async (id: number) => ({ ok: true, data: { id, warehouse_name: id === 1 ? 'Warehouse' : 'Warehouse 2', status: state.status, created_by: state.creator, locked_by: 'Other', is_lock_owner: state.lockOwner, can_review: true, revision: 1, source_filename: 'stock.xlsx', lines: state.lines } })),
+  getStockReconciliationSession: state.reconcile,
+  submitStockSession: state.submit,
+  verifyStockSession: state.verify,
+  returnStockSession: state.returnSession,
+  replaceStockTrackingEntries: state.replaceTracking,
+  getStockReferenceReview: state.reference,
+  getStockExportReadiness: state.readiness,
+  getStockExportHistory: state.exportHistory,
+  getStockExportRows: state.exportRows,
+  getStockReconciliationReport: state.report,
+  recordStockExport: state.recordExport,
+  recordStockReconciliationReport: state.recordReport,
+  setStockReferenceReuse: state.referenceReuse,
   deleteStockSession: state.remove,
 }));
 vi.mock('./opname/SessionStep', () => ({
   SessionStep: (props: { onSelectSession: (id: number) => void }) => {
-    const button = document.createElement('button');
-    button.textContent = 'Open session';
-    button.addEventListener('click', () => props.onSelectSession(1));
-    return button;
+    const container = document.createElement('div');
+    for (const id of [1, 2]) {
+      const button = document.createElement('button');
+      button.textContent = id === 1 ? 'Open session' : 'Open session 2';
+      button.addEventListener('click', () => props.onSelectSession(id));
+      container.appendChild(button);
+    }
+    return container;
   },
 }));
-vi.mock('./opname/CountingStep', () => ({ CountingStep: () => null }));
-vi.mock('./opname/TrackingStep', () => ({ TrackingStep: () => null }));
+vi.mock('./opname/TrackingStep', () => ({ TrackingStep: (props: { onSubmit: () => void; onVerify: () => void; onReturn: (edit: boolean) => void; onSaveTrackingEntries: (line: typeof state.lines[number], entries: { identifier: string; quantity: string }[], expected: []) => void }) => {
+  const container = document.createElement('div');
+  const submit = document.createElement('button'); submit.textContent = 'Trigger submit'; submit.addEventListener('click', () => props.onSubmit());
+  const verify = document.createElement('button'); verify.textContent = 'Trigger verify'; verify.addEventListener('click', () => props.onVerify());
+  const returned = document.createElement('button'); returned.textContent = 'Trigger return'; returned.addEventListener('click', () => props.onReturn(false));
+  const save = document.createElement('button'); save.textContent = 'Save lot'; save.addEventListener('click', () => props.onSaveTrackingEntries(state.lines[0], [{ identifier: 'LOT-1', quantity: '1' }], []));
+  container.appendChild(save);
+  container.appendChild(submit); container.appendChild(verify); container.appendChild(returned);
+  return container;
+} }));
+vi.mock('./opname/ReferenceReview', () => ({ ReferenceReview: () => null }));
 
 import { LocalOpname } from './LocalOpname';
 
@@ -53,16 +94,345 @@ async function openSession() {
 }
 
 beforeEach(() => {
+  Object.defineProperty(window, 'matchMedia', { configurable: true, value: () => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }) });
   state.permissions = new Set(['opname:read', 'opname:write', 'opname:review']);
   state.creator = 'OWNER@example.com';
   state.email = 'owner@example.com';
   state.lockOwner = false;
   state.status = 'active';
+  state.lines = [];
   state.navigate.mockReset();
   state.toastError.mockReset();
   state.remove.mockReset().mockResolvedValue({ ok: true, data: undefined });
+  state.submit.mockReset();
+  state.verify.mockReset();
+  state.returnSession.mockReset();
+  state.replaceTracking.mockReset();
+  state.reconcile.mockReset().mockImplementation(async (id: number) => ({ ok: true, data: { id, warehouse_name: id === 1 ? 'Warehouse' : 'Warehouse 2', status: state.status, created_by: state.creator, locked_by: 'Other', is_lock_owner: state.lockOwner, can_review: true, revision: 1, snapshot_nonce: 'nonce-1', source_filename: 'stock.xlsx', lines: state.lines } }));
+  state.reference.mockReset();
+  state.readiness.mockReset().mockResolvedValue({ ok: true, data: { revision: 1, verified_revision: null, snapshot_nonce: 'nonce-1', ready: false, lines: [] } });
+  state.exportHistory.mockReset().mockResolvedValue({ ok: true, data: [] });
+  state.exportRows.mockReset();
+  state.recordExport.mockReset();
+  state.report.mockReset();
+  state.recordReport.mockReset();
+  state.referenceReuse.mockReset();
 });
 afterEach(cleanup);
+
+describe('lifecycle concurrency', () => {
+  it('saves ordinary tracking and returns without a reason over the JSON-only transport', async () => {
+    state.lockOwner = true;
+    state.lines = [{ id: 1, item_code: 'ITEM', item_name: 'Item', unit: 'PCS', tracking_type: 'lot', counted_qty: '1', expected_qty: '1', variance: '0', tracking_entries: [], pending_issues: [] }];
+    const requireJson = (args: unknown[]) => {
+      if (args.includes(undefined)) throw new Error('Undefined positional argument');
+    };
+    state.replaceTracking.mockImplementation((...args) => {
+      requireJson(args);
+      return { ok: true, data: { ...state.lines[0], tracking_entries: args[3] } };
+    });
+    await openSession();
+    fireEvent.click(within(screen.getByRole('navigation')).getByText('localCount.step3Title'));
+    fireEvent.click(await screen.findByText('Save lot'));
+    await waitFor(() => expect(state.replaceTracking).toHaveBeenCalledOnce());
+    expect(state.toastError).not.toHaveBeenCalled();
+    cleanup();
+    state.status = 'submitted';
+    state.returnSession.mockImplementation((...args) => {
+      requireJson(args);
+      state.status = 'active';
+      return { ok: true, data: { session: { id: 1, warehouse_name: 'Warehouse', created_by: state.creator, status: 'active', revision: 2, lines: state.lines } } };
+    });
+    await openSession();
+    fireEvent.click(await screen.findByText('Trigger return'));
+    await waitFor(() => expect(state.returnSession).toHaveBeenCalledOnce());
+    expect(state.toastError).not.toHaveBeenCalled();
+  });
+  it('downloads the generated workbook only after recording its verified snapshot', async () => {
+    state.status = 'verified';
+    state.permissions.add('opname:export');
+    state.readiness.mockResolvedValue({ ok: true, data: { revision: 1, verified_revision: 1, snapshot_nonce: 'nonce-1', ready: true, lines: [] } });
+    state.exportRows.mockResolvedValue({ ok: true, data: { filename: 'accurate.xlsx', rows: [['Item', '001', 'PCS', '0', 'TIDAK', '', '', '']] } });
+    state.recordExport.mockResolvedValue({ ok: true, data: true });
+    const createUrl = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:workbook');
+    const revokeUrl = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    try {
+      await openSession();
+      fireEvent.click(await screen.findByText('localCount.downloadAccurate'));
+      await waitFor(() => expect(click).toHaveBeenCalledOnce());
+      expect(state.exportRows).toHaveBeenCalledWith(1, 1, 'nonce-1');
+      expect(state.recordExport).toHaveBeenCalledWith(1, 1, 'nonce-1');
+      expect(state.recordExport.mock.invocationCallOrder[0]).toBeLessThan(click.mock.invocationCallOrder[0]);
+      expect(createUrl).toHaveBeenCalledWith(expect.any(Blob));
+    } finally { createUrl.mockRestore(); revokeUrl.mockRestore(); click.mockRestore(); }
+  });
+  it('downloads a reconciliation report even when Accurate Import is blocked', async () => {
+    state.status = 'verified';
+    state.permissions.add('opname:export');
+    state.readiness.mockResolvedValue({ ok: true, data: { revision: 1, verified_revision: 1, snapshot_nonce: 'nonce-1', ready: false, lines: [] } });
+    state.report.mockResolvedValue({ ok: true, data: { filename: 'reconciliation.xlsx', revision: 1, snapshot_nonce: 'nonce-1', metadata: { warehouse_name: 'Warehouse', cutoff: '2026-01-01', source_filename: 'stock.xlsx', revision: 1, verified_by: 'reviewer', verified_at: '2026-01-01' }, rows: [] } });
+    state.recordReport.mockResolvedValue({ ok: true, data: true });
+    const createUrl = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:report');
+    const revokeUrl = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    try {
+      await openSession();
+      fireEvent.click(within(screen.getByRole('navigation')).getByText('localCount.step3Title'));
+      expect(screen.getByText('localCount.downloadAccurate')).toBeDisabled();
+      fireEvent.click(await screen.findByText('localCount.downloadReconciliationReport'));
+      await waitFor(() => expect(click).toHaveBeenCalledOnce());
+      expect(state.report).toHaveBeenCalledWith(1, 1, 'nonce-1');
+      expect(state.recordReport).toHaveBeenCalledWith(1, 1, 'nonce-1');
+      expect(state.recordReport.mock.invocationCallOrder[0]).toBeLessThan(click.mock.invocationCallOrder[0]);
+    } finally { createUrl.mockRestore(); revokeUrl.mockRestore(); click.mockRestore(); }
+  });
+  it('shows itemized tracking blockers separately from verification', async () => {
+    state.status = 'verified';
+    state.lines = [{ id: 11, item_code: 'ITEM', item_name: 'Item', unit: 'pcs', tracking_type: 'unknown', counted_qty: '1', expected_qty: '1', variance: '0', tracking_entries: [], pending_issues: [] }];
+    state.readiness.mockResolvedValue({ ok: true, data: { revision: 1, verified_revision: 1, ready: false, lines: [{ line_id: 11, item_code: 'ITEM', item_name: 'Item', reference_total: null, reference_confirmed: false, allocations: [], blockers: ['Tracking Type is unclassified'], warnings: [] }] } });
+    await openSession();
+    expect(await screen.findByText('localCount.verifiedTrackingIncomplete')).toBeInTheDocument();
+    expect(screen.getByText(/Tracking Type is unclassified/)).toBeInTheDocument();
+  });
+  it('confirms reference reuse and its unit only in an editable locked session', async () => {
+    state.lockOwner = true;
+    state.lines = [{ id: 11, item_code: 'ITEM', item_name: 'Item', unit: 'pcs', tracking_type: 'lot', counted_qty: '1', expected_qty: '1', variance: '0', tracking_entries: [], pending_issues: [] }];
+    const line = { line_id: 11, item_code: 'ITEM', item_name: 'Item', reference_total: '1', reference_confirmed: false, allocations: [], blockers: ['Physical identifiers do not cover Physical Quantity'], warnings: [] };
+    const confirmed = { ok: true, data: { revision: 1, verified_revision: null, snapshot_nonce: 'nonce-1', ready: false, lines: [{ ...line, reference_confirmed: true, confirmed_by: 'owner@example.com', blockers: [], allocations: [{ identifier: 'LOT-1', quantity: '1', provenance: 'reference' }] }] } };
+    state.readiness.mockResolvedValueOnce({ ok: true, data: { revision: 1, verified_revision: null, snapshot_nonce: 'nonce-1', ready: false, lines: [line] } }).mockResolvedValue(confirmed);
+    state.referenceReuse.mockResolvedValue(confirmed);
+    await openSession();
+    fireEvent.click(within(screen.getByRole('navigation')).getByText('localCount.step3Title'));
+    fireEvent.click(await screen.findByText('localCount.confirmReferenceUnit'));
+    await screen.findByText('localCount.referenceConfirmed');
+    expect(state.referenceReuse).toHaveBeenCalledWith(1, 11, '', true, 'pcs', 'nonce-1');
+    expect(screen.getByText(/LOT-1/)).toBeInTheDocument();
+  });
+  it('refreshes changed evidence after a conflict without repeating the decision', async () => {
+    state.lockOwner = true;
+    state.lines = [{ id: 11, item_code: 'ITEM', item_name: 'Item', unit: 'pcs', tracking_type: 'lot', counted_qty: '1', expected_qty: '1', variance: '0', tracking_entries: [], pending_issues: [] }];
+    let nonce = 'nonce-1';
+    state.reconcile.mockImplementation(async (id: number) => ({ ok: true, data: { id, warehouse_name: 'Warehouse', status: 'active', created_by: state.creator, locked_by: state.email, is_lock_owner: true, can_review: true, revision: 1, snapshot_nonce: nonce, source_filename: 'stock.xlsx', lines: state.lines } }));
+    state.readiness.mockImplementation(async () => ({ ok: true, data: { revision: 1, verified_revision: null, snapshot_nonce: nonce, ready: false, lines: [{ line_id: 11, item_code: 'ITEM', item_name: 'Item', reference_total: '1', reference_confirmed: false, allocations: [], blockers: [], warnings: [] }] } }));
+    state.referenceReuse.mockImplementation(async () => { nonce = 'nonce-2'; return { ok: false, status: 409, message: 'Session changed' }; });
+    await openSession();
+    fireEvent.click(within(screen.getByRole('navigation')).getByText('localCount.step3Title'));
+    fireEvent.click(await screen.findByText('localCount.confirmReferenceUnit'));
+    await screen.findByText('localCount.referenceEvidenceChanged');
+    expect(state.referenceReuse).toHaveBeenCalledTimes(1);
+    expect(state.referenceReuse).toHaveBeenCalledWith(1, 11, '', true, 'pcs', 'nonce-1');
+    expect(state.reconcile.mock.calls.length).toBeGreaterThanOrEqual(2);
+  });
+  it('disables confirmation when the displayed session and readiness have different snapshots', async () => {
+    state.lockOwner = true;
+    state.lines = [{ id: 11, item_code: 'ITEM', item_name: 'Item', unit: 'pcs', tracking_type: 'lot', counted_qty: '1', expected_qty: '1', variance: '0', tracking_entries: [], pending_issues: [] }];
+    state.readiness.mockResolvedValue({ ok: true, data: { revision: 1, verified_revision: null, snapshot_nonce: 'nonce-2', ready: false, lines: [{ line_id: 11, item_code: 'ITEM', item_name: 'Item', reference_total: '1', reference_confirmed: false, allocations: [], blockers: [], warnings: [] }] } });
+    await openSession();
+    fireEvent.click(within(screen.getByRole('navigation')).getByText('localCount.step3Title'));
+    const confirm = await screen.findByText('localCount.confirmReferenceUnit');
+    expect(confirm).toBeDisabled();
+    expect(screen.getByText('localCount.refreshReadiness')).toBeInTheDocument();
+    expect(state.referenceReuse).not.toHaveBeenCalled();
+  });
+  it('submits the visible revision once and does not replace a newly selected session when it resolves', async () => {
+    state.lockOwner = true;
+    const { promise, resolve } = Promise.withResolvers<unknown>();
+    state.submit.mockReturnValue(promise);
+    await openSession();
+    fireEvent.click(within(screen.getByRole('navigation')).getByText('localCount.step3Title'));
+    await screen.findByText('Trigger submit');
+    const readsBeforeSubmit = state.reconcile.mock.calls.length;
+    fireEvent.click(screen.getByText('Trigger submit'));
+    fireEvent.click(screen.getByText('Trigger submit'));
+    expect(state.submit).toHaveBeenCalledTimes(1);
+    expect(state.submit).toHaveBeenCalledWith(1, '', 1);
+    expect(state.reconcile).toHaveBeenCalledTimes(readsBeforeSubmit);
+    fireEvent.click(screen.getByText('localCount.step1Title'));
+    fireEvent.click(await screen.findByText('Open session 2'));
+    await screen.findByText('Warehouse 2');
+    resolve({ ok: true, data: { id: 1, status: 'submitted', revision: 1 } });
+    await promise;
+    await Promise.resolve();
+    await waitFor(() => expect(screen.getByText('Warehouse 2')).toBeInTheDocument());
+    expect(screen.queryByText('Warehouse')).not.toBeInTheDocument();
+  });
+  it('prevents return and duplicate verification while verification is in flight', async () => {
+    state.status = 'submitted';
+    const { promise, resolve } = Promise.withResolvers<unknown>();
+    state.verify.mockReturnValue(promise);
+    await openSession();
+    await screen.findByText('Trigger verify');
+    fireEvent.click(screen.getByText('Trigger verify'));
+    fireEvent.click(screen.getByText('Trigger verify'));
+    fireEvent.click(screen.getByText('Trigger return'));
+    expect(state.verify).toHaveBeenCalledTimes(1);
+    expect(state.returnSession).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByText('localCount.step1Title'));
+    fireEvent.click(await screen.findByText('Open session 2'));
+    await screen.findByText('Warehouse 2');
+    resolve({ ok: true, data: { id: 1, status: 'verified', revision: 1 } });
+    await promise;
+    await Promise.resolve();
+    expect(screen.getByText('Warehouse 2')).toBeInTheDocument();
+  });
+});
+describe('reference review isolation', () => {
+  it('ignores a delayed response from the previous session', async () => {
+    const { ReferenceReview } = await vi.importActual<{ ReferenceReview: typeof ReferenceReviewComponent }>('./opname/ReferenceReview');
+    const first = Promise.withResolvers<unknown>();
+    const second = Promise.withResolvers<unknown>();
+    state.reference.mockImplementation((id: number) => id === 1 ? first.promise : second.promise);
+    const [id, setId] = createSignal(1);
+    const onIssues = vi.fn();
+    render(() => createComponent(ReferenceReview, { get sessionId() { return id(); }, onIssues }));
+    await waitFor(() => expect(state.reference).toHaveBeenCalledWith(1));
+    setId(2);
+    flush();
+    await waitFor(() => expect(state.reference).toHaveBeenCalledWith(2));
+    second.resolve({ ok: true, data: { comparisons: [], provenance: [] } });
+    await waitFor(() => expect(onIssues).toHaveBeenCalledWith(2, new Set()));
+    first.resolve({ ok: true, data: { comparisons: [{ itemCode: 'OLD', issues: ['mismatch'] }], provenance: [] } });
+    await first.promise;
+    await Promise.resolve();
+    expect(onIssues).not.toHaveBeenCalledWith(1, new Set(['OLD']));
+    expect(screen.queryByText('OLD')).not.toBeInTheDocument();
+  });
+});
+describe('review and safe export', () => {
+  it('submits incomplete counting but blocks an undrained queue', async () => {
+    const { TrackingStep } = await vi.importActual<{ TrackingStep: typeof TrackingStepComponent }>('./opname/TrackingStep');
+    Object.defineProperty(window, 'matchMedia', { configurable: true, value: () => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }) });
+    const submit = vi.fn();
+    const props = {
+      session: { id: 1, status: 'active', is_lock_owner: true, blind_mode: false },
+      lines: [{ id: 1, item_code: 'ZERO', item_name: 'Zero item', unit: 'pcs', tracking_type: 'unknown', counted_qty: null, expected_qty: '1', variance: null, tracking_entries: [], pending_issues: [] }],
+      canWrite: true, canReview: false, canTakeOver: false, canExport: true, submitBlocked: true, referenceIssueCodes: new Set(), selectedLineId: null, onSubmit: submit,
+    };
+    render(() => createComponent(TrackingStep as never, props as never));
+    expect(screen.queryByText('localCount.download')).not.toBeInTheDocument();
+    expect(screen.getByText('localCount.submitForReview')).toBeDisabled();
+    cleanup();
+    props.submitBlocked = false;
+    render(() => createComponent(TrackingStep as never, props as never));
+    fireEvent.click(screen.getByText('localCount.submitForReview'));
+    expect(submit).toHaveBeenCalledOnce();
+  });
+  it('shows authorized return actions and blocks verification only on unresolved quantities', async () => {
+    const { TrackingStep } = await vi.importActual<{ TrackingStep: typeof TrackingStepComponent }>('./opname/TrackingStep');
+    Object.defineProperty(window, 'matchMedia', { configurable: true, value: () => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }) });
+    const returned = vi.fn().mockResolvedValue(true);
+    const props = { session: { id: 1, status: 'submitted', is_lock_owner: false }, lines: [{ id: 1, item_code: 'ITEM', item_name: 'Item', unit: 'pcs', tracking_type: 'unknown', counted_qty: null, expected_qty: '2', quantity_status: 'missing_count', tracking_entries: [], pending_issues: [] }], canWrite: false, canReview: true, canTakeOver: false, canExport: false, referenceIssueCodes: new Set(), selectedLineId: null, onReturn: returned };
+    render(() => createComponent(TrackingStep as never, props as never));
+    expect(screen.getByText('localCount.verifySession')).toBeDisabled();
+    expect(screen.queryByText('localCount.returnAndEdit')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByText('localCount.returnForCorrection'));
+    fireEvent.input(await screen.findByLabelText('localCount.returnReason'), { target: { value: 'Correct receipt' } });
+    flush();
+    fireEvent.click(within(screen.getByRole('alertdialog')).getByText('common.confirm'));
+    expect(returned).toHaveBeenCalledWith(false, 'Correct receipt', undefined);
+  });
+  it('does not display unsubmitted tracking drafts after the session freezes', async () => {
+    const { TrackingStep } = await vi.importActual<{ TrackingStep: typeof TrackingStepComponent }>('./opname/TrackingStep');
+    Object.defineProperty(window, 'matchMedia', { configurable: true, value: () => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }) });
+    const [status, setStatus] = createSignal<'active' | 'submitted'>('active');
+    const props = {
+      get session() { return { id: 1, revision: 1, status: status(), is_lock_owner: true, blind_mode: false }; },
+      lines: [{ id: 1, item_code: 'ITEM', item_name: 'Item', unit: 'pcs', tracking_type: 'lot', counted_qty: '1', expected_qty: '1', variance: '0', tracking_entries: [], pending_issues: [] }],
+      canWrite: true, canReview: false, canTakeOver: false, canExport: false, submitBlocked: false, referenceIssueCodes: new Set(), selectedLineId: 1,
+      onSaveTrackingEntries: vi.fn(), onValidationError: vi.fn(),
+    };
+    render(() => createComponent(TrackingStep as never, props as never));
+    await waitFor(() => expect(screen.getByText('localCount.noIdentifiersYet')).toBeInTheDocument());
+    fireEvent.input(screen.getByPlaceholderText('localCount.identifierPlaceholder'), { target: { value: 'DRAFT-1' } });
+    fireEvent.click(screen.getAllByRole('button', { name: 'localCount.addEntry' })[0]);
+    flush();
+    setStatus('submitted');
+    flush();
+    expect(screen.queryByText('DRAFT-1')).not.toBeInTheDocument();
+  });
+  it('warns before returning a revision with a generated Accurate workbook and allows cancellation', async () => {
+    const { TrackingStep } = await vi.importActual<{ TrackingStep: typeof TrackingStepComponent }>('./opname/TrackingStep');
+    Object.defineProperty(window, 'matchMedia', { configurable: true, value: () => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }) });
+    state.exportHistory.mockResolvedValue({ ok: true, data: [{ id: 7, revision: 3, output_type: 'accurate_import', actor: 'reviewer', created_at: '2026-01-01' }] });
+    const returned = vi.fn().mockResolvedValue(true);
+    const props = { session: { id: 1, revision: 3, status: 'verified', is_lock_owner: false }, lines: [], canWrite: false, canReview: true, canTakeOver: false, canExport: false, referenceIssueCodes: new Set(), selectedLineId: null, onReturn: returned };
+    render(() => createComponent(TrackingStep as never, props as never));
+    fireEvent.click(screen.getByText('localCount.returnForCorrection'));
+    expect(await screen.findByText('localCount.exportReturnWarning')).toBeInTheDocument();
+    fireEvent.click(within(screen.getByRole('alertdialog')).getByText('common.cancel'));
+    expect(returned).not.toHaveBeenCalled();
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
+    fireEvent.click(screen.getByText('localCount.returnForCorrection'));
+    expect(await screen.findByText('localCount.exportReturnWarning')).toBeInTheDocument();
+    fireEvent.click(within(screen.getByRole('alertdialog')).getByText('common.confirm'));
+    await waitFor(() => expect(returned).toHaveBeenCalledWith(false, undefined, 7));
+  });
+  it('includes matched receipts and reference issues in Needs Review and filters them independently', async () => {
+    const { TrackingStep } = await vi.importActual<{ TrackingStep: typeof TrackingStepComponent }>('./opname/TrackingStep');
+    Object.defineProperty(window, 'matchMedia', { configurable: true, value: () => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }) });
+    const line = (id: number, code: string) => ({ id, item_code: code, item_name: code, unit: 'pcs', tracking_type: 'none', counted_qty: '1', expected_qty: '1', variance: '0', quantity_status: 'matched', tracking_entries: [], pending_issues: [] });
+    const receipt = { ...line(2, 'RECEIPT'), quantity_status: 'reconciled_by_dispatch', pending_issues: [{ reference: 'SJ', quantity: '1', recipient: 'Clinic', tracking_entries: [] }] };
+    const props = { session: { id: 1, status: 'submitted', is_lock_owner: false }, lines: [line(1, 'MATCHED'), receipt, line(3, 'REFERENCE')], canWrite: false, canReview: false, canTakeOver: false, canExport: false, referenceIssueCodes: new Set(['REFERENCE']), submitBlocked: false, selectedLineId: 1 };
+    render(() => createComponent(TrackingStep as never, props as never));
+    expect(screen.getByRole('button', { name: /RECEIPT/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /REFERENCE/ })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /MATCHED/ })).not.toBeInTheDocument();
+    expect(screen.queryByText('MATCHED')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByText('localCount.reviewFilter_dispatches'));
+    flush();
+    expect(screen.getByRole('button', { name: /RECEIPT/ })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /REFERENCE/ })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByText('localCount.reviewFilter_discrepancies'));
+    flush();
+    expect(screen.getByRole('button', { name: /REFERENCE/ })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /RECEIPT/ })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByText('localCount.reviewFilter_all'));
+    flush();
+    expect(screen.getByRole('button', { name: /MATCHED/ })).toBeInTheDocument();
+  });
+  it('lets counting staff enter a receipt for an uncounted unclassified item', async () => {
+    const { TrackingStep } = await vi.importActual<{ TrackingStep: typeof TrackingStepComponent }>('./opname/TrackingStep');
+    Object.defineProperty(window, 'matchMedia', { configurable: true, value: () => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }) });
+    const save = vi.fn().mockResolvedValue(true);
+    const props = {
+      session: { id: 1, status: 'active', is_lock_owner: true, blind_mode: false },
+      lines: [{ id: 1, item_code: 'ITEM', item_name: 'Item', unit: 'pcs', tracking_type: 'unknown', counted_qty: null, expected_qty: '1', variance: null, tracking_entries: [], pending_issues: [] }],
+      canWrite: true, canReview: false, canTakeOver: false, canExport: false, submitBlocked: false, referenceIssueCodes: new Set(),
+      selectedLineId: 1, onSavePendingIssues: save, onValidationError: vi.fn(),
+    };
+    render(() => createComponent(TrackingStep as never, props as never));
+    expect(screen.getByLabelText('localCount.dispatchRecipient')).toBeInTheDocument();
+    fireEvent.input(screen.getByLabelText('localCount.dispatchRefLabel'), { target: { value: 'SJ-01' } });
+    fireEvent.input(screen.getByLabelText('localCount.dispatchRecipient'), { target: { value: 'Clinic' } });
+    fireEvent.input(screen.getByLabelText('localCount.dispatchQuantity'), { target: { value: '2' } });
+    flush();
+    fireEvent.click(screen.getByText('localCount.addEntry'));
+    flush();
+    fireEvent.click(screen.getByRole('button', { name: 'localCount.editDispatch' }));
+    flush();
+    fireEvent.input(screen.getByLabelText('localCount.dispatchQuantity'), { target: { value: '3' } });
+    flush();
+    fireEvent.click(screen.getByText('localCount.applyDispatchEdit'));
+    flush();
+    fireEvent.click(screen.getByText('localCount.savePending'));
+    await waitFor(() => expect(save).toHaveBeenCalledWith(props.lines[0], [expect.objectContaining({ reference: 'SJ-01', quantity: '3', recipient: 'Clinic' })]));
+  });
+  it('shows a proposed fully dispatched quantity separately from missing tracking', async () => {
+    const { TrackingStep } = await vi.importActual<{ TrackingStep: typeof TrackingStepComponent }>('./opname/TrackingStep');
+    Object.defineProperty(window, 'matchMedia', { configurable: true, value: () => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }) });
+    const props = {
+      session: { id: 1, status: 'active', is_lock_owner: true, blind_mode: false },
+      lines: [{ id: 1, item_code: 'ITEM', item_name: 'Item', unit: 'pcs', tracking_type: 'unknown', counted_qty: null, expected_qty: '10', variance: '0', proposed_dispatch_qty: '10', proposed_reconciled_qty: '10', quantity_status: 'fully_dispatched', tracking_entries: [], pending_issues: [{ reference: 'SJ', quantity: '10', recipient: 'Clinic', tracking_entries: [] }] }],
+      canWrite: true, canReview: false, canTakeOver: false, canExport: false, submitBlocked: false, referenceIssueCodes: new Set(), selectedLineId: 1,
+    };
+    render(() => createComponent(TrackingStep as never, props as never));
+    expect(screen.getAllByText('localCount.quantity_fully_dispatched').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('localCount.proposedReconciled').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('localCount.unclassified').length).toBeGreaterThan(0);
+    expect(screen.queryByText('localCount.statusMissingCount')).not.toBeInTheDocument();
+  });
+});
 
 describe('stock session deletion', () => {
   it('requires both confirmations for an unfinished session and respects cancellation', async () => {
@@ -89,15 +459,25 @@ describe('stock session deletion', () => {
     await waitFor(() => expect(state.remove).toHaveBeenCalledWith(1, 'active'));
     await waitFor(() => expect(screen.queryByText('Warehouse')).not.toBeInTheDocument());
   });
+  it('requires two confirmations for a submitted session', async () => {
+    state.status = 'submitted';
+    await openSession();
+    fireEvent.click(screen.getByText('localCount.deleteSession'));
+    expect(await screen.findByText('localCount.deleteUnfinishedTitle')).toBeInTheDocument();
+    fireEvent.click(screen.getByText('localCount.deleteContinue'));
+    await screen.findByText('localCount.deleteConfirmTitle');
+    fireEvent.click(within(screen.getByRole('alertdialog')).getByText('localCount.deleteSession'));
+    await waitFor(() => expect(state.remove).toHaveBeenCalledWith(1, 'submitted'));
+  });
 
-  it('asks only once for a completed session', async () => {
-    state.status = 'completed';
+  it.each(['completed', 'verified'] as const)('asks only once for a %s session', async (status) => {
+    state.status = status;
     await openSession();
     fireEvent.click(screen.getByText('localCount.deleteSession'));
     expect(await screen.findByText('localCount.deleteConfirmTitle')).toBeInTheDocument();
     expect(screen.queryByText('localCount.deleteUnfinishedTitle')).not.toBeInTheDocument();
     fireEvent.click(within(screen.getByRole('alertdialog')).getByText('localCount.deleteSession'));
-    await waitFor(() => expect(state.remove).toHaveBeenCalledWith(1, 'completed'));
+    await waitFor(() => expect(state.remove).toHaveBeenCalledWith(1, status));
   });
 
   it('refreshes after a status conflict and requires a new confirmation', async () => {
@@ -109,7 +489,7 @@ describe('stock session deletion', () => {
     state.remove.mockResolvedValueOnce({ ok: false, status: 409, message: 'Status changed' });
     fireEvent.click(within(screen.getByRole('alertdialog')).getByText('localCount.deleteSession'));
     await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
-    await waitFor(() => expect(screen.getByText('localCount.active')).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText('localCount.lifecycle_active')).toBeInTheDocument());
     expect(state.toastError).toHaveBeenCalledWith(
       'localCount.deleteStatusChanged',
       'localCount.toastErrorTitle',
@@ -192,7 +572,7 @@ describe('step lock notices', () => {
       const props = {
         session, lines: [], canWrite: true, canReview: true, canTakeOver: false,
         canPrint: false, scanQueue: [], scanStopped: false, events: [], selectedLineId: null,
-        canExport: false, isExporting: false,
+        canExport: false, submitBlocked: false, referenceIssueCodes: new Set(),
       };
       Object.defineProperty(window, 'matchMedia', { configurable: true, value: () => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }) });
       const show = () => render(() => createComponent(component as never, props as never));
@@ -209,4 +589,84 @@ describe('step lock notices', () => {
       expect(screen.queryByText('localCount.takeover')).not.toBeInTheDocument();
     },
   );
+});
+
+describe('optional tracking during counting', () => {
+  it('records an identifier and date without requiring tracking for ordinary scanning', async () => {
+    const { CountingStep } = await vi.importActual<{ CountingStep: typeof CountingStepComponent }>('./opname/CountingStep');
+    Object.defineProperty(window, 'matchMedia', { configurable: true, value: () => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }) });
+    const record = vi.fn().mockResolvedValue(true);
+    const scan = vi.fn().mockReturnValue(true);
+    const props = {
+      session: { id: 1, status: 'active', is_lock_owner: true, blind_mode: false },
+      lines: [{ id: 1, item_code: 'ITEM', item_name: 'Item', unit: 'pcs', tracking_type: 'lot', counted_qty: null, expected_qty: '5', variance: null, tracking_entries: [], pending_issues: [] }],
+      canWrite: true, canReview: false, canTakeOver: false, canPrint: false,
+      scanQueue: [], scanStopped: false, events: [], onSubmitScan: scan, onRecordTracking: record,
+    };
+    render(() => createComponent(CountingStep as never, props as never));
+    fireEvent.click(screen.getByText('localCount.captureTracking'));
+    fireEvent.input(await screen.findByLabelText('localCount.colCode'), { target: { value: 'ITEM' } });
+    fireEvent.input(screen.getByLabelText('localCount.identifierLabel'), { target: { value: 'LOT-1' } });
+    fireEvent.input(screen.getByLabelText('localCount.expirationDate'), { target: { value: '2028-05-20' } });
+    await waitFor(() => expect(screen.getByText('localCount.saveTrackingCapture')).toBeEnabled());
+    fireEvent.click(screen.getByText('localCount.saveTrackingCapture'));
+    await waitFor(() => expect(record).toHaveBeenCalledWith(1, { identifier: 'LOT-1', quantity: '1', mode: 'count', expiration_date: '2028-05-20' }));
+    await waitFor(() => expect(screen.getByPlaceholderText('localCount.scan')).toBeEnabled());
+    fireEvent.input(screen.getByPlaceholderText('localCount.scan'), { target: { value: 'ITEM' } });
+    await waitFor(() => expect(screen.getByText('localCount.count')).toBeEnabled());
+    fireEvent.click(screen.getByText('localCount.count'));
+    expect(scan).toHaveBeenCalledWith('ITEM', '1');
+  });
+
+  it('shows missing applicable expiration as an issue on a fully identified item', async () => {
+    const { TrackingStep } = await vi.importActual<{ TrackingStep: typeof TrackingStepComponent }>('./opname/TrackingStep');
+    Object.defineProperty(window, 'matchMedia', { configurable: true, value: () => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }) });
+    const props = {
+      session: { id: 1, status: 'active', is_lock_owner: true, blind_mode: false },
+      lines: [{ id: 1, item_code: 'ITEM', item_name: 'Item', unit: 'pcs', tracking_type: 'lot', expiration_required: true, counted_qty: '1', expected_qty: '1', variance: '0', tracking_entries: [{ identifier: 'LOT', quantity: '1', expiration_date: null }], pending_issues: [] }],
+      canWrite: true, canReview: false, canTakeOver: false, canExport: false, referenceIssueCodes: new Set(), submitBlocked: false, selectedLineId: 1,
+    };
+    render(() => createComponent(TrackingStep as never, props as never));
+    expect((await screen.findAllByText('localCount.expirationMissing')).length).toBeGreaterThan(0);
+    expect(screen.queryAllByText('localCount.statusReady')).toHaveLength(0);
+  });
+
+  it('lets the operator explicitly use complete identifiers as the physical count', async () => {
+    const { TrackingStep } = await vi.importActual<{ TrackingStep: typeof TrackingStepComponent }>('./opname/TrackingStep');
+    Object.defineProperty(window, 'matchMedia', { configurable: true, value: () => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }) });
+    const save = vi.fn().mockResolvedValue(true);
+    const line = { id: 1, item_code: 'ITEM', item_name: 'Item', unit: 'pcs', tracking_type: 'lot', counted_qty: null, expected_qty: '2', variance: null, tracking_entries: [{ identifier: 'LOT', quantity: '2', expiration_date: null }], pending_issues: [] };
+    const props = { session: { id: 1, status: 'active', is_lock_owner: true, blind_mode: false }, lines: [line], canWrite: true, canReview: false, canTakeOver: false, canExport: false, referenceIssueCodes: new Set(), submitBlocked: false, selectedLineId: 1, onSaveTrackingEntries: save };
+    render(() => createComponent(TrackingStep as never, props as never));
+    fireEvent.click(await screen.findByText('localCount.saveAsCompleteTracking'));
+    await waitFor(() => expect(save).toHaveBeenCalledWith(line, line.tracking_entries, line.tracking_entries, { mode: 'derive', expected_count: null }));
+  });
+
+  it('edits date allocations for untracked goods without changing the count', async () => {
+    const { TrackingStep } = await vi.importActual<{ TrackingStep: typeof TrackingStepComponent }>('./opname/TrackingStep');
+    Object.defineProperty(window, 'matchMedia', { configurable: true, value: () => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }) });
+    const save = vi.fn().mockResolvedValue(true);
+    const line = { id: 1, item_code: 'ITEM', item_name: 'Item', unit: 'pcs', tracking_type: 'none', expiration_required: true, counted_qty: '3', expected_qty: '3', variance: '0', tracking_entries: [], expiration_entries: [], pending_issues: [] };
+    const props = { session: { id: 1, status: 'active', is_lock_owner: true, blind_mode: false }, lines: [line], canWrite: true, canReview: false, canTakeOver: false, canExport: false, referenceIssueCodes: new Set(), submitBlocked: false, selectedLineId: 1, onSaveExpirationEntries: save };
+    render(() => createComponent(TrackingStep as never, props as never));
+    fireEvent.input(await screen.findByLabelText('localCount.expirationAllocations'), { target: { value: '2028-01-31,2' } });
+    await waitFor(() => expect(screen.getByLabelText('localCount.expirationAllocations')).toHaveValue('2028-01-31,2'));
+    fireEvent.click(screen.getByText('localCount.saveExpirationAllocations'));
+    await waitFor(() => expect(save).toHaveBeenCalledWith(line, [{ expiration_date: '2028-01-31', quantity: '2' }], []));
+  });
+
+  it('captures expiry during counting for an unclassified item without counting twice', async () => {
+    const { CountingStep } = await vi.importActual<{ CountingStep: typeof CountingStepComponent }>('./opname/CountingStep');
+    Object.defineProperty(window, 'matchMedia', { configurable: true, value: () => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }) });
+    const save = vi.fn().mockResolvedValue(true);
+    const line = { id: 1, item_code: 'ITEM', item_name: 'Item', unit: 'pcs', tracking_type: 'unknown', expiration_required: true, counted_qty: '3', expected_qty: '3', variance: '0', tracking_entries: [], expiration_entries: [], pending_issues: [] };
+    const props = { session: { id: 1, status: 'active', is_lock_owner: true, blind_mode: false }, lines: [line], canWrite: true, canReview: false, canTakeOver: false, canPrint: false, scanQueue: [], scanStopped: false, events: [], onSaveExpirationEntries: save };
+    render(() => createComponent(CountingStep as never, props as never));
+    fireEvent.click(screen.getByText('localCount.captureTracking'));
+    fireEvent.input(await screen.findByLabelText('localCount.colCode'), { target: { value: 'ITEM' } });
+    fireEvent.input(screen.getByLabelText('localCount.expirationDate'), { target: { value: '2028-01-31' } });
+    await waitFor(() => expect(screen.getByText('localCount.saveTrackingCapture')).toBeEnabled());
+    fireEvent.click(screen.getByText('localCount.saveTrackingCapture'));
+    await waitFor(() => expect(save).toHaveBeenCalledWith(line, [{ expiration_date: '2028-01-31', quantity: '1' }], []));
+  });
 });

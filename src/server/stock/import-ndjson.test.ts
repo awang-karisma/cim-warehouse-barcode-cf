@@ -56,6 +56,18 @@ describe('parseStockImport (streamed NDJSON)', () => {
     ]);
   });
 
+  it('accepts native source flags and separate reference entries without making physical counts', async () => {
+    const records = [
+      { warehouse_name: 'A', snapshot_at: '2026-12-23T00:00:00Z', source_filename: 'stock.xlsx' },
+      { item_code: '001', item_name: 'Item', unit: 'PCS', expected_qty: '10', snapshot_tracking_type: 'lot', snapshot_expiration_required: '1' },
+      { kind: 'reference', source_filename: 'reference.xlsx', item_code: '001', item_name: 'Item' },
+      { kind: 'reference_entry', identifier: '0001', quantity: '10', expiration_date: '2027-06-30', source_row: '10' },
+    ];
+    const result = await parseStockImport(chunkedStream([new TextEncoder().encode(records.map((record) => JSON.stringify(record)).join('\n'))]));
+    expect(JSON.parse(result.chunks[0])[0]).toEqual([0, '001', '001', 'Item', 'PCS', '10000000', 'lot', 1]);
+    expect(JSON.parse(result.references[0].entries[0])[0]).toEqual(['0001', '10000000', '2027-06-30', 10]);
+  });
+
   it('rejects oversized lines (>4 KiB) with 413 and final-row duplicate with 422', async () => {
     const encoder = new TextEncoder();
     const meta = JSON.stringify({

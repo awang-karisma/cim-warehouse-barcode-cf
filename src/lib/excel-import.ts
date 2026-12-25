@@ -24,7 +24,7 @@ export const excelFields: Record<ExcelDestination, readonly ExcelFieldDescriptor
     { id: 'item_code', required: true, aliases: codeAliases },
     { id: 'item_name', required: true, aliases: nameAliases },
     { id: 'unit', required: true, aliases: ['Nilai Satuan', 'Satuan Barang', 'Satuan', 'Unit'] },
-    { id: 'expected_qty', required: true, aliases: ['Stok dapat dijual', 'Stok Sistem', 'Expected Stock', 'Expected Quantity', 'Available Stock'] },
+    { id: 'expected_qty', required: true, aliases: ['Kuantitas', 'Stok Sistem', 'Expected Stock', 'Expected Quantity', 'Available Stock'] },
   ],
   barcode: [
     { id: 'item_code', required: true, aliases: [...codeAliases, 'Barcode', 'Kode Barcode'] },
@@ -161,12 +161,15 @@ export function* mappedRows(sheet: ExcelSheet, headerRow: number, mapping: Excel
   }
   for (let row = headerRow + 1; row <= sheet.rowExtent; row++) {
     const cells = sheet.rows[row - 1] ?? [];
-    const hasValue = cells.some((cell) => cellText(cell).trim());
-    let hasFormula = false;
+    // A stock sheet can contain a separate lookup table beside the item list.
+    let hasData = destination === 'barcode' && cells.some((cell) => cellText(cell).trim());
     for (const column of seen) {
-      if (sheet.formulas.has(cellKey(row, column))) { hasFormula = true; break; }
+      if (hasData || cellText(cells[column - 1]).trim() || sheet.formulas.has(cellKey(row, column))) {
+        hasData = true;
+        break;
+      }
     }
-    if (!hasValue && !hasFormula) continue;
+    if (!hasData) continue;
     yield { row, cells };
   }
 }

@@ -22,14 +22,19 @@ Di **Manajemen Peran** (`/admin/roles`), pilih peran yang ada atau pilih **Buat 
 | Membuka ruang kerja cetak label | Cetak Barcode → Aktif (akses halaman) |
 | Melihat sesi yang dibuat sendiri | Stok Opname → Sesi Sendiri → Baca |
 | Melihat semua sesi, termasuk sesi sendiri | Stok Opname → Semua Sesi → Baca |
-| Mengimpor berkas, menghitung stok, dan menyelesaikan sesi | Stok Opname → Impor & Hitung → Aktif, serta akses melihat |
-| Mengambil alih kunci penghitungan aktif | Stok Opname → Ambil Alih Kunci → Aktif, serta Impor & Hitung → Aktif dan akses melihat |
-| Membuka kembali sesi yang sudah selesai | Stok Opname → Tinjau → Aktif, serta akses melihat |
-| Mengunduh hasil stok opname | Stok Opname → Ekspor → Aktif, serta akses melihat |
+| Mengimpor berkas dan menghitung stok | Stok Opname → Impor & Hitung → Aktif, serta akses melihat |
+| Mengajukan sesi untuk verifikasi | Stok Opname → Impor & Hitung → Aktif, serta Kunci Penghitungan |
+| Memverifikasi sesi kontributor lain | Stok Opname → Tinjau → Aktif, serta akses melihat |
+| Memverifikasi sesi yang dikerjakan sendiri | Stok Opname → Persetujuan Sendiri → Aktif, serta akses melihat |
+| Mengembalikan sesi untuk koreksi | Tinjau atau Persetujuan Sendiri, sesuai kontribusi, serta akses melihat |
+| Mengembalikan dan mengedit sesi | Tinjau/Persetujuan Sendiri, Impor & Hitung, dan Kunci yang dilepas |
+| Mengunduh Impor Accurate atau Laporan Rekonsiliasi | Stok Opname → Ekspor → Aktif, serta akses melihat |
 | Menghapus sesi sendiri yang terlihat | Tanpa izin tambahan |
 | Menghapus sesi pengguna lain yang terlihat | Stok Opname → Semua Sesi → Hapus, serta Semua Sesi → Baca |
 
-Izin ini terpisah: Semua Sesi → Baca saja membuka Stok Opname dan mencakup sesi sendiri. Semua Sesi → Hapus tidak memberi akses melihat. Menghapus sesi sendiri yang terlihat sudah diizinkan tanpa tombol izin terpisah. Tinjau saja tidak mengizinkan pengambilalihan kunci aktif; Ambil Alih Kunci juga memerlukan Impor & Hitung dan akses melihat. Peran bawaan user dapat menghapus sesi sendiri yang terlihat; admin bawaan memiliki Semua Sesi → Baca dan Ambil Alih Kunci → Aktif. Saat pembaruan, izin Hapus yang ada menjadi Semua Sesi → Hapus, tetapi izin melihat yang ada tidak diperluas.
+Izin ini terpisah. Tinjau tidak memberi Persetujuan Sendiri, dan Persetujuan Sendiri tidak memberi hak meninjau sesi yang tidak dikerjakan sendiri. Ambil Alih Kunci tetap diperlukan untuk mengambil kunci aktif yang sedang dipegang; mengambil kunci yang dilepas melalui Kembalikan untuk koreksi tidak memerlukan Ambil Alih Kunci.
+
+**Periksa izin dengan pengguna biasa.** Mode lokal tanpa login memberi akses superadmin terlepas dari pengaturan peran. Untuk menguji pembatasan, masuk sebagai pengguna uji dengan peran yang sesuai. Coba satu tindakan yang diizinkan dan satu yang seharusnya ditolak.
 
 **Cetak Barcode → Aktif** mengatur akses ke ruang kerja. **Page Designs** dan **Label Presets** memiliki izin terpisah untuk desain dan preset yang disimpan. Mematikan akses halaman tidak mengubah izin tersebut; izin tetap tersimpan dan hanya berlaku ketika halaman aktif. Izin tersebut tetap dapat diubah saat akses halaman tidak aktif.
 

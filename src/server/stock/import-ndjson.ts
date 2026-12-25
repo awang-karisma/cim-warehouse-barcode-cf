@@ -117,9 +117,15 @@ function sanitizeBasename(rawFilename: string): string {
   return base;
 }
 
+export interface ImportedReference {
+  source_filename: string; item_code: string | null; item_name: string; identity_source: string;
+  source_group_row: number; source_warehouse: string | null; source_cutoff: string | null; source_unit: string | null;
+  entries: string[];
+}
+
 export async function parseStockImport(
   body: ReadableStream<Uint8Array>,
-): Promise<{ metadata: WarehouseImportMetadata; chunks: string[] }> {
+): Promise<{ metadata: WarehouseImportMetadata; chunks: string[]; references: ImportedReference[] }> {
   const reader = body.getReader();
   const decoder = new TextDecoder('utf-8', { fatal: true });
   const lineBuf = new Uint8Array(MAX_LINE_BYTES + 1); // +1 allows trailing CR before LF
@@ -130,6 +136,10 @@ export async function parseStockImport(
   let itemCount = 0;
   const seenCodes = new Set<string>();
   const chunker = new JsonTupleChunker();
+  let referenceChunker = new JsonTupleChunker();
+  let reference: Omit<ImportedReference, 'entries'> | null = null;
+  const references: ImportedReference[] = [];
+  let referenceCount = 0;
 
   const processLine = (length: number) => {
     let effectiveLength = length;
@@ -181,15 +191,48 @@ export async function parseStockImport(
       return;
     }
 
+    const kind = parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? (parsed as Record<string, unknown>).kind : undefined;
+    if (kind === 'reference') {
+      if (!itemCount || references.length >= MAX_IMPORT_ITEMS) throw new DomainError(422, 'Reference must follow Snapshot rows');
+      if (reference) { references.push({ ...reference, entries: referenceChunker.finish() }); referenceChunker = new JsonTupleChunker(); }
+      const keys = ['kind', 'source_filename', 'item_code', 'item_name'];
+      if (parsed && typeof parsed === 'object' && 'identity_source' in parsed) keys.push('identity_source');
+      if (parsed && typeof parsed === 'object' && 'source_group_row' in parsed) keys.push('source_group_row');
+      for (const key of ['source_warehouse', 'source_cutoff', 'source_unit']) if (parsed && typeof parsed === 'object' && key in parsed) keys.push(key);
+      const fields = assertExactStringFields(parsed, keys, 'reference');
+      if (fields.identity_source && !['report', 'manual'].includes(fields.identity_source)) throw new DomainError(422, 'Invalid reference identity source');
+      if (codePointLength(fields.item_code) > 30 || codePointLength(fields.item_name) > 240) throw new DomainError(422, 'Reference item identity is too long');
+      const groupRow = fields.source_group_row ? Number(fields.source_group_row) : 5;
+      if (!Number.isSafeInteger(groupRow) || groupRow < 1) throw new DomainError(422, 'Invalid reference group row');
+      const cutoff = fields.source_cutoff?.trim() || null;
+      if (cutoff && (!/^\d{4}-\d{2}-\d{2}$/.test(cutoff) || Number.isNaN(Date.parse(`${cutoff}T00:00:00Z`)) || new Date(`${cutoff}T00:00:00Z`).toISOString().slice(0, 10) !== cutoff)) throw new DomainError(422, 'Invalid reference cutoff');
+      reference = { source_filename: sanitizeBasename(fields.source_filename), item_code: fields.item_code.trim() || null, item_name: fields.item_name.trim(), identity_source: fields.identity_source ?? 'report', source_group_row: groupRow, source_warehouse: fields.source_warehouse?.trim() || null, source_cutoff: cutoff, source_unit: fields.source_unit?.trim() || null };
+      return;
+    }
+    if (kind === 'reference_entry') {
+      if (!reference || ++referenceCount > MAX_IMPORT_ITEMS) throw new DomainError(422, 'Reference entries require a report and must not exceed 20,000 rows');
+      const fields = assertExactStringFields(parsed, ['kind', 'identifier', 'quantity', 'expiration_date', 'source_row'], 'reference entry');
+      const identifier = fields.identifier.trim();
+      const sourceRow = Number(fields.source_row);
+      if (!identifier || codePointLength(identifier) > 240 || !Number.isSafeInteger(sourceRow) || sourceRow < 1) throw new DomainError(422, 'Invalid reference identifier or source row');
+      let quantity: bigint;
+      try { quantity = parseStockQuantity(fields.quantity); } catch { throw new DomainError(422, 'Invalid reference quantity'); }
+      const date = fields.expiration_date;
+      if (date && (!/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(Date.parse(`${date}T00:00:00Z`)) || new Date(`${date}T00:00:00Z`).toISOString().slice(0, 10) !== date)) throw new DomainError(422, 'Invalid reference expiration date');
+      referenceChunker.push([identifier, quantity.toString(), date || null, sourceRow]);
+      return;
+    }
+    if (reference) throw new DomainError(422, 'Snapshot rows must precede the reference');
+
     if (itemCount >= MAX_IMPORT_ITEMS) {
       throw new DomainError(413, 'Import exceeds 20,000 item limit');
     }
 
-    const row = assertExactStringFields(
-      parsed,
-      ['item_code', 'item_name', 'unit', 'expected_qty'],
-      `row ${itemCount + 1}`,
-    );
+    const native = parsed && typeof parsed === 'object' && !Array.isArray(parsed) && 'snapshot_tracking_type' in parsed;
+    const row = assertExactStringFields(parsed, native
+      ? ['item_code', 'item_name', 'unit', 'expected_qty', 'snapshot_tracking_type', 'snapshot_expiration_required']
+      : ['item_code', 'item_name', 'unit', 'expected_qty'], `row ${itemCount + 1}`);
+    if (native && (!['unknown', 'none', 'lot', 'serial'].includes(row.snapshot_tracking_type) || !['', '0', '1'].includes(row.snapshot_expiration_required))) throw new DomainError(422, 'Invalid Snapshot tracking or expiration flag');
     const itemCode = row.item_code.trim();
     const itemName = row.item_name.trim();
     const unit = row.unit.trim();
@@ -236,14 +279,9 @@ export async function parseStockImport(
     }
     seenCodes.add(codeKey);
 
-    chunker.push([
-      itemCount,
-      codeKey,
-      itemCode,
-      itemName,
-      unit,
-      expectedMicros.toString(),
-    ]);
+    const tuple: (string | number | null)[] = [itemCount, codeKey, itemCode, itemName, unit, expectedMicros.toString()];
+    if (native) tuple.push(row.snapshot_tracking_type, row.snapshot_expiration_required === '' ? null : Number(row.snapshot_expiration_required));
+    chunker.push(tuple);
     itemCount++;
   };
 
@@ -287,9 +325,12 @@ export async function parseStockImport(
       );
     }
 
+    const finalReference = reference as Omit<ImportedReference, 'entries'> | null;
+    if (finalReference) references.push({ ...finalReference, entries: referenceChunker.finish() });
     return {
       metadata,
       chunks: chunker.finish(),
+      references,
     };
   } catch (err) {
     await reader.cancel().catch(() => {});

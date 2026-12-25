@@ -68,7 +68,7 @@ export async function handleStockImport(
       );
     }
 
-    const { metadata, chunks } = await parseStockImport(request.body);
+    const { metadata, chunks, references } = await parseStockImport(request.body);
     const result = await importStockCountSession(
       bindings.DB,
       {
@@ -78,6 +78,7 @@ export async function handleStockImport(
         actor: user.email,
       },
       chunks,
+      references,
     );
 
     responseHeaders.set('Cache-Control', 'no-store');

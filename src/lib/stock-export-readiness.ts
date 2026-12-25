@@ -1,0 +1,133 @@
+import { formatStockQuantity, MAX_STOCK_MICROS, MIN_STOCK_MICROS, parseStockQuantity, stockCodeKey, STOCK_MICRO_SCALE } from './stock-quantity';
+import type { StockCountLine, StockCountTrackingEntry } from '../types';
+
+export interface ReferenceGroup {
+  itemCode: string | null;
+  sourceFilename: string;
+  entries: StockCountTrackingEntry[];
+}
+
+export interface AllocationReadiness {
+  line_id: number;
+  item_code: string;
+  item_name: string;
+  reference_total: string | null;
+  reference_confirmed: boolean;
+  allocations: Array<StockCountTrackingEntry & { provenance: 'actual' | 'reference' }>;
+  blockers: string[];
+  warnings: string[];
+}
+
+export interface StockExportReadiness {
+  revision: number;
+  verified_revision: number | null;
+  snapshot_nonce: string;
+  ready: boolean;
+  lines: Array<AllocationReadiness & { confirmed_by: string | null; confirmed_at: string | null }>;
+}
+
+/** Evaluates current evidence without changing observations or inventing allocations. */
+export function assessAllocation(line: StockCountLine, groups: ReferenceGroup[], confirmed: boolean): AllocationReadiness {
+  const blockers: string[] = [];
+  const warnings: string[] = [];
+  const relevant = groups.filter(group => group.itemCode !== null && stockCodeKey(group.itemCode) === stockCodeKey(line.item_code));
+  const refs = relevant.length === 1 ? relevant[0].entries : [];
+  const referenceHasIdentifiers = relevant.some(group => group.entries.length > 0);
+  const result: AllocationReadiness = { line_id: line.id, item_code: line.item_code, item_name: line.item_name, reference_total: null, reference_confirmed: confirmed, allocations: [], blockers, warnings };
+  const validate = (value: unknown, label: string, detail?: string): bigint | null => {
+    if (typeof value === 'string') {
+      try { return parseStockQuantity(value); } catch { /* Report persisted invalid data below. */ }
+    }
+    blockers.push(`${label} quantity is invalid or out of range${detail ? `: ${detail}` : ''}`);
+    return null;
+  };
+  if (line.expected_qty !== null) validate(line.expected_qty, 'Snapshot');
+  if (line.counted_qty !== null) validate(line.counted_qty, 'Physical');
+  const qty = line.proposed_reconciled_qty == null ? null : validate(line.proposed_reconciled_qty, 'Reconciled');
+  for (const entry of line.tracking_entries) validate(entry.quantity, 'Physical identifier', entry.identifier);
+  for (const entry of line.expiration_entries ?? []) validate(entry.quantity, 'Physical expiration', entry.expiration_date);
+  for (const issue of line.pending_issues) {
+    validate(issue.quantity, 'Dispatch', issue.reference);
+    for (const entry of issue.tracking_entries) validate(entry.quantity, 'Dispatch identifier', `${issue.reference} / ${entry.identifier}`);
+  }
+  let referenceTotal = 0n;
+  for (const entry of refs) {
+    const quantity = validate(entry.quantity, 'Reference', entry.identifier);
+    if (quantity !== null) referenceTotal += quantity;
+  }
+  if (referenceTotal > MAX_STOCK_MICROS || referenceTotal < MIN_STOCK_MICROS) blockers.push('Tracking Reference total is out of range');
+  if (blockers.length) return result;
+  result.reference_total = relevant.length === 1 ? formatStockQuantity(referenceTotal) : null;
+  if (qty === null) blockers.push('Reconciled Quantity is unresolved');
+  if (line.tracking_type === 'unknown') blockers.push('Tracking Type is unclassified');
+  if (line.expiration_required == null) blockers.push('Expiration requirement is unclassified');
+  const physical = line.tracking_entries;
+  const dispatched = line.pending_issues.flatMap(issue => issue.tracking_entries.map(entry => ({ ...entry, expiration_date: entry.expiration_date ?? issue.expiration_date })));
+  const actual = [...physical, ...dispatched];
+  const seen = new Map<string, { identifier: string; quantity: bigint; expiration_date: string | null }>();
+  for (const entry of actual) {
+    const key = stockCodeKey(entry.identifier);
+    const quantity = parseStockQuantity(entry.quantity);
+    if (!entry.identifier.trim() || entry.identifier.trim() === '-' || entry.identifier.includes(';') || quantity <= 0n || (line.tracking_type === 'serial' && quantity !== STOCK_MICRO_SCALE)) blockers.push(`Invalid identifier allocation: ${entry.identifier}`);
+    const previous = seen.get(key);
+    if (previous && (line.tracking_type === 'serial' || (previous.expiration_date && entry.expiration_date && previous.expiration_date !== entry.expiration_date))) blockers.push(`Conflicting actual allocation: ${entry.identifier}`);
+    seen.set(key, { identifier: entry.identifier, quantity: (previous?.quantity ?? 0n) + quantity, expiration_date: previous?.expiration_date ?? entry.expiration_date ?? null });
+  }
+  if (line.tracking_type !== 'none' && line.expiration_required && (physical.some(entry => !entry.expiration_date) || (line.counted_qty !== null && physical.reduce((n, entry) => n + (entry.expiration_date ? parseStockQuantity(entry.quantity) : 0n), 0n) !== parseStockQuantity(line.counted_qty)))) blockers.push('Physical Expiration Date is missing');
+  if (line.counted_qty !== null && physical.reduce((n, entry) => n + parseStockQuantity(entry.quantity), 0n) > parseStockQuantity(line.counted_qty)) blockers.push('Physical identifiers exceed Physical Quantity');
+  for (const issue of line.pending_issues) if (issue.tracking_entries.reduce((n, entry) => n + parseStockQuantity(entry.quantity), 0n) > parseStockQuantity(issue.quantity)) blockers.push(`Dispatch identifiers exceed quantity: ${issue.reference}`);
+  for (const issue of line.pending_issues) if (issue.expiration_date && issue.tracking_entries.some(entry => entry.expiration_date && entry.expiration_date !== issue.expiration_date)) blockers.push(`Dispatch Expiration Date conflicts: ${issue.reference}`);
+  if (line.tracking_type === 'none') {
+    if (actual.length || referenceHasIdentifiers) blockers.push('Tracking identifiers conflict with None');
+    if (line.expiration_required && line.counted_qty !== null && (line.expiration_entries ?? []).reduce((n, entry) => n + parseStockQuantity(entry.quantity), 0n) !== parseStockQuantity(line.counted_qty)) blockers.push('Physical Expiration Date is missing');
+    return result;
+  }
+  if (line.tracking_type === 'unknown') return result;
+  const referenceMap = new Map<string, StockCountTrackingEntry>();
+  let invalidRef = relevant.length !== 1 || refs.length === 0;
+  for (const entry of refs) {
+    const key = stockCodeKey(entry.identifier);
+    const q = parseStockQuantity(entry.quantity);
+    if (!entry.identifier.trim() || entry.identifier.trim() === '-' || entry.identifier.includes(';') || referenceMap.has(key) || q <= 0n || (line.tracking_type === 'serial' && q !== STOCK_MICRO_SCALE)) invalidRef = true;
+    referenceMap.set(key, entry);
+  }
+  for (const entry of physical) {
+    const ref = referenceMap.get(stockCodeKey(entry.identifier));
+    if (!ref) warnings.push(`New identifier: ${entry.identifier}`);
+    else if (entry.expiration_date && ref.expiration_date && entry.expiration_date !== ref.expiration_date) warnings.push(`Expiration Date differs: ${entry.identifier}`);
+    else if (entry.expiration_date && !ref.expiration_date) warnings.push(`Reference Expiration Date missing: ${entry.identifier}`);
+  }
+  if (confirmed) {
+    if (invalidRef || qty === null || parseStockQuantity(result.reference_total ?? '0') !== qty || (line.expected_qty !== null && parseStockQuantity(result.reference_total ?? '0') !== parseStockQuantity(line.expected_qty))) blockers.push('Tracking Reference is missing, ambiguous or has an inconsistent total');
+    for (const [key, entry] of seen) {
+      const ref = referenceMap.get(key);
+      if (!ref || entry.quantity > parseStockQuantity(ref.quantity) || (entry.expiration_date && ref.expiration_date && entry.expiration_date !== ref.expiration_date)) blockers.push(`Tracking Reference contradicts actual allocation: ${entry.identifier}`);
+    }
+    const datedEvidence = new Map<string, bigint>();
+    for (const entry of physical) if (entry.expiration_date) datedEvidence.set(entry.expiration_date, (datedEvidence.get(entry.expiration_date) ?? 0n) + parseStockQuantity(entry.quantity));
+    for (const issue of line.pending_issues) {
+      if (issue.expiration_date) datedEvidence.set(issue.expiration_date, (datedEvidence.get(issue.expiration_date) ?? 0n) + parseStockQuantity(issue.quantity));
+      else for (const entry of issue.tracking_entries) if (entry.expiration_date) datedEvidence.set(entry.expiration_date, (datedEvidence.get(entry.expiration_date) ?? 0n) + parseStockQuantity(entry.quantity));
+    }
+    if (datedEvidence.size) {
+      const referenceDates = new Map<string, bigint>();
+      let missingDate = false;
+      for (const entry of refs) {
+        if (!entry.expiration_date) { missingDate = true; continue; }
+        referenceDates.set(entry.expiration_date, (referenceDates.get(entry.expiration_date) ?? 0n) + parseStockQuantity(entry.quantity));
+      }
+      if (missingDate) blockers.push('Reference Expiration Dates are insufficient to compare documented dates');
+      for (const [date, amount] of datedEvidence) {
+        if (amount > (referenceDates.get(date) ?? 0n)) blockers.push(`Tracking Reference contradicts documented Expiration Date: ${date}`);
+      }
+    }
+    if (blockers.length === 0) result.allocations = refs.map(entry => ({ ...entry, provenance: 'reference' }));
+  } else {
+    const physicalTotal = physical.reduce((n, entry) => n + parseStockQuantity(entry.quantity), 0n);
+    if (line.counted_qty !== null && physicalTotal !== parseStockQuantity(line.counted_qty)) blockers.push('Physical identifiers do not cover Physical Quantity');
+    for (const issue of line.pending_issues) if (issue.tracking_entries.reduce((n, entry) => n + parseStockQuantity(entry.quantity), 0n) !== parseStockQuantity(issue.quantity)) blockers.push(`Dispatch identifiers incomplete: ${issue.reference}`);
+    if (qty !== null && [...seen.values()].reduce((n, entry) => n + entry.quantity, 0n) !== qty) blockers.push('Actual identifiers do not cover Reconciled Quantity');
+    result.allocations = [...seen.values()].map(entry => ({ ...entry, quantity: formatStockQuantity(entry.quantity), provenance: 'actual' }));
+  }
+  return result;
+}

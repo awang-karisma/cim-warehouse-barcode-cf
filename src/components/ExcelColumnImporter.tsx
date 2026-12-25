@@ -7,6 +7,7 @@ import { useI18n } from '~/i18n';
 import { columnLetters, excelFields, type ExcelDestination, type ExcelField, type ExcelMapping } from '~/lib/excel-import';
 import type { ExcelPreviewRow, ExcelSessionResults } from '~/lib/excel-import-session';
 import { ExcelWorkerError, ExcelWorkerSession } from '~/lib/warehouse-xlsx-client';
+import { referenceMessage } from '~/lib/native-reference-message';
 
 export interface ExcelImportReview {
   fileName: string;
@@ -19,13 +20,14 @@ interface ExcelColumnImporterProps {
   destination: ExcelDestination;
   submitLabel: string;
   disabled?: boolean;
+  nativeContext?: { warehouse: string; cutoff: string; onWarehouseChange: (warehouse: string) => void };
   onCommit: (review: ExcelImportReview) => Promise<void>;
 }
 
 const inputClass = 'h-10 sm:h-9 w-full min-w-0 rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring';
 
 export const ExcelColumnImporter: Component<ExcelColumnImporterProps> = (props) => {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const [fileName, setFileName] = createSignal('');
   const [sheets, setSheets] = createSignal<string[]>([]);
   const [sheet, setSheet] = createSignal('');
@@ -34,6 +36,12 @@ export const ExcelColumnImporter: Component<ExcelColumnImporterProps> = (props) 
   const [columns, setColumns] = createSignal<ExcelSessionResults['headers']['columns']>([]);
   const [mapping, setMapping] = createSignal<ExcelMapping>({});
   const [review, setReview] = createSignal<ExcelSessionResults['review']>();
+  const [nativeReport, setNativeReport] = createSignal<ExcelSessionResults['sheet']['native']>();
+  const [nativeMode, setNativeMode] = createSignal(false);
+  const [reference, setReference] = createSignal<File>();
+  const [referenceItemCodes, setReferenceItemCodes] = createSignal<Record<number, string>>({});
+  const [groupChoices, setGroupChoices] = createSignal<Array<{ row: number; name: string }>>([]);
+  const [nativeReview, setNativeReview] = createSignal<(ExcelSessionResults['native-review'] & { warehouse: string; cutoff: string; mappingStamp: string })>();
   const [loading, setLoading] = createSignal(false);
   const [validating, setValidating] = createSignal(false);
   const [committing, setCommitting] = createSignal(false);
@@ -85,6 +93,7 @@ export const ExcelColumnImporter: Component<ExcelColumnImporterProps> = (props) 
     reviewEpoch++;
     reviewDirty = false;
     setReview(undefined);
+    setNativeReview(undefined);
     setValidating(false);
     setError(undefined);
   };
@@ -157,13 +166,17 @@ export const ExcelColumnImporter: Component<ExcelColumnImporterProps> = (props) 
     setExtent(0);
     setColumns([]);
     setMapping({});
+    setNativeReport(undefined);
+    setNativeMode(false);
     if (!current) return;
     setLoading(true);
     try {
       const result = await current.request({ kind: 'sheet', sheet: name });
       if (current !== worker || version !== generation) return;
       setExtent(result.rowExtent);
-      await loadHeaders('1', result.rowExtent);
+      setNativeReport(result.native);
+      setNativeMode(Boolean(result.native));
+      if (!result.native) await loadHeaders('1', result.rowExtent);
     } catch (cause) {
       if (current === worker && version === generation) setError(asError(cause));
     } finally {
@@ -181,6 +194,11 @@ export const ExcelColumnImporter: Component<ExcelColumnImporterProps> = (props) 
     setExtent(0);
     setColumns([]);
     setMapping({});
+    setNativeReport(undefined);
+    setNativeMode(false);
+    setReference(undefined);
+    setReferenceItemCodes({});
+    setGroupChoices([]);
     if (!file) return;
     const current = new ExcelWorkerSession();
     worker = current;
@@ -197,10 +215,33 @@ export const ExcelColumnImporter: Component<ExcelColumnImporterProps> = (props) 
       if (current === worker && version === generation) setLoading(false);
     }
   };
+  const reviewNative = async () => {
+    const current = worker;
+    const context = props.nativeContext;
+    if (!current || !context) return;
+    resetReview();
+    const epoch = reviewEpoch;
+    const warehouse = context.warehouse.trim();
+    const cutoff = context.cutoff.slice(0, 10);
+    setValidating(true);
+    try {
+      const codes = referenceItemCodes();
+      const result = await current.request({ kind: 'native-review', warehouse, cutoff, reference: reference(), referenceItemCodes: codes });
+      if (current === worker && epoch === reviewEpoch) {
+        if (!result.warning) setGroupChoices(result.comparisons.flatMap((comparison) => comparison.report ? [{ row: comparison.report.groupRow, name: comparison.itemName }] : []));
+        setNativeReview({ ...result, warehouse, cutoff, mappingStamp: JSON.stringify(codes) });
+      }
+    } catch (cause) {
+      if (current === worker && epoch === reviewEpoch) setError(asError(cause));
+    } finally {
+      if (current === worker && epoch === reviewEpoch) setValidating(false);
+    }
+  };
   const commit = async () => {
     const current = worker;
-    const selected = review();
+    const selected = nativeMode() ? nativeReview() : review();
     if (!current || !selected || loading() || validating() || committing() || props.disabled) return;
+    if (nativeMode() && nativeReview() && (nativeReview()!.warehouse !== props.nativeContext?.warehouse.trim() || nativeReview()!.cutoff !== props.nativeContext?.cutoff.slice(0, 10) || nativeReview()!.mappingStamp !== JSON.stringify(referenceItemCodes()))) { setError(new Error(t('nativeImport.recheck'))); return; }
     setCommitting(true);
     try {
       await props.onCommit({
@@ -224,9 +265,26 @@ export const ExcelColumnImporter: Component<ExcelColumnImporterProps> = (props) 
       <Show when={sheets().length}>
         <div class="grid gap-3 sm:grid-cols-2">
           <label class="space-y-1 text-xs font-medium text-muted-foreground"><span>{t('excelImport.sheet')}</span><select class={inputClass} value={sheet()} disabled={committing() || props.disabled} onChange={(event) => void loadSheet(event.currentTarget.value)}><For each={sheets()}>{(name) => <option value={name}>{name}</option>}</For></select></label>
-          <label class="space-y-1 text-xs font-medium text-muted-foreground"><span>{t('excelImport.headerRow')}</span><input class={`${inputClass} tabular-nums`} type="number" min="1" max={extent()} value={headerRow()} disabled={committing() || props.disabled || !extent()} onInput={(event) => void loadHeaders(event.currentTarget.value)} /></label>
+          <Show when={!nativeMode()}><label class="space-y-1 text-xs font-medium text-muted-foreground"><span>{t('excelImport.headerRow')}</span><input class={`${inputClass} tabular-nums`} type="number" min="1" max={extent()} value={headerRow()} disabled={committing() || props.disabled || !extent()} onInput={(event) => void loadHeaders(event.currentTarget.value)} /></label></Show>
         </div>
       </Show>
+      <Show when={nativeReport()}>{(report) => <div class="space-y-3">
+        <p class="text-sm font-medium">{t('nativeImport.recognized')}</p>
+        <p class="text-xs text-muted-foreground">{t('nativeImport.guidance')}</p>
+        <Button type="button" variant="outline" size="sm" disabled={loading() || committing() || props.disabled} onClick={() => { resetReview(); if (nativeMode()) { setNativeMode(false); void loadHeaders('5', extent()); } else { setNativeMode(true); setColumns([]); } }}>{nativeMode() ? t('nativeImport.manual') : t('nativeImport.native')}</Button>
+        <Show when={nativeMode()}>
+          <label class="block space-y-1 text-xs font-medium text-muted-foreground"><span>{t('nativeImport.warehouse')}</span><select class={inputClass} value={props.nativeContext?.warehouse ?? ''} onChange={(event) => { resetReview(); props.nativeContext?.onWarehouseChange(event.currentTarget.value); }}><option value="">{t('nativeImport.warehouse')}</option><For each={report().warehouses}>{(name) => <option value={name}>{name}</option>}</For></select></label>
+          <label class="block space-y-1 text-xs font-medium text-muted-foreground"><span>{t('nativeImport.reference')}</span><input class={inputClass} type="file" accept=".xlsx" disabled={committing() || props.disabled} onChange={(event) => { resetReview(); setReferenceItemCodes({}); setGroupChoices([]); setReference(event.currentTarget.files?.[0]); }} /></label>
+          <Button type="button" variant="outline" size="sm" disabled={loading() || validating() || committing() || props.disabled} onClick={() => void reviewNative()}>{t('nativeImport.review')}</Button>
+          <For each={groupChoices()}>{(group) => <label class="block space-y-1 text-xs font-medium text-muted-foreground"><span>{t('nativeImport.mapping')} · {group.name} · {t('excelImport.row')} {group.row}</span><input class={inputClass} value={referenceItemCodes()[group.row] ?? ''} onInput={(event) => setReferenceItemCodes({ ...referenceItemCodes(), [group.row]: event.currentTarget.value })} /></label>}</For>
+          <Show when={nativeReview()}>{(result) => <div class="space-y-3">
+            <p class="text-sm tabular-nums">{t('excelImport.rows')}: {result().rowCount}</p>
+            <Show when={result().warning}>{(warning) => <Alert><AlertDescription>{t('nativeImport.warning')} {referenceMessage(warning(), locale() === 'id')}</AlertDescription></Alert>}</Show>
+            <DataTable><TableHeader><TableRow><TableHead>{t('excelImport.itemCode')}</TableHead><TableHead>{t('excelImport.itemName')}</TableHead><TableHead>{t('excelImport.unit')}</TableHead><TableHead>{t('excelImport.expectedQty')}</TableHead></TableRow></TableHeader><TableBody><For each={result().rows.slice(0, 10)}>{(row) => <TableRow><TableCell>{row.item_code}</TableCell><TableCell>{row.item_name}</TableCell><TableCell>{row.unit}</TableCell><TableCell class="tabular-nums">{row.expected_qty}</TableCell></TableRow>}</For></TableBody></DataTable>
+            <For each={result().comparisons}>{(comparison) => <div class="space-y-1 rounded-md border p-3 text-xs"><p class="font-medium">{comparison.itemCode ?? t('nativeImport.missing')} · {comparison.itemName} · {result().warehouse}</p><p class="tabular-nums">{t('excelImport.expectedQty')}: {comparison.expected ?? t('nativeImport.missing')} · {t('nativeImport.comparison')}: {comparison.reference ?? t('nativeImport.missing')} · {t('nativeImport.difference')}: {comparison.difference ?? t('nativeImport.missing')}</p><For each={comparison.issues}>{(issue) => <p role="status">{referenceMessage(issue, locale() === 'id')}</p>}</For><Show when={comparison.report}><details><summary>{t('nativeImport.source')}: {comparison.sourceFilename}</summary><For each={comparison.report!.entries}>{(entry) => <p class="tabular-nums">{t('excelImport.row')} {entry.row}: {entry.identifier} · {entry.quantity} · {entry.expirationDate ?? '—'}</p>}</For></details></Show></div>}</For>
+          </div>}</Show>
+        </Show>
+      </div>}</Show>
       <Show when={columns().length}>
         <div class="grid gap-3 sm:grid-cols-2">
           <For each={excelFields[props.destination]}>{(field) => <label class="space-y-1 text-xs font-medium text-muted-foreground"><span>{label(field.id)}{field.required ? ` * (${t('excelImport.required')})` : ''}</span><select class={inputClass} value={mapping()[field.id] ?? ''} disabled={committing() || props.disabled} onChange={(event) => { const value = event.currentTarget.value; updateMapping({ ...mapping(), [field.id]: value ? Number(value) : undefined }); }}><option value="">{t('excelImport.notMapped')}</option><For each={columns()}>{(column) => <option value={column.column}>{columnLetters(column.column)} — {column.heading || t('excelImport.blankHeader')}</option>}</For></select></label>}</For>
@@ -236,7 +294,7 @@ export const ExcelColumnImporter: Component<ExcelColumnImporterProps> = (props) 
       <Show when={loading() || validating()}><p class="text-xs text-muted-foreground" role="status">{t('excelImport.validating')}</p></Show>
       <Show when={error()}>{(value) => <Alert variant="destructive"><AlertDescription>{message(value())}</AlertDescription></Alert>}</Show>
       <Show when={review()}>{(result) => <div class="space-y-2"><p class="text-sm tabular-nums" role="status">{t('excelImport.rows')}: {result().rowCount}</p><DataTable><TableHeader><TableRow><TableHead>{t('excelImport.row')}</TableHead><For each={excelFields[props.destination]}>{(field) => <TableHead>{label(field.id)}</TableHead>}</For></TableRow></TableHeader><TableBody><For each={result().preview}>{(entry) => <TableRow><TableCell class="tabular-nums">{entry.row}</TableCell><For each={excelFields[props.destination]}>{(field) => <TableCell>{String(previewValue(entry, field.id))}</TableCell>}</For></TableRow>}</For></TableBody></DataTable></div>}</Show>
-      <Button type="button" size="sm" disabled={!review() || loading() || validating() || committing() || props.disabled} onClick={() => void commit()}>{props.submitLabel}</Button>
+      <Button type="button" size="sm" disabled={!(nativeMode() ? nativeReview() : review()) || loading() || validating() || committing() || props.disabled} onClick={() => void commit()}>{props.submitLabel}</Button>
     </div>
   );
 };
