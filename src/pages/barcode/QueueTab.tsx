@@ -421,8 +421,8 @@ export const QueueTab: Component<QueueTabProps> = (props) => {
               <IconPlus class="size-3.5" />
               <span>{t('barcode.addRow')}</span>
             </Button>
-            <Button variant="outline" size="sm" class="h-9" disabled={!ws.queueReady() || ws.queueBusy()} onClick={() => showImport() ? setShowImport(false) : openImport()}>{t('barcode.importExcel')}</Button>
-            <Button type="button" variant="outline" size="sm" class="h-9" disabled={!ws.queueReady() || ws.queueBusy()} onClick={() => setShowCloud(!showCloud())}>{t('barcode.cloudCopy')}</Button>
+            <Button id="barcode-import-excel" variant="outline" size="sm" class="h-9" disabled={!ws.queueReady() || ws.queueBusy()} onClick={() => showImport() ? setShowImport(false) : openImport()}>{t('barcode.importExcel')}</Button>
+            <Button id="barcode-cloud-copy" type="button" variant="outline" size="sm" class="h-9" disabled={!ws.queueReady() || ws.queueBusy()} onClick={() => setShowCloud(!showCloud())}>{t('barcode.cloudCopy')}</Button>
 
             <Button
               variant="outline"
@@ -455,7 +455,7 @@ export const QueueTab: Component<QueueTabProps> = (props) => {
         <Show when={ws.queueError()}>{(error) => <p class="text-sm text-destructive" role="alert">{error()}</p>}</Show>
         <Show when={queueNotice()}>{(notice) => <p class={notice().error ? 'text-sm text-destructive' : 'text-sm'} role={notice().error ? 'alert' : 'status'}>{notice().text}</p>}</Show>
         <Show when={showImport()}>
-          <div class="space-y-3 border-t border-border p-4">
+          <div id="barcode-import-panel" class="space-y-3 border-t border-border p-4">
             <fieldset class="flex flex-wrap gap-4 text-sm" disabled={ws.queueBusy()}>
               <label><input type="radio" name="barcode-import-mode" checked={importMode() === 'append'} onChange={() => setImportMode('append')} /> {t('barcode.appendQueue')}</label>
               <label><input type="radio" name="barcode-import-mode" checked={importMode() === 'replace'} onChange={() => {

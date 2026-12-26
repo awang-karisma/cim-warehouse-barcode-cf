@@ -50,6 +50,11 @@ To build from this checkout instead:
 docker compose -f compose.yaml -f compose.build.yaml up -d --build
 ```
 
+The docs screenshots are committed in `docs/src/assets/screenshots/`, so a
+local build ships them too. If `prebuilt-docs/` holds built docs (for example
+the `docs` artifact of a CI run), the Dockerfile uses that folder instead of
+building the docs.
+
 ## Put HTTPS in front (required)
 
 Browsers only allow camera access (barcode scanning) on HTTPS. Terminate TLS

@@ -34,8 +34,8 @@ Generate `JWT_SECRET` with `openssl rand -base64 48`. Use a separate secret for 
 
 ## Operator guides
 
-- [Import a stock snapshot](docs/src/content/docs/stock/sessions.md) and [record physical counts](docs/src/content/docs/stock/counting.md).
-- [Prepare the print queue](docs/src/content/docs/labels/queue.md) and [print a test sheet](docs/src/content/docs/labels/printing.md).
+- [Import a stock snapshot](docs/src/content/docs/stock/sessions.mdx) and [record physical counts](docs/src/content/docs/stock/counting.mdx).
+- [Prepare the print queue](docs/src/content/docs/labels/queue.mdx) and [print a test sheet](docs/src/content/docs/labels/printing.mdx).
 - Choose **Documentation** at the bottom of the app sidebar to open the guides in a new tab in your current language.
 
 ## Deploy the app
@@ -56,7 +56,7 @@ git push origin refs/tags/v0.0.0
 
 ### Publish a release
 
-Push to `dev`. The [workflow](.github/workflows/ci-deploy.yml) verifies the app, plans a prerelease (`X.Y.Z-dev.N`), stages the image by digest, deploys the Worker, then promotes the Docker tags. Only then does it commit `CHANGELOG.md`, tag the release and publish GitHub notes. The built commit precedes the changelog commit. Merge the automatic `dev` → `main` PR for a stable release and backmerge. Pull with `git pull --ff-only` before starting more work on `dev`.
+Push to `dev`. The [workflow](.github/workflows/ci-deploy.yml) verifies the app, plans a prerelease (`X.Y.Z-dev.N`) while the tests run, builds the docs once with that version and the committed screenshots, also while the tests run. Once the tests pass it builds the Docker image (pushed by digest only) and the Worker side by side. Only when both builds succeed does the `publish` job release: it migrates D1, deploys the prebuilt Worker, promotes the Docker tags, then commits `CHANGELOG.md`, tags the release and publishes GitHub notes. The built commit precedes the changelog commit. Merge the automatic `dev` → `main` PR for a stable release and backmerge. Pull with `git pull --ff-only` before starting more work on `dev`.
 
 [Release rules](release.config.mjs): `!` or `BREAKING CHANGE:` → major; `feat` → minor; `fix`, `perf`, `revert`, `chore(deps)`, `docs(manual)` and `docs(site)` → patch. Other commits alone do not deploy on push. A manual run with no bump deploys `0.0.0-build.g<sha>` without moving release aliases or creating a Git tag. Local builds default to `0.0.0`; CI injects `APP_VERSION` into the app and guides.
 
@@ -65,6 +65,8 @@ Push to `dev`. The [workflow](.github/workflows/ci-deploy.yml) verifies the app,
 Open `/docs/` (English) or `/docs/id/` (Bahasa Indonesia) on the app's own host. Both `pnpm dev` and `pnpm build` generate the Starlight site and Pagefind index in `public/docs/`. Vite includes them in `dist/client/docs/` for Cloudflare Workers and the self-hosted Docker image. No separate deployment is required.
 
 Edit [English pages](docs/src/content/docs/) and their [Indonesian translations](docs/src/content/docs/id/) together. Register new pages in [the sidebar](docs/astro.config.mjs). Use `pnpm --dir docs dev` for live editing, then `pnpm --dir docs build` to refresh the app's copy and test search.
+
+Screenshots in the guides are committed images in `docs/src/assets/screenshots/`; builds use them and never capture. After changing a screen, run `pnpm docs:screenshots [--only app|accurate|<id>,…]` (`pnpm exec playwright install chromium` once): it starts the app in no-sign-in mode against a throwaway local database, captures the entries in [the capture list](docs/src/screenshots.ts) with headless Chromium, and rewrites only the images whose picture changed. Review and commit them. Or run the **Refresh docs screenshots** workflow from the Actions tab: it captures the same way and opens a pull request with the changed images. With `DOCS_PREBUILT_DIR=<folder>`, `pnpm build` copies already built docs into `public/docs/` and skips the Astro build. CI builds them once in the `docs` job (artifact `docs`); `worker-build` passes it this way and the Docker build uses it from `prebuilt-docs/` in its context. Pages show an entry with `<Screenshot id="..." alt="..." caption="..." />` from `docs/src/components/Screenshot.astro`, in both the English and Indonesian page; `pnpm test` checks the IDs and that every entry has its committed image.
 
 The guides are static assets available without app sign-in. Keep credentials, real inventory and restricted material out of the documentation.
 

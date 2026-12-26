@@ -1,0 +1,119 @@
+---
+title: "Tracking & export"
+description: "Record tracking and dispatches, verify the session and download the correct workbook."
+---
+
+import Screenshot from '../../../components/Screenshot.astro';
+
+After [counting](../counting/), open **Track & Dispatch**. Select an item and choose how it is tracked.
+
+| Tracking | What to enter |
+| --- | --- |
+| None | Nothing. Use only for items that genuinely do not require lot or serial numbers in Accurate. |
+| LOT | A unique lot number and quantity for each lot. The lot quantities must add up to the physical count. |
+| Serial | One unique serial number for each unit you counted. |
+
+Choose **Save identifiers** to save the lot or serial numbers. If you cannot identify every unit, record only what you observed. You can verify the quantities without complete tracking. Record expiration dates separately when known; never invent a date.
+
+<Screenshot
+  id="opname-tracking-identifiers"
+  alt="Tracking Classification & Identifiers panel for a LOT item: two lot numbers with quantities and expiration dates, fields to add another lot, and Save identifiers."
+  caption="Record each lot or serial number with its quantity, then choose Save identifiers."
+/>
+
+## Record Pending Dispatches
+
+Record goods that have physically left on a Delivery Receipt but have not been posted in Accurate. You can record a dispatch for any item, even before counting it. Enter the receipt reference, recipient and quantity; notes, Lot or Serial Numbers and expiration dates are optional. If the goods left after counting, correct the Physical Quantity first to avoid counting them twice.
+
+<Screenshot
+  id="opname-pending-dispatches"
+  alt="Pending Dispatches panel with one Delivery Receipt (reference, recipient, lot and quantity) and fields for receipt reference, recipient, delivered quantity, lot or serial, expiration date and notes."
+  caption="Each Pending Dispatch records one Delivery Receipt. Choose Save dispatches when done."
+/>
+
+The proposed Reconciled Quantity adds dispatches to the Physical Quantity. Verification accepts the receipts as part of the session. Accurate Import is blocked if any required identifier allocation is unresolved; use the [Tracking Reference](../sessions/#export-stock-and-tracking-references-from-accurate-online) to investigate. Never substitute a dash for an unknown identifier or set a tracked item to None just to export it.
+
+## Submit, verify and export
+
+1. Use the **Needs Review** filter to inspect shortages, surpluses, delivery receipts, missing counts and tracking blockers. A complete physical quantity is required for verification unless the full expected quantity is covered by confirmed dispatch receipts.
+
+   <Screenshot
+     id="opname-needs-review"
+     alt="Tracking & Dispatch Allocation on the Needs Review filter: items to review on the left; the selected item's quantities, tracking and Pending Dispatches on the right."
+     caption="Needs Review lists the items to inspect before submitting or verifying."
+   />
+
+2. Select **Submit for review** while holding the Counting Lock and with **Import & Count** permission. Submission freezes physical counts, tracking entries and dispatch records.
+3. A reviewer checks the session and chooses **Verify session** to accept the reviewed differences as a whole. Legitimate shortages and surpluses remain visible. A contributor needs **Self Approve** to verify their own work; otherwise another reviewer must verify it.
+4. Choose **Return for correction** to release the lock for another operator, or **Return and edit** when you also have **Import & Count** and want to acquire the released lock yourself. Editing a Verified session invalidates its previous verification.
+
+   <Screenshot
+     id="opname-review-actions"
+     alt="Actions for a Submitted Session: Back to Counting, Return for correction, Return and edit, and Verify session."
+     caption="A reviewer verifies a Submitted Session or returns it for correction."
+   />
+
+5. A verified, export-ready session provides **Accurate Import** in Accurate's native template. A verified session with incomplete tracking still provides **Reconciliation Report** for review, but not the native import. Both require **Export** permission and use the exact verified revision.
+
+   <Screenshot
+     id="opname-export-actions"
+     alt="Export options of a Verified Session with incomplete tracking: Download Accurate Import is unavailable and Download Reconciliation Report is available."
+     caption="With incomplete tracking only the Reconciliation Report can be downloaded."
+   />
+
+6. In **Hasil Stok Opname**, select the matching order and choose **Ambil → Impor dari Excel**. Upload **Accurate Import**, compare the preview with the verified totals and identifiers, then save Hasil.
+
+   <Screenshot
+     id="accurate-stock-opname-result-import"
+     alt="New Hasil Stok Opname form in Accurate Online: OPO.00001 chosen under Perintah Opname and the Ambil menu open with Impor dari Excel above the empty Rincian Barang table."
+     caption="Choose the order under Perintah Opname, then Ambil → Impor dari Excel."
+   />
+
+   <Screenshot
+     id="accurate-stock-opname-result-imported"
+     alt="Hasil Stok Opname form after the import, not yet saved: 14 Barang in Rincian Barang with Kode, Nama Barang, Kuantitas and Satuan."
+     caption="The imported lines before saving. Compare them with the verified session."
+   />
+
+   Review the differences on **Perintah Stok Opname** before choosing **Proses Opname**. Check warehouse and stock-by-number balances, including expiration dates for new lots. Post outstanding deliveries only after processing.
+
+   <Screenshot
+     id="accurate-stock-opname-order-differences"
+     alt="Perintah Stok Opname OPO.00001, Dalam Penghitungan, on its Rincian Barang tab: Hasil Hitung Stok Opname for 20 Barang with Kuantitas (Sistem) and Kuantitas (Hitung) per item; items without a count show a dash."
+     caption="The order's Rincian Barang tab compares the book quantity with the counted quantity."
+   />
+
+   <Screenshot
+     id="accurate-stock-opname-order-process"
+     alt="Perintah Stok Opname OPO.00001 with status Dalam Penghitungan and the Proses Opname button at the top right of the form; the Dikerjakan oleh name is hidden."
+     caption="Proses Opname is on the order once its Hasil is saved."
+   />
+
+   <Screenshot
+     id="accurate-stock-opname-order-processed"
+     alt="Processed Perintah Stok Opname OPO.00002 with status Selesai, on its Informasi Proses Stok Opname tab: Nomor Penyesuaian IA.2026.12.00002, Tanggal Penyesuaian and item counts, and the Hasil OPR.00002 under Riwayat Hasil Stok Opname."
+     caption="After Proses Opname the order is Selesai and names the Penyesuaian Persediaan it created."
+   />
+
+Downloading a workbook does not prove that Accurate imported or processed it. Returning a session after an Accurate Import download shows an additional warning; reconcile any already-processed result in Accurate before importing a replacement.
+
+Use the **Reconciliation Report** to compare recorded expiration dates with the Tracking Reference and investigate missing or different dates. **Accurate Import** has no expiration-date column and does not update dates in Accurate. A discrepancy is a reason to investigate, not an instruction to change the date. The report also includes quantities, variances, tracking provenance, delivery evidence and export blockers.
+
+For Serial items, the app allows native export only for a positive, unchanged set of serials supported by a matching Tracking Reference. Use the report to investigate changes or missing evidence. A download is not permission to substitute different identifiers.
+
+## Print labels for counted items
+
+Choose **Back to Counting**. Then:
+
+- Tick the items you want and choose **Print Selected**, or
+- Tick nothing and choose **Print Items** to print everything in the current filter.
+
+If the print queue already has rows, or you ticked items that the filter now hides, the app asks you to review the list first. Choose **Add to queue** to keep the existing rows, or **Replace queue** to clear them.
+
+<Screenshot
+  id="opname-print-review"
+  alt="Review items for the print queue dialog: the queue already holds 5 rows, the items to send are listed, with Cancel, Replace queue and Add to queue buttons."
+  caption="The app asks before adding items to a print queue that already has rows."
+/>
+
+Each item gets **one label**, not one label per unit in stock. The app then opens the print preview. Nothing prints until you choose to print. See the [print queue](../../labels/queue/) to change quantities.

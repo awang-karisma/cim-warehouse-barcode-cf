@@ -532,6 +532,7 @@ export const RoleManagement: Component = () => {
                               selectedRoleId() === role.id;
                             return (
                               <TableRow
+                                data-role-name={role.name}
                                 class={`cursor-pointer transition-colors ${
                                   isSelected()
                                     ? 'bg-primary/10 hover:bg-primary/15 font-medium'
@@ -641,7 +642,7 @@ export const RoleManagement: Component = () => {
                 }
               >
                 {(role) => (
-                  <Card class="border-border shadow-sm">
+                  <Card id="role-permission-editor" class="border-border shadow-sm">
                     <CardHeader class="pb-3 border-b border-border/60">
                       <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
                         <div>

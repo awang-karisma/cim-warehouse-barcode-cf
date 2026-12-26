@@ -1,3 +1,27 @@
+## [0.4.0-dev.2](https://github.com/awang-karisma/cim-warehouse-barcode-cf/compare/v0.4.0-dev.1...v0.4.0-dev.2) (2026-12-25)
+
+### Features
+
+* **docs:** commit the docs screenshots, refreshing only changed pictures ([5c985bc](https://github.com/awang-karisma/cim-warehouse-barcode-cf/commit/5c985bc628e0e5bd3d5116c6e7b999938e3cc91c))
+
+## [0.4.0-dev.1](https://github.com/awang-karisma/cim-warehouse-barcode-cf/compare/v0.3.1-dev.2...v0.4.0-dev.1) (2026-12-25)
+
+### Features
+
+* **docs:** add app screenshots to the Stock opname pages ([42e3370](https://github.com/awang-karisma/cim-warehouse-barcode-cf/commit/42e337044c70fe0dc12563ec973978ea13893107))
+* **docs:** capture Accurate screenshots for stock opname and access pages ([1388d44](https://github.com/awang-karisma/cim-warehouse-barcode-cf/commit/1388d4400bb1d20ab3660720581a9b5ce216e5c3))
+* **docs:** capture Accurate screenshots from the docs Data Usaha ([3ac9790](https://github.com/awang-karisma/cim-warehouse-barcode-cf/commit/3ac97901110b2b337f20bb50e5ac27538205ba0b))
+* **docs:** capture app screenshots for the docs ([722ce28](https://github.com/awang-karisma/cim-warehouse-barcode-cf/commit/722ce2831eed43924bf8067ed8502a6facdfaa66))
+* **docs:** capture barcode printing and access screenshots ([7533784](https://github.com/awang-karisma/cim-warehouse-barcode-cf/commit/753378469fec298adc6b487c6d8d8dcdc8a0bd09))
+* **docs:** seed the docs Data Usaha from the mock dataset ([de8afbf](https://github.com/awang-karisma/cim-warehouse-barcode-cf/commit/de8afbfe5ce763d3b73b65ca3df7612c031fd836))
+* **docs:** seed the screenshot app with a fictional mock dataset ([804c87a](https://github.com/awang-karisma/cim-warehouse-barcode-cf/commit/804c87aafa222ec2c1e7aa949b51f81604463358))
+
+### Bug Fixes
+
+* **docs:** build docs without screenshots when the capture crashes ([67cfc2a](https://github.com/awang-karisma/cim-warehouse-barcode-cf/commit/67cfc2a0696958520536f07cfe8119844cc982f5))
+* **docs:** guard Accurate captures with an allow-list of read endpoints ([2862c2d](https://github.com/awang-karisma/cim-warehouse-barcode-cf/commit/2862c2dd084aa0b54eaeb5836ea1649539659b7e))
+* **docs:** require DOCS_ACCURATE=1 and refuse memorize steps in Accurate capture ([4da797e](https://github.com/awang-karisma/cim-warehouse-barcode-cf/commit/4da797e3a3d9b25769c9c7a7f1e463d0b0dce63e))
+
 ## [0.3.1-dev.2](https://github.com/awang-karisma/cim-warehouse-barcode-cf/compare/v0.3.1-dev.1...v0.3.1-dev.2) (2026-12-25)
 
 ### Bug Fixes

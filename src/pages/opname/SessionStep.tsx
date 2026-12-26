@@ -95,7 +95,7 @@ export const SessionStep: Component<SessionStepProps> = (props) => {
   return (
     <div class="space-y-4">
       <Show when={props.canWrite && props.showImport}>
-        <Card>
+        <Card id="opname-import-panel">
           <CardHeader class="flex flex-row items-start justify-between gap-3 p-4 pb-3">
             <div class="space-y-1">
               <CardTitle class="text-sm font-semibold">
@@ -181,7 +181,7 @@ export const SessionStep: Component<SessionStepProps> = (props) => {
         </Card>
       </Show>
 
-      <Card>
+      <Card id="opname-sessions">
         <CardHeader class="p-4 pb-3 space-y-3">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <div>

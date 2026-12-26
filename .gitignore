@@ -34,3 +34,7 @@ Thumbs.db
 
 # Internal documentation (not committed)
 .docs/
+
+
+# Prebuilt docs from the CI docs job (see scripts/docs-build.ts)
+/prebuilt-docs/

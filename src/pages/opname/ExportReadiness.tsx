@@ -130,6 +130,7 @@ export const ExportReadiness: Component<{ session: StockCountSessionHeader; line
     <h2 class="text-sm font-semibold">{t('localCount.exportReadiness')}</h2>
     <Show when={error()}>{value => <p role="alert" class="text-sm">{value()}</p>}</Show>
     <Show when={data()} fallback={<p class="text-sm text-muted-foreground">{t('common.loading')}</p>}>{value => <>
+      <div id="opname-export-actions" class="space-y-3">
       <p class="text-sm">{props.session.status === 'verified' ? (value().ready ? t('localCount.verifiedTrackingReady') : t('localCount.verifiedTrackingIncomplete')) : t('localCount.proposedReadiness')}</p>
       <Show when={props.canExport && props.session.status === 'verified'}>
         <p class="text-sm text-muted-foreground">{t('localCount.exportDoesNotProcess')}</p>
@@ -139,6 +140,7 @@ export const ExportReadiness: Component<{ session: StockCountSessionHeader; line
         </div>
         <p class="text-xs text-muted-foreground">{t('localCount.reportDoesNotClaimAccurate')}</p>
       </Show>
+      </div>
       <Show when={history().length > 0}>
         <h3 class="text-sm font-medium">{t('localCount.generatedOutputs')}</h3>
         <ul class="space-y-1 text-sm tabular-nums"><For each={history()}>{entry => <li>{entry.output_type === 'accurate_import' ? t('localCount.accurateOutput') : t('localCount.reportOutput')} · {t('localCount.outputRevision', { revision: entry.revision })} · {entry.actor} · {entry.created_at}</li>}</For></ul>
