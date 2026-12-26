@@ -12,12 +12,22 @@ permissions:
 
 concurrency:
   # Both branches share tags and backmerges. Never evict a queued stable release.
-  group: ${{ github.event_name == 'pull_request' && github.ref || 'warehouse-release' }}
+  # Pull requests don't queue here: their verify and docs jobs cancel outdated
+  # runs of the same pull request instead (job-level concurrency below).
+  group: ${{ github.event_name == 'pull_request' && github.run_id || 'warehouse-release' }}
   queue: max
 
 jobs:
   verify:
     name: Lint, Typecheck & Test
+    # A release commit (chore(release): …) only adds CHANGELOG.md to a commit
+    # this workflow already verified, so its push skips the whole pipeline.
+    if: github.event_name != 'push' || !startsWith(github.event.head_commit.message, 'chore(release):')
+    # A new push to a pull request cancels its outdated run; pushes to dev and
+    # main never cancel.
+    concurrency:
+      group: verify-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     runs-on: ubuntu-latest
     steps:
       - name: Check out the commit
@@ -72,6 +82,9 @@ jobs:
   # workflow). A failed Astro build fails this job and so stops the release.
   docs:
     name: Build docs
+    concurrency:
+      group: docs-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     needs: plan
     if: >-
       !cancelled() &&
