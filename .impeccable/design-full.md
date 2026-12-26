@@ -199,7 +199,7 @@ The geometry follows a `0.5rem` (`8px`) base radius scale:
 - **Interactive Controls (`6px` / `md`)**: Buttons, inputs, select triggers, active tab triggers, and compact opname metric chips.
 - **Micro-Targets (`4px` / `sm`)**: Dialog close buttons and compact focus targets.
 - **Avatars & Round Badges (`9999px` / `full`)**: User profile avatars and optional pill badges.
-- **Physical Print Artifacts (`0px`)**: `.print-sheet`, `.barcode-label`, and `.audit-table` cells stay strictly square to match die-cut sticker and receipt geometry.
+- **Physical Print Artifacts (`0px`)**: `.print-sheet`, and `.barcode-label` cells stay strictly square to match die-cut sticker and receipt geometry.
 
 ## Components
 
@@ -227,7 +227,7 @@ Controls are built on Kobalte primitives (`src/components/ui/`) with `1px` borde
 - **Workspace Tabs:** `36px` (`h-9`) Muted Zinc tray (`8px` radius, `4px` padding) containing `6px`-radius triggers; active tab switches to Pure Surface with Active Segment Pill shadow.
 
 ### Signature Component: Millimeter Print Sheet (`.print-sheet`)
-- Physical `mm`-dimensioned canvas rendering die-cut `.barcode-label` cells (with dashed `.screen-border` guides and `.skip-placeholder` slots for partially used A4 sheets) plus `.audit-sheet` summary tables.
+- Physical `mm`-dimensioned canvas rendering die-cut `.barcode-label` cells (with dashed `.screen-border` guides and `.skip-placeholder` slots for partially used A4 sheets).
 
 ## Do's and Don'ts
 

@@ -151,7 +151,7 @@ The computer running the web app with a Label Printer connected to it.
 A USB printer at a Print Station that prints labels from a Label Roll.
 
 **Label Roll**:
-Roll media with one or more labels side by side; A4 sticker sheets and audit sheets are not Label Rolls.
+Roll media with one or more labels side by side; A4 sticker sheets are not Label Rolls.
 
 **Media Tracking**:
 How the Label Printer finds the start of each label row on a Label Roll: continuous, gap or black mark. It is part of a Print Preset.

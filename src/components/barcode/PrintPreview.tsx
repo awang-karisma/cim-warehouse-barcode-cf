@@ -129,7 +129,7 @@ export const PrintPreview: Component = () => {
   const grid = createMemo(() => resolvePrintGrid(config()));
 
   const labelCount = () => ws.qtyMode() === QTY_MODE.MULTIPLY ? (ws.queueSummary()?.selectedCopies ?? 0) : (ws.queueSummary()?.selectedCount ?? 0);
-  const skip = () => grid().isAudit ? 0 : ws.skipCount();
+  const skip = () => ws.skipCount();
   const geometryValid = () => {
     const g = grid();
     return [g.sheetW, g.sheetH, g.lblW, g.lblH].every((value) => Number.isFinite(value) && value > 0)
@@ -227,7 +227,7 @@ export const PrintPreview: Component = () => {
     }
     return { ...g, sheets, totalSheets: totalSheets() };
   });
-  const directPrintAvailable = () => config().paper === 'Roll' && !config().isAuditSheet;
+  const directPrintAvailable = () => config().paper === 'Roll';
   const helperCanRetry = () => !helperError()?.mayHaveSent;
   const helperBusy = () => helperState() === 'checking' || helperState() === 'printing';
   const helperErrorText = (kind: string, mayHaveSent = false) => {
@@ -412,137 +412,54 @@ export const PrintPreview: Component = () => {
           >
             <For each={layout().sheets}>
             {(sheet) => (
-              <Show
-                when={layout().isAudit}
-                fallback={
-                  <div
-                    class="print-sheet bg-white text-black"
-                    style={{
-                      width: `${layout().sheetW}mm`,
-                      height: `${layout().sheetH}mm`,
-                      'padding-top': `${layout().mTop}mm`,
-                      'padding-left': `${layout().mLeft}mm`,
-                    }}
+              <div
+                class="print-sheet bg-white text-black"
+                style={{
+                  width: `${layout().sheetW}mm`,
+                  height: `${layout().sheetH}mm`,
+                  'padding-top': `${layout().mTop}mm`,
+                  'padding-left': `${layout().mLeft}mm`,
+                }}
                   >
-                    <div
-                      style={{
-                        display: 'grid',
-                        'grid-template-columns': `repeat(${layout().cols}, ${layout().lblW}mm)`,
-                        'grid-auto-rows': `${layout().lblH}mm`,
-                        'column-gap': `${layout().gapX}mm`,
-                        'row-gap': `${layout().gapY}mm`,
-                        width: 'fit-content',
-                      }}
-                    >
-                      <For each={sheet}>
-                        {(slot) => {
-                          if (slot.isSkip || !slot.item) {
-                            return (
-                              <div
-                                class="barcode-label skip-placeholder"
-                                style={{
-                                  width: `${layout().lblW}mm`,
-                                  height: `${layout().lblH}mm`,
-                                }}
-                              />
-                            );
-                          }
-
-                          return (
-                            <RenderedBarcodeLabel
-                              item={slot.item}
-                              layout={ws.labelLayout()}
-                              width={layout().lblW}
-                              height={layout().lblH}
-                              fontSize={ws.fontSize()}
-                              barcodeHeight={ws.barcodeHeight()}
-                              symbology={ws.symbology()}
-                            />
-                          );
-                        }}
-                      </For>
-                    </div>
-                  </div>
-                }
-              >
                 <div
-                  class="print-sheet audit-sheet bg-white text-black"
                   style={{
-                    width: `${layout().sheetW}mm`,
-                    height: `${layout().sheetH}mm`,
+                    display: 'grid',
+                    'grid-template-columns': `repeat(${layout().cols}, ${layout().lblW}mm)`,
+                    'grid-auto-rows': `${layout().lblH}mm`,
+                    'column-gap': `${layout().gapX}mm`,
+                    'row-gap': `${layout().gapY}mm`,
+                    width: 'fit-content',
                   }}
                 >
-                  <div class="mb-4 flex items-center justify-between border-b-2 border-black pb-2">
-                    <div>
-                      <h2 class="text-base font-bold text-black uppercase tracking-wide">
-                        {t('barcode.auditSheetTitle')}
-                      </h2>
-                      <p class="text-[10px] text-gray-600 font-medium">
-                        {t('barcode.auditSheetSubtitle')}
-                      </p>
-                    </div>
-                    <div class="text-right text-[10px] text-gray-800">
-                      <div>{t('barcode.auditDate')}</div>
-                      <div>{t('barcode.auditAuditor')}</div>
-                    </div>
-                  </div>
+                  <For each={sheet}>
+                    {(slot) => {
+                      if (slot.isSkip || !slot.item) {
+                        return (
+                          <div
+                            class="barcode-label skip-placeholder"
+                            style={{
+                              width: `${layout().lblW}mm`,
+                              height: `${layout().lblH}mm`,
+                            }}
+                          />
+                        );
+                      }
 
-                  <table class="audit-table text-black">
-                    <thead>
-                      <tr>
-                        <th style={{ width: '5%' }}>#</th>
-                        <th style={{ width: '15%' }}>
-                          {t('barcode.colCode')}
-                        </th>
-                        <th style={{ width: '35%' }}>
-                          {t('barcode.colItemName')}
-                        </th>
-                        <th style={{ width: '25%' }}>
-                          {t('barcode.colBarcode')}
-                        </th>
-                        <th style={{ width: '10%' }}>
-                          {t('barcode.colSystem')}
-                        </th>
-                        <th style={{ width: '10%' }}>
-                          {t('barcode.colActual')}
-                        </th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      <For each={sheet}>
-                        {(slot, idx) => {
-                          if (slot.isSkip || !slot.item) return null;
-                          const it = slot.item;
-                          return (
-                            <tr>
-                              <td class="center font-mono">{idx() + 1}</td>
-                              <td class="font-mono font-semibold">
-                                {it.itemNo}
-                              </td>
-                              <td>{it.itemName}</td>
-                              <td class="center">
-                                <BarcodeGraphic
-                                  barcode={it.barcode || it.itemNo}
-                                  symbology={ws.symbology()}
-                                  height={16}
-                                  width={1.0}
-                                />
-                                <span class="block text-[8px] font-mono mt-0.5">
-                                  {it.barcode || it.itemNo}
-                                </span>
-                              </td>
-                              <td class="right font-semibold">
-                                {it.quantity} {it.unit}
-                              </td>
-                              <td class="center">_______</td>
-                            </tr>
-                          );
-                        }}
-                      </For>
-                    </tbody>
-                  </table>
+                      return (
+                        <RenderedBarcodeLabel
+                          item={slot.item}
+                          layout={ws.labelLayout()}
+                          width={layout().lblW}
+                          height={layout().lblH}
+                          fontSize={ws.fontSize()}
+                          barcodeHeight={ws.barcodeHeight()}
+                          symbology={ws.symbology()}
+                        />
+                      );
+                    }}
+                  </For>
                 </div>
-              </Show>
+                  </div>
             )}
           </For>
         </div>

@@ -3,7 +3,7 @@ title: Hubungkan Helper Cetak lokal
 description: Konfigurasikan pencetakan Rol Label melalui Warehouse Barcode Helper.
 ---
 
-Helper Cetak lokal berjalan di Stasiun Cetak bersama Printer Label USB. Aplikasi web membuat batch ZPL lengkap; Helper meneruskannya tanpa perubahan. Lembar stiker A4 dan lembar audit tetap menggunakan dialog cetak browser.
+Helper Cetak lokal berjalan di Stasiun Cetak bersama Printer Label USB. Aplikasi web membuat batch ZPL lengkap; Helper meneruskannya tanpa perubahan. Lembar stiker A4 tetap menggunakan dialog cetak browser.
 
 ## Konfigurasi Helper
 

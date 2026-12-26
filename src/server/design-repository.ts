@@ -34,7 +34,6 @@ interface PageDesignRow {
   gap_y_mm: number;
   margin_top_mm: number;
   margin_left_mm: number;
-  is_audit_sheet: number;
   label_layout: string | null;
   settings_json: string;
   created_at: string;
@@ -54,7 +53,6 @@ export interface PageDesignInput {
   gap_y_mm?: number;
   margin_top_mm?: number;
   margin_left_mm?: number;
-  is_audit_sheet?: boolean;
   label_layout?: string | null;
   settings?: BarcodePresetSettings;
 }
@@ -148,7 +146,6 @@ function mapDesignRow(row: PageDesignRow): PageDesign {
     gap_y_mm: row.gap_y_mm,
     margin_top_mm: row.margin_top_mm,
     margin_left_mm: row.margin_left_mm,
-    is_audit_sheet: row.is_audit_sheet === 1,
     label_layout: row.label_layout,
     settings: normalizeBarcodePresetSettings(row.settings_json),
     created_at: toUtcRfc3339(row.created_at),
@@ -318,7 +315,6 @@ function validateDesignInput(input: PageDesignInput) {
     throw new DomainError(400, 'Gaps and margins must be non-negative');
   }
 
-  const is_audit_sheet = input.is_audit_sheet ? 1 : 0;
   const label_layout = validateLabelLayout(input.label_layout);
   const settings_json = validateSettings(input.settings);
 
@@ -335,7 +331,6 @@ function validateDesignInput(input: PageDesignInput) {
     gap_y_mm,
     margin_top_mm,
     margin_left_mm,
-    is_audit_sheet,
     label_layout,
     settings_json,
   };
@@ -345,7 +340,7 @@ export async function listDesigns(db: D1Database): Promise<PageDesign[]> {
   const res = await db
     .prepare(
       `SELECT id, name, paper, paper_width_mm, paper_height_mm, label_width_mm, label_height_mm,
-              cols, rows, gap_x_mm, gap_y_mm, margin_top_mm, margin_left_mm, is_audit_sheet,
+              cols, rows, gap_x_mm, gap_y_mm, margin_top_mm, margin_left_mm,
               label_layout, settings_json, created_at, updated_at
        FROM page_designs
        ORDER BY lower(name) ASC, id ASC`,
@@ -363,9 +358,9 @@ export async function createDesign(
     .prepare(
       `INSERT INTO page_designs (
          name, paper, paper_width_mm, paper_height_mm, label_width_mm, label_height_mm,
-         cols, rows, gap_x_mm, gap_y_mm, margin_top_mm, margin_left_mm, is_audit_sheet,
+         cols, rows, gap_x_mm, gap_y_mm, margin_top_mm, margin_left_mm,
          label_layout, settings_json
-       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        RETURNING id`,
     )
     .bind(
@@ -381,7 +376,6 @@ export async function createDesign(
       v.gap_y_mm,
       v.margin_top_mm,
       v.margin_left_mm,
-      v.is_audit_sheet,
       v.label_layout,
       v.settings_json,
     )
@@ -402,7 +396,7 @@ export async function updateDesign(
        SET name = ?, paper = ?, paper_width_mm = ?, paper_height_mm = ?,
            label_width_mm = ?, label_height_mm = ?, cols = ?, rows = ?,
            gap_x_mm = ?, gap_y_mm = ?, margin_top_mm = ?, margin_left_mm = ?,
-           is_audit_sheet = ?, label_layout = ?, settings_json = ?,
+           label_layout = ?, settings_json = ?,
            updated_at = CURRENT_TIMESTAMP
        WHERE id = ?`,
     )
@@ -419,7 +413,6 @@ export async function updateDesign(
       v.gap_y_mm,
       v.margin_top_mm,
       v.margin_left_mm,
-      v.is_audit_sheet,
       v.label_layout,
       v.settings_json,
       id,

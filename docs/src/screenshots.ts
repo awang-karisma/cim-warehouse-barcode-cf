@@ -167,8 +167,7 @@ export const SCREENSHOTS: readonly Screenshot[] = [
   // --- Barcode printing (labels/), Access, Install helper, Troubleshooting ---
   // Install helper and Troubleshooting have no app screens to show. Printing
   // through the local Helper or the browser's print window needs real hardware
-  // or a native dialog and is not captured. The audit sheet print mode is due
-  // for removal: do not add entries for it.
+  // or a native dialog and is not captured.
   {
     id: 'barcode-print-queue',
     source: 'app',

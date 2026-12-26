@@ -223,32 +223,6 @@ body {
   letter-spacing: 1px;
 }
 
-/* Audit Sheet Table Layout */
-.audit-sheet {
-  padding: 10mm;
-}
-.audit-table {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: 8pt;
-}
-.audit-table th, .audit-table td {
-  border: 1px solid #000000;
-  padding: 4px 6px;
-  text-align: left;
-}
-.audit-table th {
-  background: #f8fafc;
-  font-weight: 600;
-  text-align: center;
-}
-.audit-table td.center {
-  text-align: center;
-}
-.audit-table td.right {
-  text-align: right;
-}
-
 /* Hide browser default number input spinners (quantity stepper uses ± buttons) */
 input[type="number"]::-webkit-outer-spin-button,
 input[type="number"]::-webkit-inner-spin-button {

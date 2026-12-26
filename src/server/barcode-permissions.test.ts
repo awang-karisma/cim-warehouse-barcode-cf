@@ -37,7 +37,7 @@ vi.mock('./design-repository', () => {
 const design = {
   name: 'test', paper: 'A4', paper_width_mm: 210, paper_height_mm: 297,
   label_width_mm: 10, label_height_mm: 10, cols: 1, rows: 1,
-  gap_x_mm: 0, gap_y_mm: 0, margin_top_mm: 0, margin_left_mm: 0, is_audit_sheet: false,
+  gap_x_mm: 0, gap_y_mm: 0, margin_top_mm: 0, margin_left_mm: 0,
   settings: { symbology: 'CODE128', barcode_height: 'medium', font_size: 'medium', qty_mode: 'single', media_tracking: 'continuous', skip_count: 0, show_screen_border: false, zoom: 1 },
 } as const;
 const preset = { name: 'test', label_layout: '{}' };

@@ -8,7 +8,7 @@ import type { BarcodeItem, LabelLayout, PresetConfig } from '~/types';
 const config: PresetConfig = {
   name: 'roll', paper: 'Roll', paperWidthMM: 110, paperHeightMM: 17,
   labelWidthMM: 33, labelHeightMM: 15, cols: 3, rows: 1,
-  gapXMM: 1, gapYMM: 0, marginTopMM: 1, marginLeftMM: 1, isAuditSheet: false,
+  gapXMM: 1, gapYMM: 0, marginTopMM: 1, marginLeftMM: 1,
 };
 const grid = resolvePrintGrid(config);
 const layout: LabelLayout = [

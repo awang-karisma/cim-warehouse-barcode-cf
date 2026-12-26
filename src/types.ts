@@ -93,7 +93,6 @@ export interface PageDesign {
   gap_y_mm: number;
   margin_top_mm: number;
   margin_left_mm: number;
-  is_audit_sheet: boolean;
   label_layout?: string | null;
   settings: BarcodePresetSettings;
   created_at: string;
@@ -139,7 +138,6 @@ export interface PresetConfig {
   gapYMM: number;
   marginTopMM: number;
   marginLeftMM: number;
-  isAuditSheet: boolean;
 }
 
 export type LabelElementType =

@@ -44,38 +44,35 @@ function MediaFields() {
           <option value={MEDIA_TRACKING.MARK}>{t('barcode.mediaTrackingMark')}</option>
         </select>
       </label>
-      <label class="bp-editor-check"><input type="checkbox" checked={cfg().isAuditSheet} onChange={(event) => patch({ isAuditSheet: event.currentTarget.checked })} />{t('barcode.auditSheetMode')}</label>
-      <Show when={!cfg().isAuditSheet}>
-        <fieldset class="bp-field-cluster">
-          <legend>{t('barcode.labelSize')}</legend>
-          <div class="bp-pair-grid">
-            <DraftNumberField label={t('barcode.width')} value={cfg().labelWidthMM} min={0.1} onValue={(labelWidthMM) => patch({ labelWidthMM })} />
-            <DraftNumberField label={t('barcode.height')} value={cfg().labelHeightMM} min={0.1} onValue={(labelHeightMM) => patch({ labelHeightMM })} />
-          </div>
-        </fieldset>
-        <fieldset class="bp-field-cluster">
-          <legend>{t('barcode.gridLayout')}</legend>
-          <div class="bp-pair-grid">
-            <DraftNumberField label={t('barcode.columns')} value={cfg().cols} min={1} step={1} onValue={(cols) => patch({ cols })} />
-            <div class="bp-editor-field"><span>{t('barcode.rows')}</span><output class="bp-grid-output bp-mono">{Number.isFinite(ws.draftGrid().rowsPerSheet) ? ws.draftGrid().rowsPerSheet : '-'}</output></div>
-          </div>
-          <p class="text-xs text-muted-foreground">{t('barcode.derivedRows')}</p>
-        </fieldset>
-        <fieldset class="bp-field-cluster">
-          <legend>{t('barcode.gaps')}</legend>
-          <div class="bp-pair-grid">
-            <DraftNumberField label={t('barcode.gapX')} value={cfg().gapXMM} min={0} onValue={(gapXMM) => patch({ gapXMM })} />
-            <DraftNumberField label={t('barcode.gapY')} value={cfg().gapYMM} min={0} onValue={(gapYMM) => patch({ gapYMM })} />
-          </div>
-        </fieldset>
-        <fieldset class="bp-field-cluster">
-          <legend>{t('barcode.margins')}</legend>
-          <div class="bp-pair-grid">
-            <DraftNumberField label={t('barcode.marginLeft')} value={cfg().marginLeftMM} min={0} onValue={(marginLeftMM) => patch({ marginLeftMM })} />
-            <DraftNumberField label={t('barcode.marginTop')} value={cfg().marginTopMM} min={0} onValue={(marginTopMM) => patch({ marginTopMM })} />
-          </div>
-        </fieldset>
-      </Show>
+      <fieldset class="bp-field-cluster">
+        <legend>{t('barcode.labelSize')}</legend>
+        <div class="bp-pair-grid">
+          <DraftNumberField label={t('barcode.width')} value={cfg().labelWidthMM} min={0.1} onValue={(labelWidthMM) => patch({ labelWidthMM })} />
+          <DraftNumberField label={t('barcode.height')} value={cfg().labelHeightMM} min={0.1} onValue={(labelHeightMM) => patch({ labelHeightMM })} />
+        </div>
+      </fieldset>
+      <fieldset class="bp-field-cluster">
+        <legend>{t('barcode.gridLayout')}</legend>
+        <div class="bp-pair-grid">
+          <DraftNumberField label={t('barcode.columns')} value={cfg().cols} min={1} step={1} onValue={(cols) => patch({ cols })} />
+          <div class="bp-editor-field"><span>{t('barcode.rows')}</span><output class="bp-grid-output bp-mono">{Number.isFinite(ws.draftGrid().rowsPerSheet) ? ws.draftGrid().rowsPerSheet : '-'}</output></div>
+        </div>
+        <p class="text-xs text-muted-foreground">{t('barcode.derivedRows')}</p>
+      </fieldset>
+      <fieldset class="bp-field-cluster">
+        <legend>{t('barcode.gaps')}</legend>
+        <div class="bp-pair-grid">
+          <DraftNumberField label={t('barcode.gapX')} value={cfg().gapXMM} min={0} onValue={(gapXMM) => patch({ gapXMM })} />
+          <DraftNumberField label={t('barcode.gapY')} value={cfg().gapYMM} min={0} onValue={(gapYMM) => patch({ gapYMM })} />
+        </div>
+      </fieldset>
+      <fieldset class="bp-field-cluster">
+        <legend>{t('barcode.margins')}</legend>
+        <div class="bp-pair-grid">
+          <DraftNumberField label={t('barcode.marginLeft')} value={cfg().marginLeftMM} min={0} onValue={(marginLeftMM) => patch({ marginLeftMM })} />
+          <DraftNumberField label={t('barcode.marginTop')} value={cfg().marginTopMM} min={0} onValue={(marginTopMM) => patch({ marginTopMM })} />
+        </div>
+      </fieldset>
     </fieldset>
   );
 }
@@ -129,12 +126,10 @@ function ExtraSettings() {
               <option value={QTY_MODE.MULTIPLY}>{t('barcode.byQtyBtn')}</option><option value={QTY_MODE.SINGLE}>{t('barcode.singleBtn')}</option>
             </select>
           </label>
-          <Show when={!ws.draft().config.isAuditSheet}>
-            <label class="bp-editor-field"><span>{t('barcode.skipUsedSlots')}</span>
-              <input class="bp-native-control bp-mono" type="number" inputmode="numeric" min="0" max="50" step="1" value={settings().skip_count}
-                onInput={(event) => ws.patchDraftSettings({ skip_count: Math.max(0, Math.min(50, Math.trunc(event.currentTarget.valueAsNumber) || 0)) })} />
-            </label>
-          </Show>
+          <label class="bp-editor-field"><span>{t('barcode.skipUsedSlots')}</span>
+            <input class="bp-native-control bp-mono" type="number" inputmode="numeric" min="0" max="50" step="1" value={settings().skip_count}
+              onInput={(event) => ws.patchDraftSettings({ skip_count: Math.max(0, Math.min(50, Math.trunc(event.currentTarget.valueAsNumber) || 0)) })} />
+          </label>
         </div>
       </details>
       <details class="bp-editor-details">
@@ -213,9 +208,7 @@ export const DesignerTab: Component = () => {
               <TabsContent value="media"><MediaFields /></TabsContent>
               <TabsContent value="barcode"><BarcodeFields /></TabsContent>
               <TabsContent value="elements">
-                <Show when={!ws.draft().config.isAuditSheet} fallback={<p class="text-sm text-muted-foreground">{t('barcode.auditNoElements')}</p>}>
-                  <LabelLayoutDesigner selectedId={selectedId()} onSelect={selectElement} />
-                </Show>
+                <LabelLayoutDesigner selectedId={selectedId()} onSelect={selectElement} />
               </TabsContent>
               <ExtraSettings />
             </fieldset>

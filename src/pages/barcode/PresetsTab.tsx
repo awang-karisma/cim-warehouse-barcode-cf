@@ -27,10 +27,8 @@ function PresetRow(props: { preset: string; config: PresetConfig; saved?: PageDe
       </div>
       <dl class="bp-library-specs">
         <div><dt>{media()}</dt><dd class="bp-mono">{grid().sheetW} &times; {grid().sheetH} mm</dd></div>
-        <Show when={!grid().isAudit} fallback={<div><dt>{t('barcode.stockFormat')}</dt><dd>{t('barcode.auditFormat')}</dd></div>}>
-          <div><dt>{t('barcode.labelProof')}</dt><dd class="bp-mono">{grid().lblW} &times; {grid().lblH} mm</dd></div>
-          <div><dt>{t('barcode.stockGrid')}</dt><dd class="bp-mono">{grid().cols} &times; {grid().rowsPerSheet}</dd></div>
-        </Show>
+        <div><dt>{t('barcode.labelProof')}</dt><dd class="bp-mono">{grid().lblW} &times; {grid().lblH} mm</dd></div>
+        <div><dt>{t('barcode.stockGrid')}</dt><dd class="bp-mono">{grid().cols} &times; {grid().rowsPerSheet}</dd></div>
       </dl>
       <div class="bp-inline-actions bp-library-actions">
         <Button size="sm" variant={active() ? 'ghost' : 'outline'} disabled={active()} onClick={() => ws.selectPreset(props.preset)}

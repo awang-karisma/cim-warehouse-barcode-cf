@@ -100,7 +100,6 @@ const PageDesignSchema = v.object({
   gap_y_mm: v.optional(v.number()),
   margin_top_mm: v.optional(v.number()),
   margin_left_mm: v.optional(v.number()),
-  is_audit_sheet: v.optional(v.boolean()),
   label_layout: v.optional(v.nullable(v.string())),
   settings: v.optional(DesignSettingsSchema),
 });
