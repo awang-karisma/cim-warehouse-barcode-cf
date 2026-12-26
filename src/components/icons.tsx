@@ -39,15 +39,6 @@ export const IconAlertCircle = makeIcon(() => (
   </>
 ));
 
-export const IconApiApp = makeIcon(() => (
-  <>
-    <path d="M12 15h-6.5a2.5 2.5 0 1 1 0 -5h.5" />
-    <path d="M15 12v6.5a2.5 2.5 0 1 1 -5 0v-.5" />
-    <path d="M12 9h6.5a2.5 2.5 0 1 1 0 5h-.5" />
-    <path d="M9 12v-6.5a2.5 2.5 0 0 1 5 0v.5" />
-  </>
-));
-
 export const IconArrowRight = makeIcon(() => (
   <>
     <path d="M5 12l14 0" />
@@ -93,14 +84,6 @@ export const IconClock = makeIcon(() => (
   </>
 ));
 
-export const IconCode = makeIcon(() => (
-  <>
-    <path d="M7 8l-4 4l4 4" />
-    <path d="M17 8l4 4l-4 4" />
-    <path d="M14 4l-4 16" />
-  </>
-));
-
 export const IconCopy = makeIcon(() => (
   <>
     <path d="M7 7m0 2.667a2.667 2.667 0 0 1 2.667 -2.667h8.666a2.667 2.667 0 0 1 2.667 2.667v8.666a2.667 2.667 0 0 1 -2.667 2.667h-8.666a2.667 2.667 0 0 1 -2.667 -2.667z" />
@@ -125,14 +108,6 @@ export const IconDeviceFloppy = makeIcon(() => (
   </>
 ));
 
-export const IconDownload = makeIcon(() => (
-  <>
-    <path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2 -2v-2" />
-    <path d="M7 11l5 5l5 -5" />
-    <path d="M12 4l0 12" />
-  </>
-));
-
 export const IconEdit = makeIcon(() => (
   <>
     <path d="M7 7h-1a2 2 0 0 0 -2 2v9a2 2 0 0 0 2 2h9a2 2 0 0 0 2 -2v-1" />
@@ -145,13 +120,6 @@ export const IconEye = makeIcon(() => (
   <>
     <path d="M10 12a2 2 0 1 0 4 0a2 2 0 0 0 -4 0" />
     <path d="M21 12c-2.4 4 -5.4 6 -9 6c-3.6 0 -6.6 -2 -9 -6c2.4 -4 5.4 -6 9 -6c3.6 0 6.6 2 9 6" />
-  </>
-));
-
-export const IconKey = makeIcon(() => (
-  <>
-    <path d="M16.555 3.843l3.602 3.602a2.877 2.877 0 0 1 0 4.069l-2.643 2.643a2.877 2.877 0 0 1 -4.069 0l-.301 -.301l-6.558 6.558a2 2 0 0 1 -1.239 .578l-.175 .008h-1.172a1 1 0 0 1 -.993 -.883l-.007 -.117v-1.172a2 2 0 0 1 .467 -1.284l.119 -.13l.414 -.414h2v-2h2v-2l2.144 -2.144l-.301 -.301a2.877 2.877 0 0 1 0 -4.069l2.643 -2.643a2.877 2.877 0 0 1 4.069 0z" />
-    <path d="M15 9h.01" />
   </>
 ));
 
@@ -258,13 +226,6 @@ export const IconShield = makeIcon(() => (
   <path d="M12 3a12 12 0 0 0 8.5 3a12 12 0 0 1 -8.5 15a12 12 0 0 1 -8.5 -15a12 12 0 0 0 8.5 -3" />
 ));
 
-export const IconShieldCheck = makeIcon(() => (
-  <>
-    <path d="M11.46 20.846a12 12 0 0 1 -7.96 -14.846a12 12 0 0 0 8.5 -3a12 12 0 0 0 8.5 3a12 12 0 0 1 -.09 7.06" />
-    <path d="M15 19l2 2l4 -4" />
-  </>
-));
-
 export const IconShieldCog = makeIcon(() => (
   <>
     <path d="M12 21a12 12 0 0 1 -8.5 -15a12 12 0 0 0 8.5 -3a12 12 0 0 0 8.5 3c.539 1.832 .627 3.747 .283 5.588" />
@@ -275,12 +236,6 @@ export const IconShieldCog = makeIcon(() => (
     <path d="M17.27 20l-1.3 .75" />
     <path d="M15.97 17.25l1.3 .75" />
     <path d="M20.733 20l1.3 .75" />
-  </>
-));
-
-export const IconSparkles = makeIcon(() => (
-  <>
-    <path d="M16 18a2 2 0 0 1 2 2a2 2 0 0 1 2 -2a2 2 0 0 1 -2 -2a2 2 0 0 1 -2 2zm0 -12a2 2 0 0 1 2 2a2 2 0 0 1 2 -2a2 2 0 0 1 -2 -2a2 2 0 0 1 -2 2zm-7 12a6 6 0 0 1 6 -6a6 6 0 0 1 -6 -6a6 6 0 0 1 -6 6a6 6 0 0 1 6 6z" />
   </>
 ));
 
@@ -302,15 +257,6 @@ export const IconTemplate = makeIcon(() => (
     <path d="M14 12l6 0" />
     <path d="M14 16l6 0" />
     <path d="M14 20l6 0" />
-  </>
-));
-
-export const IconTestPipe = makeIcon(() => (
-  <>
-    <path d="M20 8.04l-12.122 12.124a2.857 2.857 0 1 1 -4.041 -4.04l12.122 -12.124" />
-    <path d="M7 13h8" />
-    <path d="M19 15l1.5 1.6a2 2 0 1 1 -3 0l1.5 -1.6z" />
-    <path d="M15 3l6 6" />
   </>
 ));
 

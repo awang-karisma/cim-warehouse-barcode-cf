@@ -326,7 +326,6 @@ export const dict: RawDictionary = {
     settings: 'Pengaturan',
     userManagement: 'Manajemen Pengguna',
     roleManagement: 'Manajemen Peran',
-    rbacTemplate: 'Template RBAC',
     privacyPolicy: 'Kebijakan Privasi',
     termsOfService: 'Ketentuan Layanan',
   },
@@ -713,15 +712,6 @@ export const dict: RawDictionary = {
     cannotModifySystemPerms:
       'Izin peran sistem untuk peran ini tidak dapat diubah.',
     savePermissions: 'Simpan Izin',
-  },
-  rbacTemplate: {
-    title: 'Template Fitur RBAC',
-    subtitle:
-      'Implementasi referensi yang menampilkan semua fitur RBAC. Gunakan sebagai titik awal pembuatan halaman berbasis izin.',
-    currentPermissions: 'Izin Anda',
-    permissionDemo: 'Bagian Terproteksi Izin',
-    guardDemo: 'Komponen Guard',
-    apiDemo: 'Integrasi Server Function',
   },
   version: {
     label: 'Versi {{version}}',

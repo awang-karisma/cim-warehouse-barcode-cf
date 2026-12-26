@@ -327,7 +327,6 @@ export const dict = {
     settings: 'Settings',
     userManagement: 'User Management',
     roleManagement: 'Role Management',
-    rbacTemplate: 'RBAC Template',
     privacyPolicy: 'Privacy Policy',
     termsOfService: 'Terms of Service',
   },
@@ -712,15 +711,6 @@ export const dict = {
     cannotModifySystemPerms:
       'System role permissions for this role cannot be modified.',
     savePermissions: 'Save Permissions',
-  },
-  rbacTemplate: {
-    title: 'RBAC Feature Template',
-    subtitle:
-      'Reference implementation showcasing all RBAC features. Use as a starting point for building permission-aware pages.',
-    currentPermissions: 'Your Permissions',
-    permissionDemo: 'Permission-Gated Sections',
-    guardDemo: 'Guard Components',
-    apiDemo: 'Server Function Integration',
   },
   version: {
     label: 'Version {{version}}',

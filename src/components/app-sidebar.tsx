@@ -7,7 +7,6 @@ import {
   IconExternalLink,
   IconPackage,
   IconShieldCog,
-  IconTestPipe,
   IconUserCog,
   type IconProps,
 } from '~/components/icons';
@@ -75,11 +74,6 @@ export const AppSidebar: Component = () => {
         href: ROUTES.roles,
         label: t('nav.roleManagement'),
         icon: IconShieldCog,
-      });
-      items.push({
-        href: ROUTES.rbacTemplate,
-        label: t('nav.rbacTemplate'),
-        icon: IconTestPipe,
       });
     }
     return items;

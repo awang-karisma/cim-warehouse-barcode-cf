@@ -223,7 +223,7 @@ Controls are built on Kobalte primitives (`src/components/ui/`) with `1px` borde
 - **Focus & Invalid:** `2px` focus-visible ring; `data-[invalid]` switches border and error text to error foreground.
 
 ### Navigation
-- **Sidebar Rail:** Collapsible left rail (`16rem` expanded, `3rem` icon-collapsed) grouping Label Printing (`/barcode`), Tools (`/opname`), and Administration (`/admin/users`, `/admin/roles`, `/admin/rbac-template`).
+- **Sidebar Rail:** Collapsible left rail (`16rem` expanded, `3rem` icon-collapsed) grouping Label Printing (`/barcode`), Tools (`/opname`), and Administration (`/admin/users`, `/admin/roles`).
 - **Workspace Tabs:** `36px` (`h-9`) Muted Zinc tray (`8px` radius, `4px` padding) containing `6px`-radius triggers; active tab switches to Pure Surface with Active Segment Pill shadow.
 
 ### Signature Component: Millimeter Print Sheet (`.print-sheet`)
