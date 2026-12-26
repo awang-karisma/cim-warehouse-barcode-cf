@@ -46,7 +46,7 @@ export default defineConfig({
         {
           label: 'Development & deployment',
           translations: { id: 'Pengembangan & penerapan' },
-          items: ['setup/local', 'setup/cloudflare', 'setup/migrations', 'setup/docker', 'setup/connect-helper'],
+          items: ['setup/local', 'setup/cloudflare', 'setup/migrations', 'setup/permissions', 'setup/docker', 'setup/connect-helper'],
         },
       ],
     }),
