@@ -16,7 +16,7 @@ export interface CameraScanDialogProps {
 }
 
 type Detector = {
-  detect: (video: HTMLVideoElement) => Promise<Array<{ rawValue: string }>>;
+  detect: (frame: HTMLCanvasElement) => Promise<Array<{ rawValue: string }>>;
 };
 
 function makeDetector() {
@@ -34,16 +34,23 @@ function makeDetector() {
   }
 }
 
-function makeSoftwareReader(video: HTMLVideoElement) {
-  const reader = new BrowserMultiFormatReader();
+function makeFrameCapture(video: HTMLVideoElement) {
   const canvas = document.createElement('canvas');
   const context = canvas.getContext('2d', { willReadFrequently: true })!;
   return () => {
-    if (canvas.width !== video.videoWidth || canvas.height !== video.videoHeight) {
-      canvas.width = video.videoWidth;
-      canvas.height = video.videoHeight;
+    // Match the centered object-cover crop at camera resolution, not CSS pixels.
+    const side = Math.min(video.videoWidth, video.videoHeight);
+    if (canvas.width !== side || canvas.height !== side) {
+      canvas.width = canvas.height = side;
     }
-    context.drawImage(video, 0, 0);
+    context.drawImage(video, (video.videoWidth - side) / 2, (video.videoHeight - side) / 2, side, side, 0, 0, side, side);
+    return canvas;
+  };
+}
+
+function makeSoftwareReader() {
+  const reader = new BrowserMultiFormatReader();
+  return (canvas: HTMLCanvasElement) => {
     try {
       return reader.decodeFromCanvas(canvas).getText();
     } catch {
@@ -66,7 +73,8 @@ export function CameraScanDialog(props: CameraScanDialogProps) {
   let quantity!: HTMLInputElement;
   let stream: MediaStream | undefined;
   let detector: Detector | undefined;
-  let readFrame: (() => string | undefined) | undefined;
+  let capture: (() => HTMLCanvasElement) | undefined;
+  let readFrame: ((frame: HTMLCanvasElement) => string | undefined) | undefined;
   let hold: { input: number | string; qty: string } | undefined;
   let timer: number | undefined;
   let closed = false;
@@ -131,15 +139,17 @@ export function CameraScanDialog(props: CameraScanDialogProps) {
       if (hold !== current) return;
       let code: string | undefined;
       if (video.readyState >= 2) {
+        capture ??= makeFrameCapture(video);
+        const frame = capture();
         if (detector) {
           try {
-            code = (await detector.detect(video))[0]?.rawValue.trim();
+            code = (await detector.detect(frame))[0]?.rawValue.trim();
           } catch {
             detector = undefined;
           }
         } else {
-          readFrame ??= makeSoftwareReader(video);
-          code = readFrame()?.trim();
+          readFrame ??= makeSoftwareReader();
+          code = readFrame(frame)?.trim();
         }
       }
       // A native result can arrive after release, dismissal, or the next hold.
@@ -182,14 +192,14 @@ export function CameraScanDialog(props: CameraScanDialogProps) {
             <IconX class="size-5" />
           </Button>
         </header>
-        <div class="relative min-h-0 flex-1 bg-black">
-          <video ref={video} class="size-full object-contain" muted playsinline />
+        <div class="relative grid min-h-0 flex-1 place-items-center overflow-hidden bg-black [container-type:size]">
+          <video ref={video} class="size-[min(100cqw,100cqh)] object-cover" muted playsinline />
           <Show when={ready()} fallback={
             <div role="status" class="absolute inset-0 grid place-items-center px-6 text-center text-sm text-white">
               {error() || t('localCount.cameraStarting')}
             </div>
           }>
-            <div aria-hidden="true" class="pointer-events-none absolute inset-x-0 top-[40%] mx-auto flex h-[30%] w-3/4 max-w-sm -translate-y-1/2 flex-col justify-between text-white drop-shadow-[0_1px_2px_black]">
+            <div aria-hidden="true" class="pointer-events-none absolute flex size-[min(100cqw,100cqh)] flex-col justify-between p-2 text-white drop-shadow-[0_1px_2px_black]">
               <div class="flex justify-between"><span class="size-6 border-t-2 border-l-2" /><span class="size-6 border-t-2 border-r-2" /></div>
               <Show when={state() === 'scanning'}><span class="h-0.5 bg-white shadow-sm" /></Show>
               <div class="flex justify-between"><span class="size-6 border-b-2 border-l-2" /><span class="size-6 border-b-2 border-r-2" /></div>
