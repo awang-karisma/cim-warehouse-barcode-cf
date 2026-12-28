@@ -76,6 +76,7 @@ export function buildReconciliationReportSheetMatrix(report: StockReconciliation
     [{ value: 'Snapshot nonce', type: String }, reportCell(report.snapshot_nonce)],
     [{ value: 'Verified by', type: String }, reportCell(report.metadata.verified_by)],
     [{ value: 'Verified at', type: String }, reportCell(report.metadata.verified_at)],
+    ...(report.metadata.result_source ? [[{ value: 'Result source', type: String }, reportCell(report.metadata.result_source)]] : []),
     [{ value: 'Output', type: String }, { value: 'Review/report workbook; not an Accurate native import', type: String }],
     [],
   ];

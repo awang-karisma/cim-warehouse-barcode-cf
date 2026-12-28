@@ -13,7 +13,14 @@ export type SessionStatus = 'active' | 'submitted' | 'verified' | 'completed';
 
 export type WarehouseResult<T> =
   | { ok: true; data: T }
-  | { ok: false; status: number; message: string };
+  | { ok: false; status: number; message: string; details?: WarehouseErrorDetail[] };
+
+/** An actionable problem in uploaded data, such as a Stok Opname Form row. */
+export interface WarehouseErrorDetail {
+  row?: number;
+  code?: string;
+  message: string;
+}
 
 export interface AuthUser {
   email: string;
@@ -254,9 +261,22 @@ export interface StockCountLine {
   proposed_receipt_qty?: string;
   legacy_dispatch_evidence?: Array<{ reference: string; quantity: string; approved_by: string; approved_at: string }>;
   proposed_reconciled_qty?: string | null;
-  quantity_status?: 'matched' | 'reconciled_by_dispatch' | 'fully_dispatched' | 'shortage' | 'surplus' | 'missing_count' | null;
+  quantity_status?: 'matched' | 'reconciled_by_dispatch' | 'fully_dispatched' | 'shortage' | 'surplus' | 'missing_count' | 'accepted' | null;
+  /** The final result accepted through Session Replacement, while the line is unchanged since. */
+  accepted_result?: StockCountAcceptedResult | null;
   tracking_entries: StockCountTrackingEntry[];
   pending_issues: StockCountPendingIssue[];
+}
+
+export interface StockCountAcceptedResult {
+  quantity: string;
+  status: 'SESUAI';
+  keterangan: string | null;
+  revision: number;
+  actor: string | null;
+  accepted_at: string | null;
+  /** Accepted quantity minus Snapshot, kept for audit; null in Blind Mode. */
+  snapshot_difference: string | null;
 }
 
 export interface StockCountSessionDetail extends StockCountSessionHeader {
@@ -309,7 +329,7 @@ export interface StockReconciliationReportRow {
   unit: string;
   expected_qty: string | null;
   physical_qty: string | null;
-  physical_quantity_state: 'missing' | 'recorded_zero' | 'recorded';
+  physical_quantity_state: 'missing' | 'recorded_zero' | 'recorded' | 'replaced';
   dispatch_qty: string;
   dispatch_quantity_state: 'none' | 'recorded';
   reconciled_qty: string | null;
@@ -339,6 +359,8 @@ export interface StockReconciliationReportResponse {
     revision: number;
     verified_by: string | null;
     verified_at: string | null;
+    /** Set when any line's result was accepted through Session Replacement. */
+    result_source: string | null;
   };
   rows: StockReconciliationReportRow[];
 }

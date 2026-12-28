@@ -57,17 +57,9 @@ Usulan Jumlah Rekonsiliasi menambahkan pengeluaran ke Jumlah Fisik. Surat jalan 
 
    <Screenshot
      id="opname-export-actions"
-     alt="Pilihan ekspor sesi Terverifikasi dengan pelacakan belum lengkap: Unduh Impor Accurate tidak tersedia dan Unduh Laporan Rekonsiliasi tersedia."
-     caption="Jika pelacakan belum lengkap, hanya Laporan Rekonsiliasi yang dapat diunduh."
+     alt="Pilihan ekspor sesi Terverifikasi dengan pelacakan belum lengkap: Ganti dari Formulir, Unduh Formulir Stok Opname, Unduh Impor Accurate yang tidak tersedia, dan Unduh Laporan Rekonsiliasi yang tersedia."
+     caption="Jika pelacakan belum lengkap, hanya Laporan Rekonsiliasi dan Formulir Stok Opname yang dapat diunduh."
    />
-
-## Formulir Stok Opname
-
-Setelah verifikasi, **Unduh Formulir Stok Opname** membuat berkas yang mudah dibaca dan diproses oleh staf gudang. Berkas ini memiliki satu baris per barang dengan `Kuantitas`, `Fisik`, status, Lot atau nomor seri, Tanggal Kedaluwarsa, keterangan pergerakan singkat, dan catatan operator. Formulir tetap tersedia meski **Impor Accurate** terhalang oleh selisih yang belum diselesaikan.
-
-Operator berwenang dapat mengunggah formulir yang diterbitkan melalui aksi penggantian. Formulir ditandatangani untuk sesi dan revisi yang tepat. Excel mengunci data stok asal; operator hanya dapat mengubah `Fisik`, status, pelacakan, tanggal, dan catatan. Semua baris harus `SESUAI`. Penggantian bersifat final dan tidak membatalkan impor yang sudah diproses di Accurate.
-
-Impor opsional **Hasil Sebelumnya** di Pelacakan & Distribusi membaca Formulir Stok Opname atau berkas Accurate sebelumnya dan hanya menyarankan Lot, Nomor Seri, serta Tanggal Kedaluwarsa yang cocok berdasarkan `Kode Barang`. Kuantitas sebelumnya tidak diimpor dan tidak dianggap sebagai stok saat ini.
 
 6. Pada **Hasil Stok Opname**, pilih perintah yang sesuai, lalu pilih **Ambil → Impor dari Excel**. Unggah **Impor Accurate**, cocokkan pratinjau dengan jumlah dan nomor yang telah diverifikasi, lalu simpan Hasil.
 
@@ -108,6 +100,21 @@ Unduhan berkas tidak membuktikan bahwa Accurate telah mengimpor atau memprosesny
 Gunakan **Laporan Rekonsiliasi** untuk membandingkan tanggal kedaluwarsa yang dicatat dengan Referensi Pelacakan. Periksa tanggal yang tidak tersedia atau berbeda. **Impor Accurate** tidak memiliki kolom tanggal kedaluwarsa dan tidak memperbarui tanggal di Accurate. Selisih perlu diperiksa, bukan langsung dijadikan alasan untuk mengubah tanggal. Laporan juga memuat jumlah, selisih, asal data pelacakan, bukti pengiriman, dan hambatan ekspor.
 
 Untuk barang Serial, aplikasi hanya mengizinkan ekspor asli jika jumlahnya positif dan daftar nomor seri tidak berubah menurut Referensi Pelacakan yang cocok. Gunakan laporan untuk memeriksa perubahan atau bukti yang kurang. Jangan mengganti nomor seri saat mengunduh.
+
+## Formulir Stok Opname dan Penggantian Sesi
+
+Setelah verifikasi, **Unduh Formulir Stok Opname** membuat berkas yang mudah dibaca dan diproses oleh staf gudang. Berkas ini memiliki satu baris per barang dengan `Kuantitas`, `Fisik`, status, Lot atau nomor seri, Tanggal Kedaluwarsa, keterangan pergerakan singkat, dan catatan operator. Formulir tetap tersedia meski **Impor Accurate** terhalang oleh selisih yang belum diselesaikan. Mengunduhnya memerlukan izin **Ekspor**.
+
+Impor opsional **Hasil Sebelumnya** di Pelacakan & Distribusi membaca Formulir Stok Opname atau berkas Accurate sebelumnya dan hanya menyarankan Lot, Nomor Seri, serta Tanggal Kedaluwarsa yang cocok berdasarkan `Kode Barang`. Kuantitas sebelumnya tidak diimpor dan tidak dianggap sebagai stok saat ini.
+
+Jika staf memperbaiki hasil terverifikasi di Excel, operator dengan izin **Ganti Hasil Sesi** dapat menjadikan formulir yang diedit sebagai hasil akhir tanpa mengembalikan sesi ke penghitungan. Izin ini terpisah dari **Ekspor** dan tidak diberikan otomatis ke peran mana pun.
+
+1. Unduh Formulir Stok Opname untuk revisi terverifikasi saat ini dan edit di Excel. Hanya `Fisik`, `Sesuai/Tidak Sesuai`, `Expired Date`, `No. Lot`, `Keterangan`, dan `Catatan` yang dapat diubah. Tandai setiap baris `SESUAI`: itulah persetujuan Anda atas baris tersebut, meskipun `Fisik` berbeda dari `Kuantitas`. Nama berkas boleh diganti dan baris boleh diurutkan ulang.
+2. Pilih **Ganti dari Formulir** lalu pilih berkas yang diedit. Aplikasi memeriksa identitas formulir yang ditandatangani, data stok asal, setiap baris, dan apakah hasilnya dapat ditulis ke Impor Accurate. Jika ada yang salah, aplikasi menampilkan setiap masalah beserta baris Excel dan `Kode Barang`-nya, dan tidak mengubah apa pun. Perbaiki formulir lalu unggah lagi.
+3. Tinjau dialognya: dialog menampilkan kuantitas akhir, status, nomor Lot atau Seri, dan catatan sebelum dan sesudah untuk setiap barang yang berubah, memperingatkan bahwa seluruh hasil diganti dan tidak dapat membatalkan impor yang sudah diproses di Accurate, serta menyebutkan apakah **Impor Accurate** pernah diunduh untuk sesi ini. Penerimaan Tertunda dan Pengeluaran Tertunda tetap disimpan sebagai riwayat baca-saja dan tidak pernah diterapkan lagi.
+4. Ketik ID sesi lalu pilih **Ganti hasil**. Sesi mendapat revisi terverifikasi baru, semua formulir sebelumnya tidak berlaku lagi, dan `Fisik` yang diterima masuk ke **Impor Accurate** apa adanya. Misalnya, dengan Snapshot 10, hitungan fisik 13, dan Penerimaan Tertunda 2, menerima `13` sebagai `SESUAI` akan mengekspor 13, bukan 10 atau 11.
+
+Laporan Rekonsiliasi menandai barang yang diganti sebagai hasil penggantian, bukan sebagai hitungan fisik baru, dan **Riwayat Penggantian Sesi** menampilkan siapa yang mengganti revisi mana dan apa yang berubah. Formulir berikutnya mempertahankan `SESUAI` dan `Keterangan` yang diterima. Setiap pengeditan biasa pada barang setelah sesi dikembalikan ke penghitungan mengakhiri hasil yang diterima, dan barang tersebut direkonsiliasi lagi dari hitungan dan pergerakannya.
 
 ## Cetak label untuk barang yang dihitung
 

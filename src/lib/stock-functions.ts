@@ -4,10 +4,10 @@ import { DomainError } from '../server/auth-repository';
 import { readPreviousResults, savePreviousResults } from '../server/stock/previous-results';
 import { stockCodeKey } from './stock-quantity';
 import type { PreviousResults } from './previous-results';
-import { previewSessionReplacement, replaceSessionReplacement } from '../server/stock/session-replacement';
+import { listSessionReplacements, previewSessionReplacement, replaceSessionReplacement } from '../server/stock/session-replacement';
 import type { ParsedStokOpnameFormWorkbook } from './opname-form';
 import { issueSessionReplacement } from '../server/stock/session-replacement';
-import type { SessionReplacementFormRow } from '../server/stock/session-replacement';
+import type { SessionReplacementFormRow, SessionReplacementIdentity } from '../server/stock/session-replacement';
 import {
   executeAuthorizedCall,
   hasPermission,
@@ -195,13 +195,28 @@ export async function issueStockOpnameForm(id: number, rows: SessionReplacementF
   });
 
 }
+/** The form arrives from the browser: check its shape before the service validates content. */
+function requireReplacementForm(form: unknown): { identity: SessionReplacementIdentity; rows: SessionReplacementFormRow[] } {
+  const value = form as { identity?: Record<string, unknown>; rows?: unknown } | null;
+  const identity = value?.identity;
+  if (!identity || typeof identity !== 'object' || typeof identity.sessionId !== 'string' || typeof identity.signature !== 'string' ||
+    typeof identity.revision !== 'number' || !Array.isArray(identity.itemCodes) || identity.itemCodes.some((item) => typeof item !== 'string') ||
+    (identity.snapshotNonce !== undefined && typeof identity.snapshotNonce !== 'string')) {
+    throw new DomainError(400, 'Form identity is missing or unreadable');
+  }
+  if (!Array.isArray(value.rows) || !value.rows.length || value.rows.length > 20000 || value.rows.some((row) => !row || typeof row !== 'object' || Array.isArray(row))) {
+    throw new DomainError(400, 'Form rows are missing or unreadable');
+  }
+  return { identity: identity as unknown as SessionReplacementIdentity, rows: value.rows as SessionReplacementFormRow[] };
+}
+
 export async function previewStockSessionReplacement(id: number, form: ParsedStokOpnameFormWorkbook) {
   'use server';
   return executeAuthorizedCall('previewStockSessionReplacement', { mutation: true }, async ({ bindings, user }) => {
     const sessionId = requirePositiveInt(id, 'id');
     await requireVisibleSession(bindings.DB, sessionId, user, 'opname:replace');
     if (!bindings.JWT_SECRET) throw new DomainError(503, 'Replacement signing is not configured');
-    return previewSessionReplacement(bindings.DB, bindings.JWT_SECRET, sessionId, user.email, { identity: form.identity, rows: form.rows });
+    return previewSessionReplacement(bindings.DB, bindings.JWT_SECRET, sessionId, user.email, requireReplacementForm(form));
   });
 }
 
@@ -211,7 +226,23 @@ export async function replaceStockSessionFromForm(id: number, form: ParsedStokOp
     const sessionId = requirePositiveInt(id, 'id');
     await requireVisibleSession(bindings.DB, sessionId, user, 'opname:replace');
     if (!bindings.JWT_SECRET) throw new DomainError(503, 'Replacement signing is not configured');
-    return replaceSessionReplacement(bindings.DB, bindings.JWT_SECRET, sessionId, user.email, { identity: form.identity, rows: form.rows }, confirmation);
+    const value = confirmation as { typedSessionId?: unknown; revision?: unknown; nonce?: unknown; rowsHash?: unknown } | null;
+    return replaceSessionReplacement(bindings.DB, bindings.JWT_SECRET, sessionId, user.email, requireReplacementForm(form), {
+      typedSessionId: requireString(value?.typedSessionId, 'typedSessionId'),
+      revision: requirePositiveInt(value?.revision, 'revision', 409),
+      nonce: optionalString(value?.nonce, 'nonce', 409),
+      rowsHash: requireString(value?.rowsHash, 'rowsHash', 409),
+    });
+  });
+}
+
+export async function getStockSessionReplacementHistory(id: number) {
+  'use server';
+  return executeAuthorizedCall('getStockSessionReplacementHistory', { mutation: false }, async ({ bindings, user }) => {
+    const sessionId = requirePositiveInt(id, 'id');
+    await requireVisibleSession(bindings.DB, sessionId, user);
+    if (!(['opname:review', 'opname:self-approve', 'opname:export', 'opname:replace'] as const).some((permission) => hasPermission(user, permission))) throw new DomainError(403, 'Insufficient permissions');
+    return listSessionReplacements(bindings.DB, sessionId);
   });
 }
 

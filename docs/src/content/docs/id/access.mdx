@@ -36,11 +36,12 @@ Di **Manajemen Peran** (`/admin/roles`), pilih peran yang ada atau pilih **Buat 
 | Memverifikasi sesi yang dikerjakan sendiri | Stok Opname → Setujui Sendiri → Aktif, serta akses melihat |
 | Mengembalikan sesi untuk koreksi | Tinjau atau Setujui Sendiri, sesuai kontribusi, serta akses melihat |
 | Mengembalikan dan mengedit sesi | Tinjau/Setujui Sendiri, Impor & Hitung, dan Kunci yang dilepas |
-| Mengunduh Impor Accurate atau Laporan Rekonsiliasi | Stok Opname → Ekspor → Aktif, serta akses melihat |
+| Mengunduh Impor Accurate, Laporan Rekonsiliasi atau Formulir Stok Opname | Stok Opname → Ekspor → Aktif, serta akses melihat |
+| Mengganti hasil Sesi Terverifikasi dari Formulir Stok Opname yang diedit | Stok Opname → Ganti Hasil Sesi → Aktif, serta akses melihat (tidak diberikan otomatis ke peran mana pun) |
 | Menghapus sesi sendiri yang terlihat | Tanpa izin tambahan |
 | Menghapus sesi pengguna lain yang terlihat | Stok Opname → Semua Sesi → Hapus, serta Semua Sesi → Baca |
 
-Izin ini terpisah. Tinjau tidak memberi Setujui Sendiri, dan Setujui Sendiri tidak memberi hak meninjau sesi yang tidak dikerjakan sendiri. Ambil Alih Kunci tetap diperlukan untuk mengambil kunci aktif yang sedang dipegang; mengambil kunci yang dilepas melalui Kembalikan untuk koreksi tidak memerlukan Ambil Alih Kunci.
+Izin ini terpisah. Ekspor tidak memberi Ganti Hasil Sesi, dan Ganti Hasil Sesi tidak memberi Ekspor. Tinjau tidak memberi Setujui Sendiri, dan Setujui Sendiri tidak memberi hak meninjau sesi yang tidak dikerjakan sendiri. Ambil Alih Kunci tetap diperlukan untuk mengambil kunci aktif yang sedang dipegang; mengambil kunci yang dilepas melalui Kembalikan untuk koreksi tidak memerlukan Ambil Alih Kunci.
 
 **Periksa izin dengan pengguna biasa.** Mode lokal tanpa login memberi akses superadmin terlepas dari pengaturan peran. Untuk menguji pembatasan, masuk sebagai pengguna uji dengan peran yang sesuai. Coba satu tindakan yang diizinkan dan satu yang seharusnya ditolak.
 

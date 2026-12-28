@@ -162,3 +162,33 @@ export function assessAllocation(line: StockCountLine, groups: ReferenceGroup[],
   }
   return result;
 }
+
+/**
+ * A Session Replacement result is final: the variance, Tracking Reference,
+ * Expiration Date and serial-change checks do not apply. Only what Accurate
+ * Import must encode is checked again.
+ */
+export function assessAcceptedAllocation(line: StockCountLine): AllocationReadiness {
+  const blockers: string[] = [];
+  const result: AllocationReadiness = { line_id: line.id, item_code: line.item_code, item_name: line.item_name, reference_total: null, reference_confirmed: false, allocations: [], blockers, warnings: [] };
+  let quantity: bigint | null = null;
+  try { quantity = parseStockQuantity(line.proposed_reconciled_qty ?? ''); } catch { blockers.push('Reconciled quantity is invalid or out of range'); }
+  if (line.tracking_type === 'unknown') blockers.push('Tracking Type is unclassified');
+  if (line.tracking_type === 'none') {
+    if (line.tracking_entries.length) blockers.push('Tracking identifiers conflict with None');
+    return result;
+  }
+  let total = 0n;
+  const seen = new Set<string>();
+  for (const entry of line.tracking_entries) {
+    let amount = 0n;
+    try { amount = parseStockQuantity(entry.quantity); } catch { /* reported below */ }
+    const key = stockCodeKey(entry.identifier);
+    if (!entry.identifier.trim() || entry.identifier.trim() === '-' || amount <= 0n || (line.tracking_type === 'serial' && amount !== STOCK_MICRO_SCALE) || seen.has(key)) blockers.push(`Invalid identifier allocation: ${entry.identifier}`);
+    seen.add(key);
+    total += amount;
+  }
+  if (quantity !== null && total !== quantity) blockers.push('Actual identifiers do not cover Reconciled Quantity');
+  if (!blockers.length) result.allocations = line.tracking_entries.map(entry => ({ ...entry, provenance: 'actual' }));
+  return result;
+}

@@ -15,6 +15,8 @@ export interface StokOpnameFormIdentity {
 
 export interface StokOpnameFormRow {
   no?: number
+  /** Excel row the parser read this item from. */
+  sourceRow?: number
   itemName: string
   itemCode: string
   brand?: string
@@ -323,6 +325,7 @@ export async function parseStokOpnameFormWorkbook(input: Blob | ArrayBuffer | Ui
       if (formulas.has(`${rowNumber}:${column}`)) throw new Error(`row ${rowNumber}: formulas are not allowed in correction fields`)
     }
     rows.push({
+      sourceRow: rowNumber,
       no: Number(values[0]),
       itemName: text(values[1]),
       itemCode: text(values[2]),

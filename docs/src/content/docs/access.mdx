@@ -36,11 +36,12 @@ In **Role Management** (`/admin/roles`), select a role or choose **Create Role**
 | Verify your own contributed session | Stock Opname → Self Approve → Active, plus visibility |
 | Return a session for correction | Review or Self Approve, depending on contribution, plus visibility |
 | Return and edit a session | Review/Self Approve, Import & Count and the released Counting Lock |
-| Download Accurate Import or Reconciliation Report | Stock Opname → Export → Active, plus visibility |
+| Download Accurate Import, Reconciliation Report or Stok Opname Form | Stock Opname → Export → Active, plus visibility |
+| Replace a Verified Session's result from an edited Stok Opname Form | Stock Opname → Replace Session Result → Active, plus visibility (no role gets it automatically) |
 | Delete your own visible session | No additional permission |
 | Delete another user's visible session | Stock Opname → All Runs → Delete, plus All Runs → Read |
 
-These permissions are independent. Review does not grant Self Approve, and Self Approve does not grant review of unrelated sessions. Override Lock is still required to take over an already-held active lock; acquiring a lock released by Return for correction does not require Override Lock.
+These permissions are independent. Export does not grant Replace Session Result, and Replace Session Result does not grant Export. Review does not grant Self Approve, and Self Approve does not grant review of unrelated sessions. Override Lock is still required to take over an already-held active lock; acquiring a lock released by Return for correction does not require Override Lock.
 
 **Check permissions with a regular user.** Local sign-in bypass grants superadmin access regardless of role settings. To check restrictions, use a signed-in test user with the intended role and try both an allowed action and one that should be denied.
 

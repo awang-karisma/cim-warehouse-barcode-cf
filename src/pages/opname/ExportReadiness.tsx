@@ -1,33 +1,45 @@
 import { createEffect, createSignal, For, onSettled, Show, type Component } from 'solid-js';
 import { Portal } from '@solidjs/web';
 import { Button } from '~/components/ui/button';
-import { issueStockOpnameForm, previewStockSessionReplacement, replaceStockSessionFromForm, getStockExportHistory, getStockExportReadiness, getStockExportRows, getStockReconciliationReport, recordStockExport, recordStockReconciliationReport, setStockReferenceReuse } from '~/lib/stock-functions';
+import { issueStockOpnameForm, previewStockSessionReplacement, replaceStockSessionFromForm, getStockExportHistory, getStockSessionReplacementHistory, getStockExportReadiness, getStockExportRows, getStockReconciliationReport, recordStockExport, recordStockReconciliationReport, setStockReferenceReuse } from '~/lib/stock-functions';
 import { buildStokOpnameFormWorkbookBlob, parseStokOpnameFormWorkbook } from '~/lib/opname-form';
 import { buildExportWorkbookBlob, buildReconciliationReportWorkbookBlob } from '~/lib/warehouse-xlsx-export';
 import type { StockExportReadiness } from '~/lib/stock-export-readiness';
-import type { StockCountLine, StockCountSessionHeader } from '~/types';
+import type { SessionReplacementHistoryEntry } from '~/server/stock/session-replacement';
+import type { StockCountLine, StockCountSessionHeader, WarehouseErrorDetail } from '~/types';
 import { useI18n } from '~/i18n';
 import { readToken } from './opname-utils';
+import { SessionReplacementDialog, type SessionReplacementDialogState } from './SessionReplacementDialog';
 
-export const ExportReadiness: Component<{ session: StockCountSessionHeader; lines: StockCountLine[]; canWrite: boolean; canExport: boolean; canReplace?: boolean; onRefresh: () => Promise<void>; selectedLineId: number | null; onData: (value: StockExportReadiness | undefined) => void; itemTarget: HTMLElement | undefined }> = (props) => {
+export const ExportReadiness: Component<{ session: StockCountSessionHeader; lines: StockCountLine[]; canWrite: boolean; canExport: boolean; canReplace?: boolean; canReadReadiness?: boolean; onRefresh: () => Promise<void>; selectedLineId: number | null; onData: (value: StockExportReadiness | undefined) => void; itemTarget: HTMLElement | undefined }> = (props) => {
   const { t, locale } = useI18n();
   const [data, setData] = createSignal<StockExportReadiness>();
   const [error, setError] = createSignal('');
   const [busy, setBusy] = createSignal(false);
   const [history, setHistory] = createSignal<Array<{ id: number; revision: number; output_type: string; actor: string; created_at: string }>>([]);
+  const [replacements, setReplacements] = createSignal<SessionReplacementHistoryEntry[]>([]);
+  const [replacement, setReplacement] = createSignal<SessionReplacementDialogState>();
+  const [typedSessionId, setTypedSessionId] = createSignal('');
+  const [replaceError, setReplaceError] = createSignal('');
+  const [replaceErrorDetails, setReplaceErrorDetails] = createSignal<WarehouseErrorDetail[]>([]);
+  const [notice, setNotice] = createSignal('');
   let request = 0;
-  onSettled(() => () => { request++; });
+  let mounted = true;
+  onSettled(() => () => { request++; mounted = false; });
   async function load(id: number) {
+    if (props.canReadReadiness === false) return;
     const sequence = ++request;
     const result = await getStockExportReadiness(id);
     if (sequence !== request || props.session.id !== id) return;
     if (result.ok) { setData(result.data); props.onData(result.data); setError(''); }
     else { setData(undefined); props.onData(undefined); setError(result.message); }
   }
-  createEffect(() => [props.session.id, props.session.revision, props.session.status, props.lines] as const, ([id]) => { setData(undefined); props.onData(undefined); setError(''); setHistory([]); void load(id); void loadHistory(id); });
+  createEffect(() => [props.session.id, props.session.revision, props.session.status, props.lines] as const, ([id]) => { setData(undefined); props.onData(undefined); setError(''); setHistory([]); setReplacements([]); void load(id); void loadHistory(id); });
   async function loadHistory(id: number) {
-    const result = await getStockExportHistory(id);
-    if (props.session.id === id && result.ok) setHistory(result.data);
+    const [result, replaced] = await Promise.all([props.canReadReadiness === false ? undefined : getStockExportHistory(id), getStockSessionReplacementHistory(id)]);
+    if (!mounted || props.session.id !== id) return;
+    if (result?.ok) setHistory(result.data);
+    if (replaced.ok) setReplacements(replaced.data);
   }
   async function download() {
     const snapshot = data();
@@ -63,7 +75,7 @@ export const ExportReadiness: Component<{ session: StockCountSessionHeader; line
         status: line.variance === '0' ? 'SESUAI' : 'TIDAK SESUAI',
         expiredDate: (line.expiration_entries ?? []).map(entry => entry.expiration_date).join(';'),
         lot: line.tracking_entries.map(entry => line.tracking_type === 'lot' ? `${entry.identifier} (${entry.quantity})` : entry.identifier).join(';'),
-        keterangan: line.pending_issues.map(issue => `${issue.quantity} ${issue.direction === 'receipt' ? 'dari' : 'dikirim ke'} ${issue.recipient ?? ''}`.trim()).join('\\n'),
+        keterangan: line.accepted_result ? line.accepted_result.keterangan ?? '' : line.pending_issues.map(issue => `${issue.quantity} ${issue.direction === 'receipt' ? 'dari' : 'dikirim ke'} ${issue.recipient ?? ''}`.trim()).join('\\n'),
         catatan: line.item_notes ?? '', trackingType: line.tracking_type,
       }));
       const issued = await issueStockOpnameForm(id, rows);
@@ -74,18 +86,35 @@ export const ExportReadiness: Component<{ session: StockCountSessionHeader; line
     finally { setBusy(false); }
   }
   async function replaceFromForm(file: File | undefined) {
-    if (!file || !props.canReplace || busy()) return;
-    setBusy(true); setError('');
+    if (!file || !props.canReplace || props.session.status !== 'verified' || busy()) return;
+    const id = props.session.id;
+    setBusy(true); setError(''); setNotice(''); setReplaceError(''); setReplaceErrorDetails([]); setTypedSessionId('');
     try {
-      const form = await parseStokOpnameFormWorkbook(file);
-      const preview = await previewStockSessionReplacement(props.session.id, form);
-      if (!preview.ok) throw new Error(preview.message);
-      const typed = window.prompt(`Type session ID ${props.session.id} to replace ${preview.data.changedCount} item results`);
-      if (typed === null) return;
-      const result = await replaceStockSessionFromForm(props.session.id, form, { typedSessionId: typed, revision: preview.data.revision, nonce: form.identity.snapshotNonce, rowsHash: preview.data.rowsHash });
-      if (!result.ok) throw new Error(result.message);
-      await props.onRefresh();
+      let form: Awaited<ReturnType<typeof parseStokOpnameFormWorkbook>>;
+      try { form = await parseStokOpnameFormWorkbook(file); }
+      catch (error) {
+        setReplacement({ kind: 'invalid', message: t('localCount.replaceUnreadable', { message: error instanceof Error ? error.message : String(error) }), details: [] });
+        return;
+      }
+      const preview = await previewStockSessionReplacement(id, form);
+      if (!mounted || props.session.id !== id) return;
+      if (!preview.ok) setReplacement({ kind: 'invalid', message: preview.message, details: preview.details ?? [] });
+      else setReplacement({ kind: 'preview', form, preview: preview.data });
     } catch (error) { setError(error instanceof Error ? error.message : t('localCount.requestFailed')); }
+    finally { setBusy(false); }
+  }
+  async function confirmReplacement() {
+    const state = replacement();
+    const id = props.session.id;
+    if (state?.kind !== 'preview' || busy() || typedSessionId().trim() !== String(id)) return;
+    setBusy(true); setReplaceError(''); setReplaceErrorDetails([]);
+    try {
+      const result = await replaceStockSessionFromForm(id, state.form, { typedSessionId: typedSessionId(), revision: state.preview.revision, nonce: state.form.identity.snapshotNonce, rowsHash: state.preview.rowsHash });
+      if (!result.ok) { setReplaceError(result.message); setReplaceErrorDetails(result.details ?? []); return; }
+      setReplacement(undefined);
+      setNotice(t('localCount.replaceDone', { revision: result.data.toRevision }));
+      await props.onRefresh();
+    } catch (error) { setReplaceError(error instanceof Error ? error.message : t('localCount.requestFailed')); }
     finally { setBusy(false); }
   }
   async function downloadReport() {
@@ -165,26 +194,50 @@ export const ExportReadiness: Component<{ session: StockCountSessionHeader; line
     const split = message.indexOf(':');
     return split > 0 && prefixes[message.slice(0, split)] ? `${prefixes[message.slice(0, split)]}${message.slice(split)}` : message;
   };
+  const replaceControl = () => <Show when={props.canReplace && props.session.status === 'verified'}>
+    <label class="inline-flex h-9 cursor-pointer items-center rounded-md border border-input px-3 text-xs font-medium transition-colors hover:bg-accent hover:text-accent-foreground focus-within:ring-2 focus-within:ring-ring" aria-disabled={busy() ? "true" : "false"}>
+      <span>{busy() && !replacement() ? t('localCount.replaceReading') : t('localCount.replaceFromForm')}</span>
+      <input class="sr-only" type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" disabled={busy()} onChange={(event) => { const file = event.currentTarget.files?.[0]; event.currentTarget.value = ''; void replaceFromForm(file); }} />
+    </label>
+  </Show>;
+  const replacementHistory = () => <Show when={replacements().length > 0}>
+    <h3 class="text-sm font-medium">{t('localCount.replaceHistory')}</h3>
+    <ul class="space-y-2 text-sm tabular-nums"><For each={replacements()}>{entry => <li>
+      <p>{t('localCount.replaceHistoryEntry', { from: entry.fromRevision, to: entry.toRevision, actor: entry.actor, at: entry.createdAt, count: entry.changedCount })}</p>
+      <ul class="pl-4 text-xs text-muted-foreground"><For each={entry.changes}>{change => <li>{t('localCount.replaceHistoryChange', { code: change.itemCode, name: change.itemName, before: change.before ?? '—', after: change.after ?? '—', unit: change.unit })}</li>}</For></ul>
+    </li>}</For></ul>
+  </Show>;
+  const dialog = () => <SessionReplacementDialog sessionId={props.session.id} state={replacement()} typed={typedSessionId()} busy={busy()} error={replaceError()} errorDetails={replaceErrorDetails()} onTyped={setTypedSessionId} onCancel={() => { setReplacement(undefined); setReplaceError(''); setReplaceErrorDetails([]); }} onConfirm={() => void confirmReplacement()} />;
   return <>
     <Show when={error()}>{value => <p role="alert" class="text-sm">{value()}</p>}</Show>
-    <Show when={data()} fallback={<p class="text-sm text-muted-foreground">{t('common.loading')}</p>}>{value => <>
+    <Show when={notice()}>{value => <p role="status" class="text-sm">{value()}</p>}</Show>
+    {dialog()}
+    <Show when={props.canReadReadiness === false}>
+      <div id="opname-export-actions" class="space-y-3">
+        <div class="flex flex-wrap gap-2">{replaceControl()}</div>
+        {replacementHistory()}
+      </div>
+    </Show>
+    <Show when={props.canReadReadiness !== false}><Show when={data()} fallback={<p class="text-sm text-muted-foreground">{t('common.loading')}</p>}>{value => <>
       <div id="opname-export-actions" class="space-y-3">
       <p class="text-sm">{props.session.status === 'verified' ? (value().ready ? t('localCount.verifiedTrackingReady') : t('localCount.verifiedTrackingIncomplete')) : t('localCount.proposedReadiness')}</p>
       <Show when={props.canExport && props.session.status === 'verified'}>
         <p class="text-sm text-muted-foreground">{t('localCount.exportDoesNotProcess')}</p>
         <div class="flex flex-wrap gap-2">
-          <Show when={props.canReplace}><label class="inline-flex h-9 cursor-pointer items-center rounded-md border border-input px-3 text-xs font-medium transition-colors hover:bg-accent hover:text-accent-foreground focus-within:ring-2 focus-within:ring-ring"><span>{locale() === 'id' ? 'Ganti dari Formulir' : 'Replace from Form'}</span><input class="sr-only" type="file" accept=".xlsx" disabled={busy()} onChange={(event) => { const file = event.currentTarget.files?.[0]; event.currentTarget.value = ''; void replaceFromForm(file); }} /></label></Show>
-          <Button type="button" variant="outline" size="sm" disabled={busy()} onClick={() => void downloadForm()}>{locale() === 'id' ? 'Unduh Formulir Stok Opname' : 'Download Stock Opname Form'}</Button>
+          {replaceControl()}
+          <Button type="button" variant="outline" size="sm" disabled={busy()} onClick={() => void downloadForm()}>{t('localCount.downloadStockOpnameForm')}</Button>
           <Button type="button" size="sm" disabled={busy() || !value().ready || value().revision !== props.session.revision || value().verified_revision !== props.session.revision} onClick={() => void download()}>{t('localCount.downloadAccurate')}</Button>
           <Button type="button" variant="outline" size="sm" disabled={busy() || value().revision !== props.session.revision || value().verified_revision !== props.session.revision} onClick={() => void downloadReport()}>{t('localCount.downloadReconciliationReport')}</Button>
         </div>
         <p class="text-xs text-muted-foreground">{t('localCount.reportDoesNotClaimAccurate')}</p>
       </Show>
+      <Show when={!props.canExport}><div class="flex flex-wrap gap-2">{replaceControl()}</div></Show>
       </div>
       <Show when={history().length > 0}>
         <h3 class="text-sm font-medium">{t('localCount.generatedOutputs')}</h3>
         <ul class="space-y-1 text-sm tabular-nums"><For each={history()}>{entry => <li>{entry.output_type === 'accurate_import' ? t('localCount.accurateOutput') : t('localCount.reportOutput')} · {t('localCount.outputRevision', { revision: entry.revision })} · {entry.actor} · {entry.created_at}</li>}</For></ul>
       </Show>
+      {replacementHistory()}
       <Show when={props.session.status === 'active' && value().snapshot_nonce !== props.session.snapshot_nonce}>
         <p class="text-sm">{t('localCount.referenceEvidenceChanged')}</p>
         <Button type="button" variant="outline" size="sm" disabled={busy()} onClick={() => void props.onRefresh().catch(error => setError(error instanceof Error ? error.message : t('localCount.requestFailed')))}>{t('localCount.refreshReadiness')}</Button>
@@ -193,6 +246,7 @@ export const ExportReadiness: Component<{ session: StockCountSessionHeader; line
         {(() => { const line = () => props.lines.find(candidate => candidate.id === item().line_id); return <div class="space-y-1.5 rounded-lg border border-border bg-card p-3.5 text-xs text-muted-foreground">
           <p class="font-semibold text-foreground"><span class="font-mono">{item().item_code}</span> · {item().item_name}</p>
           <p class="tabular-nums">{t('excelImport.expectedQty')}: {line()?.expected_qty ?? '—'} · {t('nativeImport.comparison')}: {item().reference_total ?? t('nativeImport.missing')} · {t('localCount.reconciledQuantity')}: {line()?.proposed_reconciled_qty ?? '—'}</p>
+          <Show when={line()?.accepted_result}>{accepted => <p class="text-foreground">{t('localCount.acceptedResult', { revision: accepted().revision, quantity: accepted().quantity, unit: line()?.unit ?? '', difference: accepted().snapshot_difference ?? '—' })}</p>}</Show>
           <For each={item().blockers}>{text => <p class="text-red-700 dark:text-red-300">{t('localCount.readinessBlocker')}: {issue(text)}</p>}</For>
           <For each={item().warnings}>{text => <p class="text-amber-700 dark:text-amber-300">{issue(text)}</p>}</For>
           <Show when={item().reference_confirmed}><p>{t('localCount.referenceConfirmed', { user: item().confirmed_by ?? '', unit: line()?.unit ?? '' })}</p></Show>
@@ -202,6 +256,6 @@ export const ExportReadiness: Component<{ session: StockCountSessionHeader; line
           </Show>
         </div>; })()}
       </Portal>}</Show>
-    </>}</Show>
+    </>}</Show></Show>
   </>;
 };

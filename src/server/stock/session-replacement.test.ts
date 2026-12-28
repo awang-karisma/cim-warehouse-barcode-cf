@@ -55,7 +55,11 @@ const row: SessionReplacementFormRow = {
 beforeEach(() => {
   sqlite = new DatabaseSync(':memory:');
   sqlite.exec('PRAGMA foreign_keys = ON');
-  for (const migration of ['0001_initial_schema.sql', '0008_stock_tracking_expiration.sql', '0011_stock_session_verification.sql', '0013_stock_export_history.sql', '0016_pending_movements.sql', '0017_session_replacement.sql']) {
+  for (const migration of [
+    '0001_initial_schema.sql', '0003_stock_catalog_unit.sql', '0005_stock_session_scopes.sql', '0007_stock_session_contributors.sql',
+    '0008_stock_tracking_expiration.sql', '0009_native_snapshot_reference.sql', '0010_stock_dispatch_evidence.sql', '0011_stock_session_verification.sql',
+    '0013_stock_export_history.sql', '0016_pending_movements.sql', '0017_session_replacement.sql', '0018_session_replacement_acceptance.sql',
+  ]) {
     sqlite.exec(readFileSync(`migrations/${migration}`, 'utf8'));
   }
   sqlite.exec(`

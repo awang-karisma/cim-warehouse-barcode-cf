@@ -57,17 +57,9 @@ The proposed Reconciled Quantity adds dispatches to the Physical Quantity. Verif
 
    <Screenshot
      id="opname-export-actions"
-     alt="Export options of a Verified Session with incomplete tracking: Download Accurate Import is unavailable and Download Reconciliation Report is available."
-     caption="With incomplete tracking only the Reconciliation Report can be downloaded."
+     alt="Export options of a Verified Session with incomplete tracking: Replace from Form, Download Stock Opname Form, an unavailable Download Accurate Import and an available Download Reconciliation Report."
+     caption="With incomplete tracking only the Reconciliation Report and the Stok Opname Form can be downloaded."
    />
-
-## Stok Opname Form
-
-After verification, **Download Stock Opname Form** creates the human-readable workbook used by warehouse staff. It keeps one row per item with `Kuantitas`, `Fisik`, status, Lot or serial entries, Expired Date, short movement notes and operator notes. The form remains available even when **Accurate Import** is blocked by an unresolved difference.
-
-An authorized operator can upload an issued form through the replacement action. The form is signed for its exact session and revision. Excel protects the original stock fields; only `Fisik`, status, tracking, dates and notes are editable. Every row must be `SESUAI`. Replacement is final and cannot undo an import already processed in Accurate.
-
-The optional **Previous Results** import in Track & Dispatch reads an earlier Stock Opname Form or Accurate workbook and suggests only Lot, Serial and Expired Date values matched by `Kode Barang`. It never imports previous quantities or treats them as current stock.
 
 6. In **Hasil Stok Opname**, select the matching order and choose **Ambil → Impor dari Excel**. Upload **Accurate Import**, compare the preview with the verified totals and identifiers, then save Hasil.
 
@@ -108,6 +100,21 @@ Downloading a workbook does not prove that Accurate imported or processed it. Re
 Use the **Reconciliation Report** to compare recorded expiration dates with the Tracking Reference and investigate missing or different dates. **Accurate Import** has no expiration-date column and does not update dates in Accurate. A discrepancy is a reason to investigate, not an instruction to change the date. The report also includes quantities, variances, tracking provenance, delivery evidence and export blockers.
 
 For Serial items, the app allows native export only for a positive, unchanged set of serials supported by a matching Tracking Reference. Use the report to investigate changes or missing evidence. A download is not permission to substitute different identifiers.
+
+## Stok Opname Form and Session Replacement
+
+After verification, **Download Stock Opname Form** creates the human-readable workbook used by warehouse staff. It keeps one row per item with `Kuantitas`, `Fisik`, status, Lot or serial entries, Expired Date, short movement notes and operator notes. The form remains available even when **Accurate Import** is blocked by an unresolved difference. Downloading it requires **Export**.
+
+The optional **Previous Results** import in Track & Dispatch reads an earlier Stock Opname Form or Accurate workbook and suggests only Lot, Serial and Expired Date values matched by `Kode Barang`. It never imports previous quantities or treats them as current stock.
+
+When staff correct a verified result in Excel, an operator with **Replace Session Result** can make the edited form the final result without returning the session to counting. This permission is separate from **Export** and no role has it automatically.
+
+1. Download the Stok Opname Form for the current verified revision and edit it in Excel. Only `Fisik`, `Sesuai/Tidak Sesuai`, `Expired Date`, `No. Lot`, `Keterangan` and `Catatan` can be changed. Mark every row `SESUAI`: that is your acceptance of the row, even when `Fisik` differs from `Kuantitas`. You may rename the file or sort the rows.
+2. Choose **Replace from Form** and select the edited file. The app checks the form's signed identity, the original stock fields, every row and whether the result can be written to Accurate Import. If anything is wrong, it lists each problem with its Excel row and `Kode Barang`, and changes nothing. Correct the form and upload it again.
+3. Review the dialog: it shows the final quantity, status, Lot or Serial numbers and notes before and after for every changed item, warns that the whole result is replaced and cannot undo an import already processed in Accurate, and says whether an **Accurate Import** was downloaded for the session before. Pending Receipts and Pending Dispatches stay as read-only history and are never applied again.
+4. Type the session ID and choose **Replace result**. The session gets a new verified revision, every earlier form stops working, and the accepted `Fisik` goes to **Accurate Import** unchanged. For example, with a Snapshot of 10, a physical count of 13 and a Pending Receipt of 2, accepting `13` as `SESUAI` exports 13, not 10 or 11.
+
+The Reconciliation Report marks replaced items as replaced rather than as new physical counts, and **Session Replacement history** lists who replaced which revision and what changed. Later forms keep the accepted `SESUAI` and `Keterangan`. Any ordinary edit to an item after returning the session to counting ends its accepted result, and the item is reconciled from its count and movements again.
 
 ## Print labels for counted items
 

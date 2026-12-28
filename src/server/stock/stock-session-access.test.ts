@@ -129,6 +129,8 @@ beforeEach(() => {
   sqlite.exec(readFileSync('migrations/0013_stock_export_history.sql', 'utf8'));
   sqlite.exec(readFileSync('migrations/0015_previous_results.sql', 'utf8'));
   sqlite.exec(readFileSync('migrations/0016_pending_movements.sql', 'utf8'));
+  sqlite.exec(readFileSync('migrations/0017_session_replacement.sql', 'utf8'));
+  sqlite.exec(readFileSync('migrations/0018_session_replacement_acceptance.sql', 'utf8'));
   context.email = 'admin@example.com';
   context.event = {
     request: new Request('https://example.com/', { method: 'POST' }),

@@ -1,6 +1,6 @@
 import 'server-only';
 import { reviewNativeReference } from '../../lib/native-report-review';
-import { assessAllocation, type ReferenceGroup, type StockExportReadiness } from '../../lib/stock-export-readiness';
+import { assessAcceptedAllocation, assessAllocation, type ReferenceGroup, type StockExportReadiness } from '../../lib/stock-export-readiness';
 import {
   formatStockQuantity,
   MAX_STOCK_MICROS,
@@ -8,6 +8,7 @@ import {
   STOCK_MICRO_SCALE,
   stockCodeKey,
 } from '../../lib/stock-quantity';
+import { acceptanceBasis } from '../../lib/stock-acceptance';
 import { calculateStockReconciliation } from '../../lib/stock-reconciliation';
 import type {
   SessionStatus,
@@ -72,6 +73,13 @@ interface LineRow {
   snapshot_expiration_required: number | null;
   expiration_entries_json: string;
   legacy_dispatch_evidence_json: string;
+  accepted_micros_text: string | null;
+  accepted_status: string | null;
+  accepted_keterangan: string | null;
+  accepted_basis: string | null;
+  accepted_revision: number | null;
+  accepted_by: string | null;
+  accepted_at: string | null;
 }
 
 interface TrackingEntryRow {
@@ -135,6 +143,16 @@ function toSessionHeader(
   };
 }
 
+function groupByLine<T extends { line_id: number }>(rows: T[]): Map<number, T[]> {
+  const result = new Map<number, T[]>();
+  for (const row of rows) {
+    const list = result.get(row.line_id) ?? [];
+    list.push(row);
+    result.set(row.line_id, list);
+  }
+  return result;
+}
+
 function assembleLines(
   lineRows: LineRow[],
   trackingRows: TrackingEntryRow[],
@@ -152,6 +170,8 @@ function assembleLines(
     trackingByLine.set(tr.line_id, list);
   }
 
+  const trackingRowsByLine = groupByLine(trackingRows);
+  const pendingRowsByLine = groupByLine(pendingRows);
   const pendingByLine = new Map<number, StockCountPendingIssue[]>();
   for (const pi of pendingRows) {
     const list = pendingByLine.get(pi.line_id) ?? [];
@@ -186,7 +206,16 @@ function assembleLines(
         // ignore malformed pending quantity
       }
     }
-    const reconciliation = calculateStockReconciliation(blindMode ? null : expectedMicros, countedMicros, dispatch, receipt);
+    const formulaResult = calculateStockReconciliation(blindMode ? null : expectedMicros, countedMicros, dispatch, receipt);
+    const accepted = acceptedResult(row, countedMicros, trackingRowsByLine.get(row.id) ?? [], pendingRowsByLine.get(row.id) ?? []);
+    const reconciliation = accepted
+      ? {
+          ...formulaResult,
+          proposed_reconciled_qty: formatStockQuantity(accepted.micros),
+          variance: blindMode ? null : '0',
+          quantity_status: blindMode ? null : 'accepted' as const,
+        }
+      : formulaResult;
     return {
       id: row.id,
       item_notes: row.item_notes,
@@ -201,10 +230,33 @@ function assembleLines(
       counted_qty:
         countedMicros !== null ? formatStockQuantity(countedMicros) : null,
       ...reconciliation,
+      accepted_result: accepted ? {
+        quantity: formatStockQuantity(accepted.micros),
+        status: 'SESUAI' as const,
+        keterangan: row.accepted_keterangan,
+        revision: row.accepted_revision!,
+        actor: row.accepted_by,
+        accepted_at: row.accepted_at ? toUtcRfc3339(row.accepted_at) : null,
+        snapshot_difference: blindMode ? null : formatStockQuantity(accepted.micros - expectedMicros),
+      } : null,
       tracking_entries: trackingByLine.get(row.id) ?? [],
       pending_issues: pendingIssues,
     };
   });
+}
+
+/** The Session Replacement result, if the line still holds exactly the evidence it accepted. */
+function acceptedResult(row: LineRow, counted: bigint | null, tracking: TrackingEntryRow[], pending: PendingIssueRow[]): { micros: bigint } | null {
+  if (row.accepted_micros_text === null || row.accepted_basis === null || row.accepted_status !== 'SESUAI' || row.accepted_revision === null) return null;
+  const basis = acceptanceBasis({
+    trackingType: row.tracking_type,
+    expirationRequired: row.expiration_required === null ? null : row.expiration_required !== 0,
+    counted,
+    tracking: tracking.map((entry) => ({ identifier: entry.identifier, quantity: BigInt(entry.quantity_micros_text), expirationDate: entry.expiration_date })),
+    expiration: (JSON.parse(row.expiration_entries_json) as Array<[string, string]>).map(([expirationDate, quantity]) => ({ expirationDate, quantity: BigInt(quantity) })),
+    movements: pending.map((issue) => ({ direction: issue.direction, reference: issue.reference, quantity: BigInt(issue.quantity_micros_text) })),
+  });
+  return basis === row.accepted_basis ? { micros: BigInt(row.accepted_micros_text) } : null;
 }
 
 function assertActiveLease(
@@ -247,6 +299,7 @@ function sessionDetailReadStmts(
                 CAST(counted_micros AS TEXT) AS counted_micros_text,
                 tracking_type, expiration_required, snapshot_tracking_type, snapshot_expiration_required,
                 item_notes,
+                CAST(accepted_micros AS TEXT) AS accepted_micros_text, accepted_status, accepted_keterangan, accepted_basis, accepted_revision, accepted_by, accepted_at,
                 (SELECT json_group_array(json_array(expiration_date, CAST(quantity_micros AS TEXT))) FROM (SELECT expiration_date, quantity_micros FROM stock_count_expiration_entries WHERE line_id = stock_count_lines.id ORDER BY expiration_date)) AS expiration_entries_json,
                 (SELECT json_group_array(json_array(reference, CAST(quantity_micros AS TEXT), approved_by, approved_at)) FROM (SELECT reference, quantity_micros, approved_by, approved_at FROM stock_count_legacy_dispatch_evidence WHERE line_id = stock_count_lines.id ORDER BY id)) AS legacy_dispatch_evidence_json
          FROM stock_count_lines
@@ -292,6 +345,7 @@ function lineReadStmts(
                 CAST(counted_micros AS TEXT) AS counted_micros_text,
                 tracking_type, expiration_required, snapshot_tracking_type, snapshot_expiration_required,
                 item_notes,
+                CAST(accepted_micros AS TEXT) AS accepted_micros_text, accepted_status, accepted_keterangan, accepted_basis, accepted_revision, accepted_by, accepted_at,
                 (SELECT json_group_array(json_array(expiration_date, CAST(quantity_micros AS TEXT))) FROM (SELECT expiration_date, quantity_micros FROM stock_count_expiration_entries WHERE line_id = stock_count_lines.id ORDER BY expiration_date)) AS expiration_entries_json,
                 (SELECT json_group_array(json_array(reference, CAST(quantity_micros AS TEXT), approved_by, approved_at)) FROM (SELECT reference, quantity_micros, approved_by, approved_at FROM stock_count_legacy_dispatch_evidence WHERE line_id = stock_count_lines.id ORDER BY id)) AS legacy_dispatch_evidence_json
          FROM stock_count_lines
@@ -582,6 +636,12 @@ async function readStockCountExportReadiness(db: D1Database, sessionId: number):
   }
   const choices = new Map(((results[6].results ?? []) as Array<{ line_id: number; evidence: string; confirmed_unit: string; confirmed_by: string; confirmed_at: string }>).map(row => [row.line_id, row]));
   const lines = detail.lines.map(line => {
+    if (line.accepted_result) {
+      const assessed = assessAcceptedAllocation(line);
+      if (assessed.allocations.some(entry => entry.identifier !== entry.identifier.trim() || /[;\r\n]/.test(entry.identifier))) assessed.blockers.push('Tracking identifier contains an ambiguous delimiter or whitespace');
+      if (line.proposed_reconciled_qty != null && parseStockQuantity(String(Number(line.proposed_reconciled_qty))) !== parseStockQuantity(line.proposed_reconciled_qty)) assessed.blockers.push('Reconciled Quantity cannot be represented safely in Excel');
+      return { ...assessed, evidence: JSON.stringify({ line, accepted: true }), confirmed_by: null, confirmed_at: null };
+    }
     const relevant = groupsByCode.get(stockCodeKey(line.item_code)) ?? [];
     const evidence = JSON.stringify({ line, groups: relevant, unresolvedName: unresolvedNames.has(stockCodeKey(line.item_name)) });
     const choice = choices.get(line.id);
@@ -736,7 +796,7 @@ export async function getStockCountReconciliationReport(db: D1Database, sessionI
       unit: line.unit,
       expected_qty: line.expected_qty,
       physical_qty: line.counted_qty,
-      physical_quantity_state: line.counted_qty === null ? 'missing' as const : line.counted_qty === '0' ? 'recorded_zero' as const : 'recorded' as const,
+      physical_quantity_state: line.accepted_result ? 'replaced' as const : line.counted_qty === null ? 'missing' as const : line.counted_qty === '0' ? 'recorded_zero' as const : 'recorded' as const,
       dispatch_qty: sumQuantities(line.pending_issues),
       dispatch_quantity_state: line.pending_issues.some(issue => issue.direction !== 'receipt') ? 'recorded' as const : 'none' as const,
       reconciled_qty: line.proposed_reconciled_qty ?? null,
@@ -746,7 +806,7 @@ export async function getStockCountReconciliationReport(db: D1Database, sessionI
       physical_tracking: trackingText(line.tracking_entries),
       dispatch_tracking: trackingText(dispatched),
       accounting_allocations: trackingText(readiness.allocations),
-      allocation_provenance: readiness.reference_confirmed
+      allocation_provenance: line.accepted_result ? 'replacement' : readiness.reference_confirmed
         ? (readiness.allocations.length ? 'reference' : 'none')
         : (line.tracking_entries.length || line.pending_issues.some(issue => issue.tracking_entries.length > 0) ? 'actual' : 'none'),
       reference_sources: refs.map(ref => `${ref.source_filename}${ref.identity_source ? ` (${ref.identity_source})` : ''}${ref.source_warehouse ? `; warehouse ${ref.source_warehouse}` : ''}${ref.source_cutoff ? `; cutoff ${ref.source_cutoff}` : ''}${ref.source_unit ? `; unit ${ref.source_unit}` : ''}`).join(' | '),
@@ -768,9 +828,17 @@ export async function getStockCountReconciliationReport(db: D1Database, sessionI
       revision,
       verified_by: snapshot.detail.verified_by ?? null,
       verified_at: snapshot.detail.verified_at ?? null,
+      result_source: replacementSource(snapshot.detail.lines),
     },
     rows,
   };
+}
+
+function replacementSource(lines: StockCountLine[]): string | null {
+  const accepted = lines.filter(line => line.accepted_result);
+  if (!accepted.length) return null;
+  const sources = [...new Set(accepted.map(line => `revision ${line.accepted_result!.revision} by ${line.accepted_result!.actor ?? 'unknown'}${line.accepted_result!.accepted_at ? ` at ${line.accepted_result!.accepted_at}` : ''}`))];
+  return `Session Replacement (${accepted.length} of ${lines.length} items; ${sources.join(' | ')}): accepted results, not new physical observations`;
 }
 
 export async function listStockCountExportHistory(db: D1Database, sessionId: number) {
