@@ -14,3 +14,29 @@ Implement [Session Replacement](../spec.md#session-replacement) and the [authori
 - [ ] Replace the complete result atomically, retain read-only history and audit actor/time/form, invalidate old forms, and never reapply old movements. Check the replacement survives reload and is immediately exportable with the proper permission.
 - [ ] Download a real form, edit it in Excel, reupload, and inspect the resulting Accurate workbook. With Snapshot 10, physical 13 and receipt 2, accepting `SESUAI` at 13 must export 13, not 10 or 11. Confirm subsequent forms retain the decision and notes. Verify the native eight-column schema, no ED and no dash identifiers.
 - [ ] Update bilingual workflow docs and affected screenshots per repository guidance. Check the complete path in the UI and with isolated workbook fixtures.
+
+## Comments
+
+Verified 2026-12-28 against `dev` at 11a7410. Partly implemented in commits eac5b8c (permission), b3201f9 (service), 468b761 and 77d7570 (UI and docs).
+
+- Met: `opname:replace` exists (`src/domain.ts:59`, `src/pages/RoleManagement.tsx`) with no migration grant. It is enforced on the server for preview and replace together with session visibility (`src/lib/stock-functions.ts:198-216`).
+- Met: the signature is checked by HMAC and the issuance by session, revision, nonce and original item list, with replay blocked by `used_at` (`src/server/stock/session-replacement.ts:336-352`). Rows match by code in any order. The server rejects changed name, unit, quantity or tracking type, duplicate, unknown or missing codes, statuses other than `SESUAI`, and invalid Lot, serial or date input (`:238-313`). Formulas in G:L are rejected (`src/lib/opname-form.ts:322-324`).
+- Met: replacement writes counts, tracking, notes, revision, audit history (`stock_count_session_replacements`) and issuance invalidation in one batch guarded by revision and nonce (`session-replacement.ts:392-429`, `migrations/0017_session_replacement.sql`). Tests: `src/server/stock/session-replacement.test.ts:73-100`.
+
+### Remaining gaps
+
+Updated 2026-12-29 after commit 46deb20 (server rule, tests, UI and docs).
+
+- [x] **Accepted `Fisik` is final.** `migrations/0018_session_replacement_acceptance.sql` stores `accepted_micros`, `accepted_status`, `accepted_keterangan`, `accepted_basis`, `accepted_revision`, `accepted_by` and `accepted_at` per line. `assembleLines` (`src/server/stock/repository.ts`) uses the accepted quantity as Reconciled Quantity (variance `0`, status `accepted`, `accepted_result` with the Snapshot difference) while `acceptanceBasis` (`src/lib/stock-acceptance.ts`) still matches the line's count, tracking, dates, movements and classification. `assessAcceptedAllocation` replaces the variance, reference, ED and serial-change checks for those lines in readiness, Accurate Import and the Reconciliation Report. Pending movements stay attached as history and are never applied again. An ordinary edit after a return to counting changes the basis and ends the acceptance for that line. Test: 10/13/2 exports 13 (`src/server/stock/session-replacement-flow.test.ts`).
+- [x] Accepted `SESUAI` and `Keterangan` are stored (`accepted_status`, `accepted_keterangan`); `Catatan` alone goes to `item_notes`. `downloadForm` reuses the accepted `Keterangan`, and the status stays `SESUAI` through variance `0`.
+- [x] The `window.prompt` flow is replaced by `SessionReplacementDialog` with before/after values, the irreversible-effect warning, previous Accurate downloads (all revisions), retained movements, typed session ID and per-row errors, in English and Indonesian.
+- [x] Replace from Form appears for `opname:replace` on a Verified Session without `opname:export`; readiness is not loaded without review, self-approve or export.
+- [x] Error rows are Excel rows (`sourceRow` from `parseStokOpnameFormWorkbook`, else index + 4). `DomainError.details` reaches the client through `WarehouseResult.details` (previously a `SessionReplacementError` became a 500).
+- [x] Tests for forged, foreign, stale, truncated and replayed identities, reordered rows, changed fields, missing, extra and duplicate codes, statuses, formulas, dash identifiers, concurrent replacement, revision races, revoked access, the `opname:replace` / `opname:export` / visibility boundary, and a round trip through `buildStokOpnameFormWorkbookBlob`, `parseStokOpnameFormWorkbook` and `buildExportWorkbookBlob` (13, eight columns, no dash). UI tests in `src/pages/opname/ExportReadiness.ui-test.ts`.
+- [x] Revision history is shown read-only as Session Replacement history (`getStockSessionReplacementHistory`). Every earlier form is rejected after a replacement: the used issuance by `used_at`, the others by `invalidated_at` and the revision check.
+- [x] Docs: the Stok Opname Form section no longer splits the numbered procedure (en and `id/`); a numbered Session Replacement procedure and the permission rows were added; `opname-export-actions` was refreshed.
+- [ ] Manual check: download a real form, edit it in Excel, reupload and inspect the Accurate workbook. Only the automated round trip with the workbook helpers was run.
+- [ ] Check the complete path in the running app UI (only component tests were run).
+- [ ] Screenshots of the replacement dialog. A capture cannot upload a signed form without a save (issuing a form records an issuance), so the seed (`scripts/docs-screenshots/seed-app.ts`) would need an issued form and a matching mock upload.
+- [ ] The resulting eight-column workbook is not built during validation; encodability is checked per row in `normalizeRows`, and `assertNativeExportSnapshot` rechecks on export.
+- [x] Form rows for the download are still built in `ExportReadiness.downloadForm` (issue 05 owns this). Done in commit ca4ea81: the server builds them in `issueStockOpnameForm`.
