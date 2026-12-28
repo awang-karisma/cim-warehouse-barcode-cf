@@ -1,3 +1,9 @@
+## [0.4.0-dev.4](https://github.com/awang-karisma/cim-warehouse-barcode-cf/compare/v0.4.0-dev.3...v0.4.0-dev.4) (2026-12-28)
+
+### Features
+
+* **opname:** add hold-to-scan camera batches ([5b772cf](https://github.com/awang-karisma/cim-warehouse-barcode-cf/commit/5b772cf9d5aad3cdcb62ade7bcbe73f88e6ab71f))
+
 ## [0.4.0-dev.3](https://github.com/awang-karisma/cim-warehouse-barcode-cf/compare/v0.4.0-dev.2...v0.4.0-dev.3) (2026-12-28)
 
 ### Features
