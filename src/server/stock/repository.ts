@@ -56,6 +56,7 @@ interface SessionRow {
 }
 
 interface LineRow {
+  item_notes: string | null;
   id: number;
   session_id: number;
   line_order: number;
@@ -81,6 +82,8 @@ interface TrackingEntryRow {
 }
 
 interface PendingIssueRow {
+  direction: 'dispatch' | 'receipt';
+  arrival_date: string | null;
   line_id: number;
   reference: string;
   quantity_micros_text: string;
@@ -154,6 +157,8 @@ function assembleLines(
     const list = pendingByLine.get(pi.line_id) ?? [];
     list.push({
       reference: pi.reference,
+      direction: pi.direction,
+      arrival_date: pi.arrival_date,
       quantity: formatStockQuantity(BigInt(pi.quantity_micros_text)),
       approved_by: pi.approved_by,
       approved_at: pi.approved_at ? toUtcRfc3339(pi.approved_at) : null,
@@ -171,17 +176,20 @@ function assembleLines(
     const countedMicros =
       row.counted_micros_text !== null ? BigInt(row.counted_micros_text) : null;
     const pendingIssues = pendingByLine.get(row.id) ?? [];
-    let pendingMicros = 0n;
+    let dispatch = 0n;
+    let receipt = 0n;
     for (const pi of pendingIssues) {
       try {
-        pendingMicros += parseStockQuantity(pi.quantity);
+        if (pi.direction === 'receipt') receipt += parseStockQuantity(pi.quantity);
+        else dispatch += parseStockQuantity(pi.quantity);
       } catch {
         // ignore malformed pending quantity
       }
     }
-    const reconciliation = calculateStockReconciliation(blindMode ? null : expectedMicros, countedMicros, pendingMicros);
+    const reconciliation = calculateStockReconciliation(blindMode ? null : expectedMicros, countedMicros, dispatch, receipt);
     return {
       id: row.id,
+      item_notes: row.item_notes,
       item_code: row.item_code,
       item_name: row.item_name,
       unit: row.unit,
@@ -238,6 +246,7 @@ function sessionDetailReadStmts(
                 CAST(expected_micros AS TEXT) AS expected_micros_text,
                 CAST(counted_micros AS TEXT) AS counted_micros_text,
                 tracking_type, expiration_required, snapshot_tracking_type, snapshot_expiration_required,
+                item_notes,
                 (SELECT json_group_array(json_array(expiration_date, CAST(quantity_micros AS TEXT))) FROM (SELECT expiration_date, quantity_micros FROM stock_count_expiration_entries WHERE line_id = stock_count_lines.id ORDER BY expiration_date)) AS expiration_entries_json,
                 (SELECT json_group_array(json_array(reference, CAST(quantity_micros AS TEXT), approved_by, approved_at)) FROM (SELECT reference, quantity_micros, approved_by, approved_at FROM stock_count_legacy_dispatch_evidence WHERE line_id = stock_count_lines.id ORDER BY id)) AS legacy_dispatch_evidence_json
          FROM stock_count_lines
@@ -259,6 +268,7 @@ function sessionDetailReadStmts(
       .prepare(
         `SELECT pi.line_id, pi.reference,
                 CAST(pi.quantity_micros AS TEXT) AS quantity_micros_text,
+                pi.direction, pi.arrival_date,
                 pi.approved_by, pi.approved_at, pi.recipient, pi.notes, pi.expiration_date, pi.recorded_by, pi.tracking_entries
          FROM stock_count_pending_issues pi
          JOIN stock_count_lines l ON l.id = pi.line_id
@@ -281,6 +291,7 @@ function lineReadStmts(
                 CAST(expected_micros AS TEXT) AS expected_micros_text,
                 CAST(counted_micros AS TEXT) AS counted_micros_text,
                 tracking_type, expiration_required, snapshot_tracking_type, snapshot_expiration_required,
+                item_notes,
                 (SELECT json_group_array(json_array(expiration_date, CAST(quantity_micros AS TEXT))) FROM (SELECT expiration_date, quantity_micros FROM stock_count_expiration_entries WHERE line_id = stock_count_lines.id ORDER BY expiration_date)) AS expiration_entries_json,
                 (SELECT json_group_array(json_array(reference, CAST(quantity_micros AS TEXT), approved_by, approved_at)) FROM (SELECT reference, quantity_micros, approved_by, approved_at FROM stock_count_legacy_dispatch_evidence WHERE line_id = stock_count_lines.id ORDER BY id)) AS legacy_dispatch_evidence_json
          FROM stock_count_lines
@@ -302,6 +313,7 @@ function lineReadStmts(
       .prepare(
         `SELECT pi.line_id, pi.reference,
                 CAST(pi.quantity_micros AS TEXT) AS quantity_micros_text,
+                pi.direction, pi.arrival_date,
                 pi.approved_by, pi.approved_at, pi.recipient, pi.notes, pi.expiration_date, pi.recorded_by, pi.tracking_entries
          FROM stock_count_pending_issues pi
          JOIN stock_count_lines l ON l.id = pi.line_id
@@ -597,8 +609,9 @@ async function readStockCountExportReadiness(db: D1Database, sessionId: number):
         expectedIds.size === assessed.allocations.length &&
         group.entries.every(entry => entry.quantity === '1') &&
         assessed.allocations.every(entry => expectedIds.has(entry.identifier));
-      if (!unchanged) assessed.blockers.push('This Serial result has not been established as compatible with Accurate');
+      if (!unchanged) assessed.warnings.push('Serial numbers differ from the Tracking Reference; check the final identifiers before exporting');
     }
+    if (line.variance !== null && line.variance !== '0') assessed.blockers.push(`Unresolved difference ${line.variance} ${line.unit}: check the count and pending movements or correct the Stok Opname Form`);
     if (line.proposed_reconciled_qty != null && parseStockQuantity(String(Number(line.proposed_reconciled_qty))) !== parseStockQuantity(line.proposed_reconciled_qty)) assessed.blockers.push('Reconciled Quantity cannot be represented safely in Excel');
     return { ...assessed, evidence, confirmed_by: validChoice ? choice.confirmed_by : null, confirmed_at: validChoice ? choice.confirmed_at : null };
   });
@@ -678,7 +691,7 @@ function trackingText(entries: StockCountTrackingEntry[]): string {
 
 function sumQuantities(entries: StockCountPendingIssue[]): string {
   let total = 0n;
-  for (const entry of entries) total += parseStockQuantity(entry.quantity);
+  for (const entry of entries) if (entry.direction !== 'receipt') total += parseStockQuantity(entry.quantity);
   return formatStockQuantity(total);
 }
 
@@ -709,7 +722,7 @@ export async function getStockCountReconciliationReport(db: D1Database, sessionI
   const rows = snapshot.detail.lines.map((line, index) => {
     const readiness = snapshot.lines[index];
     const refs = referencesByCode.get(stockCodeKey(line.item_code)) ?? [];
-    const dispatched = line.pending_issues.flatMap(issue => issue.tracking_entries.map(entry => ({ ...entry, expiration_date: entry.expiration_date ?? issue.expiration_date })));
+    const dispatched = line.pending_issues.filter(issue => issue.direction !== 'receipt').flatMap(issue => issue.tracking_entries.map(entry => ({ ...entry, expiration_date: entry.expiration_date ?? issue.expiration_date })));
     const expirationDates = [...line.expiration_entries ?? [], ...line.tracking_entries, ...dispatched].map(entry => entry.expiration_date).filter((date): date is string => Boolean(date));
     const expirationFlags = [...readiness.blockers, ...readiness.warnings].flatMap(message => {
       if (line.tracking_type === 'lot' && message.startsWith('New identifier:')) return ['new-lot'];
@@ -725,19 +738,19 @@ export async function getStockCountReconciliationReport(db: D1Database, sessionI
       physical_qty: line.counted_qty,
       physical_quantity_state: line.counted_qty === null ? 'missing' as const : line.counted_qty === '0' ? 'recorded_zero' as const : 'recorded' as const,
       dispatch_qty: sumQuantities(line.pending_issues),
-      dispatch_quantity_state: line.pending_issues.length ? 'recorded' as const : 'none' as const,
+      dispatch_quantity_state: line.pending_issues.some(issue => issue.direction !== 'receipt') ? 'recorded' as const : 'none' as const,
       reconciled_qty: line.proposed_reconciled_qty ?? null,
       variance: line.variance ?? null,
       quantity_status: line.quantity_status ?? 'unresolved',
       tracking_type: line.tracking_type,
       physical_tracking: trackingText(line.tracking_entries),
       dispatch_tracking: trackingText(dispatched),
-      accounting_allocations: readiness.reference_confirmed ? readiness.allocations.map(entry => `${entry.identifier} (${entry.quantity}${entry.expiration_date ? `; ED ${entry.expiration_date}` : ''})`).join(' | ') : '',
+      accounting_allocations: trackingText(readiness.allocations),
       allocation_provenance: readiness.reference_confirmed
         ? (readiness.allocations.length ? 'reference' : 'none')
         : (line.tracking_entries.length || line.pending_issues.some(issue => issue.tracking_entries.length > 0) ? 'actual' : 'none'),
       reference_sources: refs.map(ref => `${ref.source_filename}${ref.identity_source ? ` (${ref.identity_source})` : ''}${ref.source_warehouse ? `; warehouse ${ref.source_warehouse}` : ''}${ref.source_cutoff ? `; cutoff ${ref.source_cutoff}` : ''}${ref.source_unit ? `; unit ${ref.source_unit}` : ''}`).join(' | '),
-      receipts: line.pending_issues.map(issue => `${issue.reference}; qty ${issue.quantity}${issue.recipient ? `; recipient ${issue.recipient}` : ''}${issue.notes ? `; notes ${issue.notes}` : ''}${issue.approved_by ? `; approved by ${issue.approved_by}` : ''}${issue.approved_at ? `; approved at ${issue.approved_at}` : ''}${issue.recorded_by ? `; recorded by ${issue.recorded_by}` : ''}${issue.expiration_date ? `; ED ${issue.expiration_date}` : ''}${issue.tracking_entries.length ? `; tracking ${trackingText(issue.tracking_entries)}` : ''}`).join(' | '),
+      receipts: line.pending_issues.map(issue => `${issue.reference}; qty ${issue.direction === 'receipt' ? '-' : ''}${issue.quantity}${issue.arrival_date ? `; arrival ${issue.arrival_date}` : ''}${issue.recipient ? `; ${issue.direction === 'receipt' ? 'sender' : 'recipient'} ${issue.recipient}` : ''}${issue.notes ? `; notes ${issue.notes}` : ''}${issue.approved_by ? `; approved by ${issue.approved_by}` : ''}${issue.approved_at ? `; approved at ${issue.approved_at}` : ''}${issue.recorded_by ? `; recorded by ${issue.recorded_by}` : ''}${issue.expiration_date ? `; ED ${issue.expiration_date}` : ''}${issue.tracking_entries.length ? `; tracking ${trackingText(issue.tracking_entries)}` : ''}`).join(' | '),
       expiration_dates: [...new Set(expirationDates)].join(' | '),
       expiration_flags: [...new Set(expirationFlags)].join(', '),
       blockers: readiness.blockers.join(' | '),
@@ -1140,6 +1153,7 @@ export async function setLineTrackingType(
       const serials = new Set(tracking.map((entry) => stockCodeKey(entry.identifier)));
       for (const issue of pending) {
         if (BigInt(issue.quantity_micros_text) % STOCK_MICRO_SCALE !== 0n) throw new DomainError(422, 'serial dispatch quantity must be whole');
+        if (issue.direction === 'receipt') continue;
         for (const entry of JSON.parse(issue.tracking_entries) as StockCountTrackingEntry[]) {
           const key = stockCodeKey(entry.identifier);
           if (parseStockQuantity(entry.quantity) !== STOCK_MICRO_SCALE || serials.has(key)) throw new DomainError(422, 'invalid serial dispatch allocation');
@@ -1281,6 +1295,7 @@ function validateExpirationDate(value: string | null | undefined): string | null
 function dispatchSerialKeys(pending: PendingIssueRow[]): Set<string> {
   const keys = new Set<string>();
   for (const issue of pending) {
+    if (issue.direction === 'receipt') continue;
     for (const entry of JSON.parse(issue.tracking_entries) as StockCountTrackingEntry[]) keys.add(stockCodeKey(entry.identifier));
   }
   return keys;
@@ -1476,7 +1491,7 @@ export async function setLinePendingIssues(
   db: D1Database,
   sessionId: number,
   lineId: number,
-  issues: Array<{ reference: string; quantity: string; recipient: string; notes?: string | null; expiration_date?: string | null; tracking_entries?: Array<{ identifier: string; quantity: string; expiration_date?: string | null }> }>,
+  issues: Array<{ reference: string; quantity: string; recipient: string; direction?: 'receipt' | 'dispatch'; arrival_date?: string | null; notes?: string | null; expiration_date?: string | null; tracking_entries?: StockCountTrackingEntry[] }>,
   actor: string,
   lockToken: string | undefined,
 ): Promise<StockCountLine> {
@@ -1488,9 +1503,14 @@ export async function setLinePendingIssues(
     const chunker = new JsonTupleChunker();
     const seenRefs = new Set<string>();
     const serials = new Set(line.tracking_type === 'serial' ? tracking.map((entry) => stockCodeKey(entry.identifier)) : []);
+    const incoming = new Set<string>();
+    let receiptTotal = 0n;
     for (const issue of issues) {
       const reference = issue.reference.trim();
       const recipient = issue.recipient.trim();
+      const receipt = issue.direction === 'receipt';
+      const arrival = receipt ? validateExpirationDate(issue.arrival_date) : null;
+      if (receipt && (!arrival || !recipient)) throw new DomainError(422, 'Enter the arrival date and sender for the pending receipt');
       const refKey = reference.toUpperCase();
       let micros: bigint;
       try {
@@ -1498,6 +1518,7 @@ export async function setLinePendingIssues(
       } catch {
         throw new DomainError(422, 'invalid pending issue');
       }
+      if (receipt) receiptTotal += micros;
       const legacy = pending.find((row) => row.reference === reference && row.approved_by && row.recipient === null);
       const unchangedLegacy = legacy && !recipient && BigInt(legacy.quantity_micros_text) === micros && !issue.notes && !issue.expiration_date && !(issue.tracking_entries?.length);
       if (
@@ -1519,15 +1540,16 @@ export async function setLinePendingIssues(
         const key = stockCodeKey(identifier);
         let quantity: bigint;
         try { quantity = parseStockQuantity(entry.quantity); } catch { throw new DomainError(422, 'invalid dispatch allocation'); }
-        if (!identifier || identifier === '-' || identifier.includes(';') || identifiers.has(key) || quantity <= 0n || (line.tracking_type === 'serial' && (quantity !== STOCK_MICRO_SCALE || serials.has(key)))) throw new DomainError(422, 'invalid dispatch allocation');
+        if (!identifier || identifier === '-' || identifier.includes(';') || identifiers.has(key) || quantity <= 0n || (line.tracking_type === 'serial' && (quantity !== STOCK_MICRO_SCALE || (receipt ? incoming : serials).has(key)))) throw new DomainError(422, 'invalid movement allocation');
         identifiers.add(key);
-        if (line.tracking_type === 'serial') serials.add(key);
+        if (line.tracking_type === 'serial') (receipt ? incoming : serials).add(key);
         allocated += quantity;
         return { identifier, quantity: formatStockQuantity(quantity), expiration_date: validateExpirationDate(entry.expiration_date) };
       });
-      if (allocated > micros) throw new DomainError(422, 'dispatch allocations exceed quantity');
-      chunker.push([reference, micros.toString(), recipient || null, issue.notes?.trim() || null, validateExpirationDate(issue.expiration_date), JSON.stringify(allocations)]);
+      if (allocated > micros) throw new DomainError(422, 'movement allocations exceed quantity');
+      chunker.push([reference, micros.toString(), recipient || null, issue.notes?.trim() || null, validateExpirationDate(issue.expiration_date), JSON.stringify(allocations), receipt ? 'receipt' : 'dispatch', arrival]);
     }
+    if (receiptTotal > BigInt(line.counted_micros_text ?? '0')) throw new DomainError(422, 'Pending receipts exceed the physical count');
     const chunks = chunker.finish();
 
     const newNonce = crypto.randomUUID();
@@ -1545,16 +1567,16 @@ export async function setLinePendingIssues(
       stmts.push(
         db
           .prepare(
-            `INSERT INTO stock_count_pending_issues (line_id, reference, quantity_micros, recorded_by, recipient, notes, expiration_date, tracking_entries, write_nonce)
+            `INSERT INTO stock_count_pending_issues (line_id, reference, quantity_micros, recorded_by, recipient, notes, expiration_date, tracking_entries, direction, arrival_date, write_nonce)
              SELECT
                ?,
                json_extract(j.value, '$[0]'),
                CAST(json_extract(j.value, '$[1]') AS INTEGER),
                ?,
-               json_extract(j.value, '$[2]'), json_extract(j.value, '$[3]'), json_extract(j.value, '$[4]'), json_extract(j.value, '$[5]'), ?
+               json_extract(j.value, '$[2]'), json_extract(j.value, '$[3]'), json_extract(j.value, '$[4]'), json_extract(j.value, '$[5]'), json_extract(j.value, '$[6]'), json_extract(j.value, '$[7]'), ?
              FROM json_each(?) j
              WHERE EXISTS (SELECT 1 FROM stock_count_sessions WHERE id = ? AND mutation_nonce = ?)
-             ON CONFLICT(line_id, reference) DO UPDATE SET quantity_micros = excluded.quantity_micros, recipient = excluded.recipient, notes = excluded.notes, expiration_date = excluded.expiration_date, tracking_entries = excluded.tracking_entries, recorded_by = CASE WHEN stock_count_pending_issues.recipient IS NOT NULL OR excluded.recipient IS NULL THEN stock_count_pending_issues.recorded_by ELSE excluded.recorded_by END, write_nonce = excluded.write_nonce`,
+             ON CONFLICT(line_id, reference) DO UPDATE SET direction = excluded.direction, arrival_date = excluded.arrival_date, quantity_micros = excluded.quantity_micros, recipient = excluded.recipient, notes = excluded.notes, expiration_date = excluded.expiration_date, tracking_entries = excluded.tracking_entries, recorded_by = CASE WHEN stock_count_pending_issues.recipient IS NOT NULL OR excluded.recipient IS NULL THEN stock_count_pending_issues.recorded_by ELSE excluded.recorded_by END, write_nonce = excluded.write_nonce`,
           )
           .bind(line.id, actor, newNonce, chunkJson, sessionId, newNonce),
       );

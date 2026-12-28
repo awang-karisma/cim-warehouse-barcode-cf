@@ -723,6 +723,7 @@ export const dict: RawDictionary = {
     review: 'Tinjau',
     selfApprove: 'Setujui Sendiri',
     export: 'Ekspor',
+    replace: 'Ganti Hasil Sesi',
     overrideLock: 'Ambil Alih Kunci',
     opnamePermissionsDescription: 'Semua Sesi mencakup sesi sendiri. Pembuat dapat menghapus sesi sendiri yang terlihat; menghapus sesi orang lain memerlukan Baca dan Hapus untuk Semua Sesi. Impor & Hitung mencakup pembuatan, penghitungan, dan penyelesaian sesi. Ambil Alih Kunci juga memerlukan Impor & Hitung; Tinjau tidak memberikan izin ambil alih.',
     usersAssigned: 'pengguna terhubung',

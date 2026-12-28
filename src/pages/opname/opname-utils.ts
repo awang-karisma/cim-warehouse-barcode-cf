@@ -24,7 +24,8 @@ export function clearToken(id: number): void {
 export function sumPendingMicros(line: StockCountLine): bigint {
   return (line.pending_issues ?? []).reduce((sum, issue) => {
     try {
-      return sum + parseStockQuantity(issue.quantity);
+      const quantity = parseStockQuantity(issue.quantity);
+      return sum + (issue.direction === 'receipt' ? -quantity : quantity);
     } catch {
       return sum;
     }

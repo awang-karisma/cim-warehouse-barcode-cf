@@ -225,6 +225,8 @@ export interface StockCountTrackingEntry {
 }
 
 export interface StockCountPendingIssue {
+  direction?: 'receipt' | 'dispatch';
+  arrival_date?: string | null;
   reference: string;
   quantity: string;
   approved_by: string | null;
@@ -240,6 +242,7 @@ export interface StockCountLine {
   id: number;
   item_code: string;
   item_name: string;
+  item_notes?: string | null;
   unit: string;
   tracking_type: TrackingType;
   expiration_required?: boolean | null;
@@ -248,6 +251,7 @@ export interface StockCountLine {
   counted_qty: string | null;
   variance: string | null;
   proposed_dispatch_qty?: string;
+  proposed_receipt_qty?: string;
   legacy_dispatch_evidence?: Array<{ reference: string; quantity: string; approved_by: string; approved_at: string }>;
   proposed_reconciled_qty?: string | null;
   quantity_status?: 'matched' | 'reconciled_by_dispatch' | 'fully_dispatched' | 'shortage' | 'surplus' | 'missing_count' | null;

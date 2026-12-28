@@ -1,4 +1,5 @@
 import { createEffect, createSignal, For, onSettled, Show, type Component } from 'solid-js';
+import { Portal } from '@solidjs/web';
 import { Button } from '~/components/ui/button';
 import { useI18n } from '~/i18n';
 import { getStockExportHistory, getStockExportReadiness, getStockExportRows, getStockReconciliationReport, recordStockExport, recordStockReconciliationReport, setStockReferenceReuse } from '~/lib/stock-functions';
@@ -7,23 +8,22 @@ import type { StockExportReadiness } from '~/lib/stock-export-readiness';
 import type { StockCountLine, StockCountSessionHeader } from '~/types';
 import { readToken } from './opname-utils';
 
-export const ExportReadiness: Component<{ session: StockCountSessionHeader; lines: StockCountLine[]; canWrite: boolean; canExport: boolean; onRefresh: () => Promise<void> }> = (props) => {
+export const ExportReadiness: Component<{ session: StockCountSessionHeader; lines: StockCountLine[]; canWrite: boolean; canExport: boolean; onRefresh: () => Promise<void>; selectedLineId: number | null; onData: (value: StockExportReadiness | undefined) => void; itemTarget: HTMLElement | undefined }> = (props) => {
   const { t, locale } = useI18n();
   const [data, setData] = createSignal<StockExportReadiness>();
   const [error, setError] = createSignal('');
   const [busy, setBusy] = createSignal(false);
   const [history, setHistory] = createSignal<Array<{ id: number; revision: number; output_type: string; actor: string; created_at: string }>>([]);
-  const [page, setPage] = createSignal(0);
   let request = 0;
   onSettled(() => () => { request++; });
   async function load(id: number) {
     const sequence = ++request;
     const result = await getStockExportReadiness(id);
     if (sequence !== request || props.session.id !== id) return;
-    if (result.ok) setData(result.data);
-    else { setData(undefined); setError(result.message); }
+    if (result.ok) { setData(result.data); props.onData(result.data); setError(''); }
+    else { setData(undefined); props.onData(undefined); setError(result.message); }
   }
-  createEffect(() => [props.session.id, props.session.revision, props.session.status, props.lines] as const, ([id]) => { setData(undefined); setHistory([]); setPage(0); void load(id); void loadHistory(id); });
+  createEffect(() => [props.session.id, props.session.revision, props.session.status, props.lines] as const, ([id]) => { setData(undefined); props.onData(undefined); setError(''); setHistory([]); void load(id); void loadHistory(id); });
   async function loadHistory(id: number) {
     const result = await getStockExportHistory(id);
     if (props.session.id === id && result.ok) setHistory(result.data);
@@ -85,7 +85,6 @@ export const ExportReadiness: Component<{ session: StockCountSessionHeader; line
         try {
           await props.onRefresh();
           if (props.session.id === id) {
-            await load(id);
             setError(result.ok ? '' : t('localCount.referenceEvidenceChanged'));
           }
         } catch (error) { setError(error instanceof Error ? error.message : t('localCount.requestFailed')); }
@@ -115,9 +114,12 @@ export const ExportReadiness: Component<{ session: StockCountSessionHeader; line
       'This Serial result has not been established as compatible with Accurate': 'Impor Accurate hanya tersedia untuk jumlah seri positif yang tidak berubah. Periksa nomor seri dan konfirmasi satuan pada Referensi Pelacakan yang sesuai.',
       'Reconciled Quantity cannot be represented safely in Excel': 'Kuantitas rekonsiliasi tidak dapat disimpan secara akurat di Excel',
       'Tracking identifier contains an ambiguous delimiter or whitespace': 'Nomor pelacakan mengandung pemisah atau spasi yang tidak valid',
+      'Serial numbers differ from the Tracking Reference; check the final identifiers before exporting': 'Nomor seri berbeda dari Referensi Pelacakan; periksa nomor akhir sebelum mengekspor',
     };
     const prefixes: Record<string, string> = { 'Invalid identifier allocation': 'Alokasi nomor tidak valid', 'Conflicting actual allocation': 'Alokasi aktual bertentangan', 'New identifier': 'Nomor baru', 'Expiration Date differs': 'Tanggal kedaluwarsa berbeda', 'Reference Expiration Date missing': 'Tanggal kedaluwarsa referensi tidak ada', 'Tracking Reference contradicts actual allocation': 'Referensi bertentangan dengan alokasi aktual', 'Dispatch identifiers incomplete': 'Nomor pengiriman belum lengkap', 'Dispatch identifiers exceed quantity': 'Nomor pengiriman melebihi kuantitas', 'Dispatch Expiration Date conflicts': 'Tanggal kedaluwarsa pengiriman bertentangan', 'Tracking Reference contradicts documented Expiration Date': 'Referensi bertentangan dengan tanggal kedaluwarsa yang dicatat' };
     if (translations[message]) return translations[message];
+    if (message.startsWith('Unresolved difference ')) return message.replace(/^Unresolved difference (.*): check the count and pending movements or correct the Stok Opname Form$/, 'Selisih $1 belum diselesaikan: periksa hitungan dan pergerakan tertunda atau perbaiki Formulir Stok Opname');
+    if (message.startsWith('Choose incoming Lots or serials for ')) return message.replace(/^Choose incoming Lots or serials for (.*), or confirm the matching Tracking Reference$/, 'Pilih lot atau nomor seri masuk untuk $1, atau konfirmasi Referensi Pelacakan yang sesuai');
     const quantityIssue = /^(Snapshot|Physical|Reconciled|Physical identifier|Physical expiration|Dispatch|Dispatch identifier|Reference) quantity is invalid or out of range(?:: (.*))?$/.exec(message);
     if (quantityIssue) {
       const labels: Record<string, string> = { Snapshot: 'Snapshot', Physical: 'Fisik', Reconciled: 'Rekonsiliasi', 'Physical identifier': 'Nomor fisik', 'Physical expiration': 'Kedaluwarsa fisik', Dispatch: 'Pengiriman', 'Dispatch identifier': 'Nomor pengiriman', Reference: 'Referensi' };
@@ -126,8 +128,7 @@ export const ExportReadiness: Component<{ session: StockCountSessionHeader; line
     const split = message.indexOf(':');
     return split > 0 && prefixes[message.slice(0, split)] ? `${prefixes[message.slice(0, split)]}${message.slice(split)}` : message;
   };
-  return <section class="space-y-3 rounded-md border p-4" aria-label={t('localCount.exportReadiness')}>
-    <h2 class="text-sm font-semibold">{t('localCount.exportReadiness')}</h2>
+  return <>
     <Show when={error()}>{value => <p role="alert" class="text-sm">{value()}</p>}</Show>
     <Show when={data()} fallback={<p class="text-sm text-muted-foreground">{t('common.loading')}</p>}>{value => <>
       <div id="opname-export-actions" class="space-y-3">
@@ -149,25 +150,19 @@ export const ExportReadiness: Component<{ session: StockCountSessionHeader; line
         <p class="text-sm">{t('localCount.referenceEvidenceChanged')}</p>
         <Button type="button" variant="outline" size="sm" disabled={busy()} onClick={() => void props.onRefresh().catch(error => setError(error instanceof Error ? error.message : t('localCount.requestFailed')))}>{t('localCount.refreshReadiness')}</Button>
       </Show>
-      <For each={value().lines.slice(page() * 25, (page() + 1) * 25)}>{item => {
-        const line = () => props.lines.find(candidate => candidate.id === item.line_id);
-        return <div class="space-y-1 border-t pt-3 text-sm">
-          <p class="font-medium">{item.item_code} · {item.item_name}</p>
-          <p class="tabular-nums">{t('excelImport.expectedQty')}: {line()?.expected_qty ?? '—'} · {t('nativeImport.comparison')}: {item.reference_total ?? t('nativeImport.missing')} · {t('localCount.reconciledQuantity')}: {line()?.proposed_reconciled_qty ?? '—'}</p>
-          <For each={item.blockers}>{text => <p>{t('localCount.readinessBlocker')}: {issue(text)}</p>}</For>
-          <For each={item.warnings}>{text => <p>{issue(text)}</p>}</For>
-          <Show when={item.reference_confirmed}><p>{t('localCount.referenceConfirmed', { user: item.confirmed_by ?? '', unit: line()?.unit ?? '' })}</p></Show>
-          <For each={item.allocations}>{allocation => <p class="tabular-nums">{allocation.identifier} · {allocation.quantity} · {allocation.provenance === 'actual' ? t('localCount.actualAllocation') : t('localCount.referenceAllocation')}</p>}</For>
+      <Show when={value().lines.find(item => item.line_id === (props.selectedLineId ?? value().lines[0]?.line_id))}>{item => <Portal mount={props.itemTarget ?? document.body}>
+        {(() => { const line = () => props.lines.find(candidate => candidate.id === item().line_id); return <div class="space-y-1 border-t pt-3 text-sm">
+          <p class="font-medium">{item().item_code} · {item().item_name}</p>
+          <p class="tabular-nums">{t('excelImport.expectedQty')}: {line()?.expected_qty ?? '—'} · {t('nativeImport.comparison')}: {item().reference_total ?? t('nativeImport.missing')} · {t('localCount.reconciledQuantity')}: {line()?.proposed_reconciled_qty ?? '—'}</p>
+          <For each={item().blockers}>{text => <p>{t('localCount.readinessBlocker')}: {issue(text)}</p>}</For>
+          <For each={item().warnings}>{text => <p>{issue(text)}</p>}</For>
+          <Show when={item().reference_confirmed}><p>{t('localCount.referenceConfirmed', { user: item().confirmed_by ?? '', unit: line()?.unit ?? '' })}</p></Show>
+          <For each={item().allocations}>{allocation => <p class="tabular-nums">{allocation.identifier} · {allocation.quantity} · {allocation.provenance === 'actual' ? t('localCount.actualAllocation') : t('localCount.referenceAllocation')}</p>}</For>
           <Show when={props.canWrite && props.session.status === 'active' && props.session.is_lock_owner && line() && (line()!.tracking_type === 'lot' || line()!.tracking_type === 'serial')}>
-            <Button type="button" variant="outline" size="sm" disabled={busy() || value().snapshot_nonce !== props.session.snapshot_nonce} onClick={() => void choose(line()!, !item.reference_confirmed)}>{item.reference_confirmed ? t('localCount.removeReferenceConfirmation') : t('localCount.confirmReferenceUnit', { unit: line()!.unit })}</Button>
+            <Button type="button" variant="outline" size="sm" disabled={busy() || value().snapshot_nonce !== props.session.snapshot_nonce} onClick={() => void choose(line()!, !item().reference_confirmed)}>{item().reference_confirmed ? t('localCount.removeReferenceConfirmation') : t('localCount.confirmReferenceUnit', { unit: line()!.unit })}</Button>
           </Show>
-        </div>;
-      }}</For>
-      <Show when={value().lines.length > 25}><div class="flex items-center gap-2 text-sm tabular-nums">
-        <Button type="button" variant="outline" size="sm" disabled={page() === 0} onClick={() => setPage(page() - 1)}>{t('localCount.readinessPrevious')}</Button>
-        <span>{page() + 1} / {Math.ceil(value().lines.length / 25)}</span>
-        <Button type="button" variant="outline" size="sm" disabled={(page() + 1) * 25 >= value().lines.length} onClick={() => setPage(page() + 1)}>{t('localCount.readinessNext')}</Button>
-      </div></Show>
+        </div>; })()}
+      </Portal>}</Show>
     </>}</Show>
-  </section>;
+  </>;
 };

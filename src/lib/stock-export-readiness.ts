@@ -62,7 +62,8 @@ export function assessAllocation(line: StockCountLine, groups: ReferenceGroup[],
   if (line.tracking_type === 'unknown') blockers.push('Tracking Type is unclassified');
   if (line.expiration_required == null) blockers.push('Expiration requirement is unclassified');
   const physical = line.tracking_entries;
-  const dispatched = line.pending_issues.flatMap(issue => issue.tracking_entries.map(entry => ({ ...entry, expiration_date: entry.expiration_date ?? issue.expiration_date })));
+  const receipts = line.pending_issues.filter(issue => issue.direction === 'receipt');
+  const dispatched = line.pending_issues.filter(issue => issue.direction !== 'receipt').flatMap(issue => issue.tracking_entries.map(entry => ({ ...entry, expiration_date: entry.expiration_date ?? issue.expiration_date })));
   const actual = [...physical, ...dispatched];
   const seen = new Map<string, { identifier: string; quantity: bigint; expiration_date: string | null }>();
   for (const entry of actual) {
@@ -73,12 +74,32 @@ export function assessAllocation(line: StockCountLine, groups: ReferenceGroup[],
     if (previous && (line.tracking_type === 'serial' || (previous.expiration_date && entry.expiration_date && previous.expiration_date !== entry.expiration_date))) blockers.push(`Conflicting actual allocation: ${entry.identifier}`);
     seen.set(key, { identifier: entry.identifier, quantity: (previous?.quantity ?? 0n) + quantity, expiration_date: previous?.expiration_date ?? entry.expiration_date ?? null });
   }
+  const physicalKeys = new Set(physical.map(entry => stockCodeKey(entry.identifier)));
+  for (const issue of receipts) {
+    const amount = parseStockQuantity(issue.quantity);
+    const entries = issue.tracking_entries.length === 0 && physical.length === 1 && line.tracking_type === 'lot'
+      ? [{ ...physical[0], quantity: issue.quantity }] : issue.tracking_entries;
+    let allocated = 0n;
+    for (const entry of entries) {
+      const key = stockCodeKey(entry.identifier);
+      const current = seen.get(key);
+      const quantity = parseStockQuantity(entry.quantity);
+      if (!physicalKeys.has(key) || !current || quantity <= 0n || quantity > current.quantity || (entry.expiration_date && current.expiration_date && entry.expiration_date !== current.expiration_date)) {
+        blockers.push(`Check incoming identifier ${entry.identifier} against the physical count: ${issue.reference}`);
+        continue;
+      }
+      current.quantity -= quantity;
+      allocated += quantity;
+    }
+    if (line.tracking_type !== 'none' && allocated !== amount && !confirmed) blockers.push(`Choose incoming Lots or serials for ${issue.reference}, or confirm the matching Tracking Reference`);
+  }
+  for (const [key, entry] of seen) if (!entry.quantity) seen.delete(key);
   if (line.tracking_type !== 'none' && line.expiration_required && (physical.some(entry => !entry.expiration_date) || (line.counted_qty !== null && physical.reduce((n, entry) => n + (entry.expiration_date ? parseStockQuantity(entry.quantity) : 0n), 0n) !== parseStockQuantity(line.counted_qty)))) blockers.push('Physical Expiration Date is missing');
   if (line.counted_qty !== null && physical.reduce((n, entry) => n + parseStockQuantity(entry.quantity), 0n) > parseStockQuantity(line.counted_qty)) blockers.push('Physical identifiers exceed Physical Quantity');
   for (const issue of line.pending_issues) if (issue.tracking_entries.reduce((n, entry) => n + parseStockQuantity(entry.quantity), 0n) > parseStockQuantity(issue.quantity)) blockers.push(`Dispatch identifiers exceed quantity: ${issue.reference}`);
   for (const issue of line.pending_issues) if (issue.expiration_date && issue.tracking_entries.some(entry => entry.expiration_date && entry.expiration_date !== issue.expiration_date)) blockers.push(`Dispatch Expiration Date conflicts: ${issue.reference}`);
   if (line.tracking_type === 'none') {
-    if (actual.length || referenceHasIdentifiers) blockers.push('Tracking identifiers conflict with None');
+    if (actual.length || referenceHasIdentifiers || receipts.some(issue => issue.tracking_entries.length)) blockers.push('Tracking identifiers conflict with None');
     if (line.expiration_required && line.counted_qty !== null && (line.expiration_entries ?? []).reduce((n, entry) => n + parseStockQuantity(entry.quantity), 0n) !== parseStockQuantity(line.counted_qty)) blockers.push('Physical Expiration Date is missing');
     return result;
   }
@@ -98,14 +119,24 @@ export function assessAllocation(line: StockCountLine, groups: ReferenceGroup[],
     else if (entry.expiration_date && !ref.expiration_date) warnings.push(`Reference Expiration Date missing: ${entry.identifier}`);
   }
   if (confirmed) {
+    if (receipts.length) {
+      const differences = new Map<string, bigint>();
+      for (const [key, entry] of seen) differences.set(key, entry.quantity);
+      for (const [key, entry] of referenceMap) differences.set(key, (differences.get(key) ?? 0n) - parseStockQuantity(entry.quantity));
+      if ([...differences].some(([key, amount]) => amount < 0n || (amount > 0n && !physicalKeys.has(key))) ||
+        line.pending_issues.some(issue => issue.direction !== 'receipt' && issue.tracking_entries.reduce((total, entry) => total + parseStockQuantity(entry.quantity), 0n) !== parseStockQuantity(issue.quantity))) {
+        blockers.push('Allocate incoming and outgoing units separately before confirming the Tracking Reference');
+      }
+    }
     if (invalidRef || qty === null || parseStockQuantity(result.reference_total ?? '0') !== qty || (line.expected_qty !== null && parseStockQuantity(result.reference_total ?? '0') !== parseStockQuantity(line.expected_qty))) blockers.push('Tracking Reference is missing, ambiguous or has an inconsistent total');
     for (const [key, entry] of seen) {
       const ref = referenceMap.get(key);
-      if (!ref || entry.quantity > parseStockQuantity(ref.quantity) || (entry.expiration_date && ref.expiration_date && entry.expiration_date !== ref.expiration_date)) blockers.push(`Tracking Reference contradicts actual allocation: ${entry.identifier}`);
+      if ((!receipts.length && (!ref || entry.quantity > parseStockQuantity(ref.quantity))) || (entry.expiration_date && ref?.expiration_date && entry.expiration_date !== ref.expiration_date)) blockers.push(`Tracking Reference contradicts actual allocation: ${entry.identifier}`);
     }
     const datedEvidence = new Map<string, bigint>();
-    for (const entry of physical) if (entry.expiration_date) datedEvidence.set(entry.expiration_date, (datedEvidence.get(entry.expiration_date) ?? 0n) + parseStockQuantity(entry.quantity));
+    for (const entry of physical) if (!receipts.length && entry.expiration_date) datedEvidence.set(entry.expiration_date, (datedEvidence.get(entry.expiration_date) ?? 0n) + parseStockQuantity(entry.quantity));
     for (const issue of line.pending_issues) {
+      if (issue.direction === 'receipt') continue;
       if (issue.expiration_date) datedEvidence.set(issue.expiration_date, (datedEvidence.get(issue.expiration_date) ?? 0n) + parseStockQuantity(issue.quantity));
       else for (const entry of issue.tracking_entries) if (entry.expiration_date) datedEvidence.set(entry.expiration_date, (datedEvidence.get(entry.expiration_date) ?? 0n) + parseStockQuantity(entry.quantity));
     }
@@ -125,7 +156,7 @@ export function assessAllocation(line: StockCountLine, groups: ReferenceGroup[],
   } else {
     const physicalTotal = physical.reduce((n, entry) => n + parseStockQuantity(entry.quantity), 0n);
     if (line.counted_qty !== null && physicalTotal !== parseStockQuantity(line.counted_qty)) blockers.push('Physical identifiers do not cover Physical Quantity');
-    for (const issue of line.pending_issues) if (issue.tracking_entries.reduce((n, entry) => n + parseStockQuantity(entry.quantity), 0n) !== parseStockQuantity(issue.quantity)) blockers.push(`Dispatch identifiers incomplete: ${issue.reference}`);
+    for (const issue of line.pending_issues) if (issue.direction !== 'receipt' && issue.tracking_entries.reduce((n, entry) => n + parseStockQuantity(entry.quantity), 0n) !== parseStockQuantity(issue.quantity)) blockers.push(`Dispatch identifiers incomplete: ${issue.reference}`);
     if (qty !== null && [...seen.values()].reduce((n, entry) => n + entry.quantity, 0n) !== qty) blockers.push('Actual identifiers do not cover Reconciled Quantity');
     result.allocations = [...seen.values()].map(entry => ({ ...entry, quantity: formatStockQuantity(entry.quantity), provenance: 'actual' }));
   }

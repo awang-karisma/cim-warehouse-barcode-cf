@@ -74,6 +74,9 @@ import { SessionStep } from './opname/SessionStep';
 import { TrackingStep } from './opname/TrackingStep';
 import { ReferenceReview } from './opname/ReferenceReview';
 import { ExportReadiness } from './opname/ExportReadiness';
+import { PreviousResultsImport } from './opname/PreviousResultsImport';
+import type { StockExportReadiness } from '~/lib/stock-export-readiness';
+import { saveStockItemNotes } from '~/lib/stock-functions';
 
 type OpnameStep = 'sessions' | 'count' | 'tracking';
 
@@ -126,6 +129,8 @@ const LocalOpnameWorkspace: Component = () => {
 
   const [showImport, setShowImport] = createSignal(false);
   const [referenceIssues, setReferenceIssues] = createSignal<{ sessionId: number; codes: ReadonlySet<string> }>();
+  const [readiness, setReadiness] = createSignal<StockExportReadiness>();
+  const [itemTarget, setItemTarget] = createSignal<HTMLElement>();
   const [lifecycleBusy, setLifecycleBusy] = createSignal(false);
   let lifecycleInFlight = false;
   let navigationRequest = 0;
@@ -353,8 +358,9 @@ const LocalOpnameWorkspace: Component = () => {
         lines: current.lines.map((item) => {
           if (item.id !== updated.id) return item;
           if (step() !== 'tracking' || item.expected_qty === null || updated.expected_qty !== null) return updated;
-          const dispatch = updated.pending_issues.reduce((sum, issue) => sum + parseStockQuantity(issue.quantity), 0n);
-          return { ...updated, expected_qty: item.expected_qty, ...calculateStockReconciliation(parseStockQuantity(item.expected_qty), updated.counted_qty === null ? null : parseStockQuantity(updated.counted_qty), dispatch) };
+          const dispatch = updated.pending_issues.reduce((sum, issue) => issue.direction === 'receipt' ? sum : sum + parseStockQuantity(issue.quantity), 0n);
+          const receipt = updated.pending_issues.reduce((sum, issue) => issue.direction === 'receipt' ? sum + parseStockQuantity(issue.quantity) : sum, 0n);
+          return { ...updated, expected_qty: item.expected_qty, ...calculateStockReconciliation(parseStockQuantity(item.expected_qty), updated.counted_qty === null ? null : parseStockQuantity(updated.counted_qty), dispatch, receipt) };
         }),
       };
     });
@@ -781,6 +787,16 @@ const LocalOpnameWorkspace: Component = () => {
     }
   };
 
+  const handleSaveNotes = async (line: StockCountLine, notes: string) => {
+    const session = active();
+    if (!session?.snapshot_nonce || trackingInFlight()) return;
+    try {
+      unwrapWarehouseResult(await saveStockItemNotes(session.id, line.id, readToken(session.id), session.snapshot_nonce, notes));
+      await refreshReconciliation();
+      toast.success(t('localCount.saved'));
+    } catch (error) { notifyError(error); }
+  };
+
   const handleSavePendingIssues = async (
     line: StockCountLine,
     issues: Array<{ reference: string; quantity: string; recipient: string; notes?: string | null; expiration_date?: string | null; tracking_entries?: Array<{ identifier: string; quantity: string; expiration_date?: string | null }> }>,
@@ -1172,9 +1188,15 @@ const LocalOpnameWorkspace: Component = () => {
         <Match when={step() === 'tracking' && active()}>
           {(session) => (
             <div class="space-y-4">
+              <Show when={session().status === 'active' && session().is_lock_owner && auth.hasPermission('opname:write')}>
+                <PreviousResultsImport session={{ ...session(), lines: activeLines() }} token={readToken(session().id)} onRefresh={refreshReconciliation} disabled={trackingInFlight() || lifecycleBusy() || scanQueue().length > 0} />
+              </Show>
               <Show when={auth.hasAnyPermission('opname:review', 'opname:self-approve')}><ReferenceReview sessionId={session().id} onIssues={(id, codes) => { if (active()?.id === id) setReferenceIssues({ sessionId: id, codes }); }} /></Show>
-              <Show when={auth.hasAnyPermission('opname:review', 'opname:self-approve', 'opname:export')}><ExportReadiness session={session()} lines={activeLines()} canWrite={auth.hasPermission('opname:write')} canExport={auth.hasPermission('opname:export')} onRefresh={refreshReconciliation} /></Show>
+              <Show when={auth.hasAnyPermission('opname:review', 'opname:self-approve', 'opname:export')}><ExportReadiness session={session()} lines={activeLines()} canWrite={auth.hasPermission('opname:write')} canExport={auth.hasPermission('opname:export')} onRefresh={refreshReconciliation} selectedLineId={selectedTrackingLineId()} onData={setReadiness} itemTarget={itemTarget()} /></Show>
             <TrackingStep
+              readiness={readiness()}
+              onItemTarget={setItemTarget}
+              onSaveNotes={handleSaveNotes}
               session={session()}
               lines={activeLines()}
               selectedLineId={selectedTrackingLineId()}

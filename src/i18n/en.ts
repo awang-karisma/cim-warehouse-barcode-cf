@@ -722,6 +722,7 @@ export const dict = {
     review: 'Review',
     selfApprove: 'Self Approve',
     export: 'Export',
+    replace: 'Replace Session Result',
     overrideLock: 'Override Lock',
     opnamePermissionsDescription: 'All Runs includes your own runs. Creators may delete their own visible runs; deleting other runs requires All Runs Read and Delete. Import & Count covers creating, counting, and completing runs. Override Lock also requires Import & Count; Review does not grant override.',
     usersAssigned: 'users assigned',
