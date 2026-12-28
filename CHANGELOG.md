@@ -1,3 +1,10 @@
+## [0.4.0-dev.3](https://github.com/awang-karisma/cim-warehouse-barcode-cf/compare/v0.4.0-dev.2...v0.4.0-dev.3) (2026-12-28)
+
+### Features
+
+* **barcode:** add Test Print to check presets against Media ([ee25bae](https://github.com/awang-karisma/cim-warehouse-barcode-cf/commit/ee25bae909f18dda6218388623b0688b10f4d591))
+* **printing:** remove the stock opname audit sheet print mode ([4b8b8cf](https://github.com/awang-karisma/cim-warehouse-barcode-cf/commit/4b8b8cf9fd706f9ac805793c5e5fedadb2fa60f8))
+
 ## [0.4.0-dev.2](https://github.com/awang-karisma/cim-warehouse-barcode-cf/compare/v0.4.0-dev.1...v0.4.0-dev.2) (2026-12-25)
 
 ### Features
