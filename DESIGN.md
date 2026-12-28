@@ -101,11 +101,11 @@ components:
     rounded: "{rounded.lg}"
     padding: "24px"
   metric-chip:
-    backgroundColor: "{colors.muted-zinc}"
+    backgroundColor: "hsl(240 4.8% 95.9% / 0.5)"
     textColor: "{colors.ink-foreground}"
     typography: "{typography.label}"
     rounded: "{rounded.md}"
-    padding: "2px 8px"
+    padding: "4px 10px"
 ---
 
 # Design System: Warehouse Barcode
@@ -122,7 +122,7 @@ Rules:
 - The Tabular Numerals Rule. Every dynamic count, stock quantity, variance, millimeter measurement, and stepper input must use `font-variant-numeric: tabular-nums` so columns never jitter as counts update.
 - The Flat-By-Default Rule. Rest-state cards, tables, and metric strips rely on `1px` borders; shadows appear only on active tab pills, floating dialogs/menus, and on-screen paper previews.
 Elevation:
-- Subtle Card Lift: 0 1px 2px 0 rgba(0, 0, 0, 0.05)
+- Subtle Card Lift: 0 1px 3px 0 rgb(0 0 0 / 0.1), 0 1px 2px -1px rgb(0 0 0 / 0.1)
 - Active Segment Pill: 0 1px 3px 0 rgba(0, 0, 0, 0.1), 0 1px 2px -1px rgba(0, 0, 0, 0.1)
 - Paper Sheet Preview: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -2px rgba(0, 0, 0, 0.1)
 - Modal Overlay: 0 10px 15px -3px rgba(0, 0, 0, 0.1), 0 4px 6px -4px rgba(0, 0, 0, 0.1)

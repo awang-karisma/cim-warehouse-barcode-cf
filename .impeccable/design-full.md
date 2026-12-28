@@ -13,12 +13,10 @@ colors:
   sidebar-tray: "hsl(0 0% 98%)"
   sidebar-text: "hsl(240 5.3% 26.1%)"
   sidebar-rule: "hsl(220 13% 91%)"
-  focus-blue: "hsl(217.2 91.2% 59.8%)"
-  status-complete: "#10b981"
-  status-processing: "#f59e0b"
-  status-pending: "#a855f7"
-  status-cancelled: "#ef4444"
-  status-incomplete: "#eab308"
+  sidebar-focus-blue: "hsl(217.2 91.2% 59.8%)"
+  status-success: "#10b981"
+  status-warning: "#f59e0b"
+  status-error: "#ef4444"
 typography:
   display:
     fontFamily: "Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif"
@@ -103,11 +101,11 @@ components:
     rounded: "{rounded.lg}"
     padding: "24px"
   metric-chip:
-    backgroundColor: "{colors.muted-zinc}"
+    backgroundColor: "hsl(240 4.8% 95.9% / 0.5)"
     textColor: "{colors.ink-foreground}"
     typography: "{typography.label}"
     rounded: "{rounded.md}"
-    padding: "2px 8px"
+    padding: "4px 10px"
 ---
 
 # Design System: Warehouse Barcode
@@ -128,7 +126,7 @@ The interface avoids consumer SaaS decoration—no gradients, glassmorphism, dec
 
 ## Colors
 
-A technical-neutral monochrome palette anchored in near-black ink and pure white paper, paired with five semantic status hues reserved strictly for operational state.
+A technical-neutral monochrome palette anchored in near-black ink and pure white paper, paired with three semantic status hues reserved strictly for operational state.
 
 ### Primary
 - **Obsidian Primary**: Primary action buttons, brand header badge, and focus states in light mode; flips to near-white in dark mode for equal contrast.
@@ -141,17 +139,15 @@ A technical-neutral monochrome palette anchored in near-black ink and pure white
 - **Muted Slate Text**: Secondary descriptions, table column headers, and inactive tab labels.
 - **Subtle Rule**: Standard `1px` structural hairline separating cards, inputs, segmented trays, and table rows.
 - **Sidebar Tray**, **Sidebar Text**, and **Sidebar Rule**: Slightly recessed navigation rail distinguishing persistent tools from the active workspace.
-- **Focus Blue**: Keyboard focus-ring accent inside sidebar navigation controls.
+- **Sidebar Focus Blue**: Keyboard focus-ring accent inside sidebar navigation controls.
 
 ### Semantic Status
-- **Status Complete**: Completed operational states (`selesai`).
-- **Status Processing**: Active in-progress states (`proses`).
-- **Status Pending**: Pending or queued states (`pending`).
-- **Status Cancelled / Destructive**: Destructive actions, errors, and cancelled states (`batal`).
-- **Status Incomplete**: Open or partially counted states (`belum-selesai`).
+- **Status Success**: The `success` Badge variant (emerald tint) for verified and completed states.
+- **Status Warning**: The `warning` Badge variant (amber tint) for variances and states that need attention.
+- **Status Error**: The `error` Badge variant (red tint) for rejected states, fit errors, and validation errors; destructive actions use **Destructive Red**.
 
 ### Named Rules
-**The Monochrome Chrome Rule.** Never introduce decorative brand hues or marketing gradients into workspace chrome; color enters the screen only for semantic status (`selesai`, `proses`, `pending`, `batal`, `belum-selesai`) or user-authored label content.
+**The Monochrome Chrome Rule.** Never introduce decorative brand hues or marketing gradients into workspace chrome; color enters the screen only for semantic status (the `success`, `warning` and `error` Badge variants in `src/components/ui/badge.tsx`, destructive actions, fit and validation errors) or user-authored label content.
 
 **The Print-Black Invariant.** Inside `@media print`, all chrome backgrounds strip to transparent and all foreground ink forces to `#000000` regardless of active dark mode.
 
@@ -184,8 +180,9 @@ Inside `SidebarInset`, a `64px` (`h-16`) top bar anchors the sidebar trigger, ve
 Surfaces sit flat by default on `1px` structural borders. Depth is communicated through crisp border contrast and subtle neutral tray shifts rather than heavy drop shadows.
 
 ### Shadow Vocabulary
-- **Subtle Card Lift** (`0 1px 2px 0 rgba(0, 0, 0, 0.05)`): Applied lightly to `Card` containers.
+- **Subtle Card Lift** (`0 1px 3px 0 rgb(0 0 0 / 0.1), 0 1px 2px -1px rgb(0 0 0 / 0.1)`): Applied lightly to `Card` containers (Tailwind v4 `shadow-sm`).
 - **Active Segment Pill** (`0 1px 3px 0 rgba(0, 0, 0, 0.1), 0 1px 2px -1px rgba(0, 0, 0, 0.1)`): Lifts the selected `TabsTrigger` above its muted tray.
+- **Floating Menu** (`0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1)`): Dropdown menus, Select listboxes, and tooltips.
 - **Paper Sheet Preview** (`0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -2px rgba(0, 0, 0, 0.1)`): Applied exclusively to `.print-sheet` previews on screen; stripped in `@media print`.
 - **Modal Overlay** (`0 10px 15px -3px rgba(0, 0, 0, 0.1), 0 4px 6px -4px rgba(0, 0, 0, 0.1)`): Applied to floating `DialogContent` and `AlertDialogContent` over an 80% background-tinted backdrop.
 
@@ -213,7 +210,7 @@ Controls are built on Kobalte primitives (`src/components/ui/`) with `1px` borde
 
 ### Chips & Badges
 - **Badge:** `6px` radius (`9999px` when `round`), `2px 10px` padding, `12px` semibold text across `default`, `secondary`, `outline`, `success`, `warning`, and `error` variants.
-- **Opname Metric Chip:** Compact `2px 8px` bordered pill (`6px` radius) displaying `tabular-nums` physical, pending, expected, and variance counts.
+- **Opname Metric Chip:** Compact `4px 10px` bordered pill (`6px` radius, Muted Zinc at 50% opacity) displaying `tabular-nums` physical, pending, expected, and variance counts.
 
 ### Cards / Containers
 - **Corner Style:** `8px` radius on Pure Surface with `1px` Subtle Rule border, Subtle Card Lift shadow, and `24px` internal padding (`12px`–`16px` in dense opname panels).
