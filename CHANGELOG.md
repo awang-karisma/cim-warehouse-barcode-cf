@@ -1,3 +1,9 @@
+## [0.4.0-dev.5](https://github.com/awang-karisma/cim-warehouse-barcode-cf/compare/v0.4.0-dev.4...v0.4.0-dev.5) (2026-12-28)
+
+### Features
+
+* **opname:** limit barcode detection to the square viewfinder ([96b52c6](https://github.com/awang-karisma/cim-warehouse-barcode-cf/commit/96b52c6f1a6703b4d157ac36c2a9c34b5e9c8dc6))
+
 ## [0.4.0-dev.4](https://github.com/awang-karisma/cim-warehouse-barcode-cf/compare/v0.4.0-dev.3...v0.4.0-dev.4) (2026-12-28)
 
 ### Features
