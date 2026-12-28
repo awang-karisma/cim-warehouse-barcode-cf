@@ -11,14 +11,14 @@ export type ExcelSessionRequest =
   | { kind: 'sheet'; sheet: string }
   | { kind: 'headers'; headerRow: number }
   | { kind: 'review'; mapping: ExcelMapping }
-  | { kind: 'native-review'; warehouse: string; cutoff: string; reference?: File; referenceItemCodes?: Record<number, string> }
+  | { kind: 'native-review'; warehouse: string; cutoff: string; combinedColumn?: number; reference?: File; referenceItemCodes?: Record<number, string> }
   | { kind: 'commit-stock'; reviewId: number }
   | { kind: 'commit-barcode'; reviewId: number; owner: string; mode: 'append' | 'replace'; expectedRevision: number };
 
 export type ExcelPreviewRow = { row: number; value: MappedStockRow | BarcodeQueueRow };
 export interface ExcelSessionResults {
   open: { sheets: string[] };
-  sheet: { rowExtent: number; native?: { warehouses: string[] } };
+  sheet: { rowExtent: number; native?: { warehouses: string[]; combinedColumns: { column: number; warehouse: string }[] } };
   headers: { columns: { column: number; heading: string }[]; suggestions: ExcelMapping };
   review: { rowCount: number; preview: ExcelPreviewRow[]; reviewId: number };
   'native-review': { rowCount: number; rows: NativeSnapshotRow[]; comparisons: NativeReferenceComparison[]; warning: string | null; reviewId: number };
@@ -65,7 +65,16 @@ export class ExcelImportSession {
           const name = cellText(cell).trim();
           return name && !/^total\b/i.test(name) && cellText(subheaders[index]).trim() === 'Kuantitas' ? [name] : [];
         });
-        return { rowExtent: sheet.rowExtent, native: { warehouses } };
+        const combinedColumns: { column: number; warehouse: string }[] = [];
+        let heading = '';
+        for (let column = 0; column < subheaders.length; column++) {
+          heading = cellText(headers[column]).trim() || heading;
+          if (heading && !/^total\b/i.test(heading) && /^multi unit$/i.test(cellText(subheaders[column]).trim())) {
+            combinedColumns.push({ column: column + 1, warehouse: heading });
+            warehouses.push(heading);
+          }
+        }
+        return { rowExtent: sheet.rowExtent, native: { warehouses: [...new Set(warehouses)], combinedColumns } };
       }
       case 'headers': {
         this.review = undefined;
@@ -95,7 +104,7 @@ export class ExcelImportSession {
       case 'native-review': {
         this.review = undefined;
         if (this.destination !== 'opname' || !this.sheet) throw new Error('Select a Snapshot worksheet');
-        const { rows } = parseNativeSnapshot(this.sheet, request.warehouse, request.cutoff);
+        const { rows } = parseNativeSnapshot(this.sheet, request.warehouse, request.cutoff, request.combinedColumn);
         let references: Array<{ report: NativeTrackingReport; sourceFilename: string; identitySource: string }> = [];
         let warning: string | null = null;
         if (request.reference) {

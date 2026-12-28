@@ -38,6 +38,8 @@ export const ExcelColumnImporter: Component<ExcelColumnImporterProps> = (props) 
   const [review, setReview] = createSignal<ExcelSessionResults['review']>();
   const [nativeReport, setNativeReport] = createSignal<ExcelSessionResults['sheet']['native']>();
   const [nativeMode, setNativeMode] = createSignal(false);
+  const [nativeCombined, setNativeCombined] = createSignal(false);
+  const [combinedColumn, setCombinedColumn] = createSignal<number>();
   const [reference, setReference] = createSignal<File>();
   const [referenceItemCodes, setReferenceItemCodes] = createSignal<Record<number, string>>({});
   const [groupChoices, setGroupChoices] = createSignal<Array<{ row: number; name: string }>>([]);
@@ -99,7 +101,7 @@ export const ExcelColumnImporter: Component<ExcelColumnImporterProps> = (props) 
   };
   const mappingValid = (value: ExcelMapping) => {
     const fields = excelFields[props.destination];
-    if (fields.some((field) => field.required && value[field.id] === undefined)) return false;
+    if (fields.some((field) => field.required && !(props.destination === 'opname' && value.combinedUnit && field.id === 'unit') && value[field.id] === undefined)) return false;
     const assigned = fields.map((field) => value[field.id]).filter((column) => column !== undefined);
     return new Set(assigned).size === assigned.length;
   };
@@ -168,6 +170,8 @@ export const ExcelColumnImporter: Component<ExcelColumnImporterProps> = (props) 
     setMapping({});
     setNativeReport(undefined);
     setNativeMode(false);
+    setNativeCombined(false);
+    setCombinedColumn(undefined);
     if (!current) return;
     setLoading(true);
     try {
@@ -176,6 +180,8 @@ export const ExcelColumnImporter: Component<ExcelColumnImporterProps> = (props) 
       setExtent(result.rowExtent);
       setNativeReport(result.native);
       setNativeMode(Boolean(result.native));
+      const combined = result.native?.combinedColumns.filter((column) => column.warehouse === props.nativeContext?.warehouse.trim()) ?? [];
+      if (combined.length === 1) { setNativeCombined(true); setCombinedColumn(combined[0].column); }
       if (!result.native) await loadHeaders('1', result.rowExtent);
     } catch (cause) {
       if (current === worker && version === generation) setError(asError(cause));
@@ -196,6 +202,8 @@ export const ExcelColumnImporter: Component<ExcelColumnImporterProps> = (props) 
     setMapping({});
     setNativeReport(undefined);
     setNativeMode(false);
+    setNativeCombined(false);
+    setCombinedColumn(undefined);
     setReference(undefined);
     setReferenceItemCodes({});
     setGroupChoices([]);
@@ -226,7 +234,7 @@ export const ExcelColumnImporter: Component<ExcelColumnImporterProps> = (props) 
     setValidating(true);
     try {
       const codes = referenceItemCodes();
-      const result = await current.request({ kind: 'native-review', warehouse, cutoff, reference: reference(), referenceItemCodes: codes });
+      const result = await current.request({ kind: 'native-review', warehouse, cutoff, reference: reference(), referenceItemCodes: codes, combinedColumn: nativeCombined() ? combinedColumn() : undefined });
       if (current === worker && epoch === reviewEpoch) {
         if (!result.warning) setGroupChoices(result.comparisons.flatMap((comparison) => comparison.report ? [{ row: comparison.report.groupRow, name: comparison.itemName }] : []));
         setNativeReview({ ...result, warehouse, cutoff, mappingStamp: JSON.stringify(codes) });
@@ -268,14 +276,18 @@ export const ExcelColumnImporter: Component<ExcelColumnImporterProps> = (props) 
           <Show when={!nativeMode()}><label class="space-y-1 text-xs font-medium text-muted-foreground"><span>{t('excelImport.headerRow')}</span><input class={`${inputClass} tabular-nums`} type="number" min="1" max={extent()} value={headerRow()} disabled={committing() || props.disabled || !extent()} onInput={(event) => void loadHeaders(event.currentTarget.value)} /></label></Show>
         </div>
       </Show>
+      <Show when={props.destination === 'opname' && (nativeMode() || columns().length > 0)}>
+        <label class="flex items-center gap-2 text-sm"><input type="checkbox" checked={nativeMode() ? nativeCombined() : Boolean(mapping().combinedUnit)} disabled={committing() || props.disabled} onChange={(event) => { const checked = event.currentTarget.checked; if (nativeMode()) { resetReview(); setNativeCombined(checked); const combined = nativeReport()?.combinedColumns.filter((column) => column.warehouse === props.nativeContext?.warehouse.trim()) ?? []; setCombinedColumn(checked && combined.length === 1 ? combined[0].column : undefined); } else updateMapping({ ...mapping(), combinedUnit: checked, unit: checked ? undefined : mapping().unit }); }} />{locale() === 'id' ? 'Kuantitas termasuk satuan' : 'Quantity includes unit'}</label>
+      </Show>
       <Show when={nativeReport()}>{(report) => <div class="space-y-3">
         <p class="text-sm font-medium">{t('nativeImport.recognized')}</p>
         <p class="text-xs text-muted-foreground">{t('nativeImport.guidance')}</p>
         <Button type="button" variant="outline" size="sm" disabled={loading() || committing() || props.disabled} onClick={() => { resetReview(); if (nativeMode()) { setNativeMode(false); void loadHeaders('5', extent()); } else { setNativeMode(true); setColumns([]); } }}>{nativeMode() ? t('nativeImport.manual') : t('nativeImport.native')}</Button>
         <Show when={nativeMode()}>
-          <label class="block space-y-1 text-xs font-medium text-muted-foreground"><span>{t('nativeImport.warehouse')}</span><select class={inputClass} value={props.nativeContext?.warehouse ?? ''} onChange={(event) => { resetReview(); props.nativeContext?.onWarehouseChange(event.currentTarget.value); }}><option value="">{t('nativeImport.warehouse')}</option><For each={report().warehouses}>{(name) => <option value={name}>{name}</option>}</For></select></label>
+          <label class="block space-y-1 text-xs font-medium text-muted-foreground"><span>{t('nativeImport.warehouse')}</span><select class={inputClass} value={props.nativeContext?.warehouse ?? ''} onChange={(event) => { resetReview(); const warehouse = event.currentTarget.value; const combined = report().combinedColumns.filter((column) => column.warehouse === warehouse); setNativeCombined(combined.length === 1); setCombinedColumn(combined.length === 1 ? combined[0].column : undefined); props.nativeContext?.onWarehouseChange(warehouse); }}><option value="">{t('nativeImport.warehouse')}</option><For each={report().warehouses}>{(name) => <option value={name}>{name}</option>}</For></select></label>
+          <Show when={nativeCombined()}><label class="block space-y-1 text-xs font-medium text-muted-foreground"><span>{locale() === 'id' ? 'Kolom kuantitas dan satuan' : 'Quantity and unit column'}</span><select class={inputClass} value={combinedColumn() ?? ''} disabled={committing() || props.disabled} onChange={(event) => { resetReview(); setCombinedColumn(event.currentTarget.value ? Number(event.currentTarget.value) : undefined); }}><option value="">{t('excelImport.notMapped')}</option><For each={report().combinedColumns.filter((column) => column.warehouse === props.nativeContext?.warehouse.trim())}>{(column) => <option value={column.column}>{columnLetters(column.column)} — Multi Unit</option>}</For></select></label></Show>
           <label class="block space-y-1 text-xs font-medium text-muted-foreground"><span>{t('nativeImport.reference')}</span><input class={inputClass} type="file" accept=".xlsx" disabled={committing() || props.disabled} onChange={(event) => { resetReview(); setReferenceItemCodes({}); setGroupChoices([]); setReference(event.currentTarget.files?.[0]); }} /></label>
-          <Button type="button" variant="outline" size="sm" disabled={loading() || validating() || committing() || props.disabled} onClick={() => void reviewNative()}>{t('nativeImport.review')}</Button>
+          <Button type="button" variant="outline" size="sm" disabled={loading() || validating() || committing() || props.disabled || (nativeCombined() && combinedColumn() === undefined)} onClick={() => void reviewNative()}>{t('nativeImport.review')}</Button>
           <For each={groupChoices()}>{(group) => <label class="block space-y-1 text-xs font-medium text-muted-foreground"><span>{t('nativeImport.mapping')} · {group.name} · {t('excelImport.row')} {group.row}</span><input class={inputClass} value={referenceItemCodes()[group.row] ?? ''} onInput={(event) => setReferenceItemCodes({ ...referenceItemCodes(), [group.row]: event.currentTarget.value })} /></label>}</For>
           <Show when={nativeReview()}>{(result) => <div class="space-y-3">
             <p class="text-sm tabular-nums">{t('excelImport.rows')}: {result().rowCount}</p>
@@ -287,7 +299,7 @@ export const ExcelColumnImporter: Component<ExcelColumnImporterProps> = (props) 
       </div>}</Show>
       <Show when={columns().length}>
         <div class="grid gap-3 sm:grid-cols-2">
-          <For each={excelFields[props.destination]}>{(field) => <label class="space-y-1 text-xs font-medium text-muted-foreground"><span>{label(field.id)}{field.required ? ` * (${t('excelImport.required')})` : ''}</span><select class={inputClass} value={mapping()[field.id] ?? ''} disabled={committing() || props.disabled} onChange={(event) => { const value = event.currentTarget.value; updateMapping({ ...mapping(), [field.id]: value ? Number(value) : undefined }); }}><option value="">{t('excelImport.notMapped')}</option><For each={columns()}>{(column) => <option value={column.column}>{columnLetters(column.column)} — {column.heading || t('excelImport.blankHeader')}</option>}</For></select></label>}</For>
+          <For each={excelFields[props.destination]}>{(field) => <Show when={!(props.destination === 'opname' && mapping().combinedUnit && field.id === 'unit')}><label class="space-y-1 text-xs font-medium text-muted-foreground"><span>{label(field.id)}{field.required ? ` * (${t('excelImport.required')})` : ''}</span><select class={inputClass} value={mapping()[field.id] ?? ''} disabled={committing() || props.disabled} onChange={(event) => { const value = event.currentTarget.value; updateMapping({ ...mapping(), [field.id]: value ? Number(value) : undefined }); }}><option value="">{t('excelImport.notMapped')}</option><For each={columns()}>{(column) => <option value={column.column}>{columnLetters(column.column)} — {column.heading || t('excelImport.blankHeader')}</option>}</For></select></label></Show>}</For>
         </div>
         <Show when={!mappingValid(mapping())}><p class="text-xs text-muted-foreground" role="status">{t('excelImport.chooseMappings')}</p></Show>
       </Show>

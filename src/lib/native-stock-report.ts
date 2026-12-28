@@ -1,6 +1,6 @@
 import { cellKey, cellText, type ExcelSheet } from './excel-import';
 import { formatStockQuantity, parseStockQuantity, stockCodeKey } from './stock-quantity';
-import type { MappedStockRow } from './warehouse-xlsx-parse';
+import { splitStockQuantity, type MappedStockRow } from './warehouse-xlsx-parse';
 
 export interface NativeSnapshotRow extends MappedStockRow {
   trackingType: 'unknown' | 'none' | 'lot' | 'serial';
@@ -19,7 +19,7 @@ export function nativeCutoff(sheet: ExcelSheet): string {
   return date;
 }
 
-export function parseNativeSnapshot(sheet: ExcelSheet, warehouse: string, cutoff: string): { rows: NativeSnapshotRow[] } {
+export function parseNativeSnapshot(sheet: ExcelSheet, warehouse: string, cutoff: string, combinedColumn?: number): { rows: NativeSnapshotRow[] } {
   const title = (sheet.rows[1] ?? []).map(text).find(Boolean);
   if (title !== 'Kuantitas Barang per Gudang') throw new Error('Not a supported Accurate warehouse quantity report');
   if (nativeCutoff(sheet) !== cutoff) throw new Error('Snapshot cutoff does not match the report');
@@ -32,8 +32,14 @@ export function parseNativeSnapshot(sheet: ExcelSheet, warehouse: string, cutoff
   };
   const nameColumn = unique('Nama Barang');
   const codeColumn = unique('Kode Barang');
-  const unitColumn = unique('Nama Satuan');
-  const choices = headers.flatMap((value, index) => value === warehouse.trim() && subheaders[index] === 'Kuantitas' ? [index] : []);
+  const unitColumn = combinedColumn === undefined ? unique('Nama Satuan') : -1;
+  const choices: number[] = [];
+  let heading = '';
+  for (let index = 0; index < Math.max(headers.length, subheaders.length); index++) {
+    if (headers[index]) heading = headers[index];
+    if (combinedColumn === undefined ? headers[index] === warehouse.trim() && subheaders[index] === 'Kuantitas'
+      : index + 1 === combinedColumn && heading === warehouse.trim() && !/^total\b/i.test(heading) && /^multi unit$/i.test(subheaders[index])) choices.push(index);
+  }
   if (choices.length !== 1 || !warehouse.trim()) throw new Error('Select exactly one warehouse shown in the report');
   const quantityColumn = choices[0];
   const trackingColumn = headers.indexOf('No. Seri');
@@ -46,17 +52,22 @@ export function parseNativeSnapshot(sheet: ExcelSheet, warehouse: string, cutoff
     const name = text(cells[nameColumn]);
     if (name === 'Total Nama Barang') continue;
     const code = text(cells[codeColumn]);
-    const unit = text(cells[unitColumn]);
+    let unit = text(cells[unitColumn]);
     const qty = text(cells[quantityColumn]);
     if (![name, code, unit, qty].some(Boolean)) continue;
-    if (!name || !code || !unit || !qty) throw new Error(`Incomplete Snapshot item on row ${index + 1}`);
+    if (!name || !code || (unitColumn >= 0 && !unit) || !qty) throw new Error(`Incomplete Snapshot item on row ${index + 1}`);
     for (const column of [nameColumn, codeColumn, unitColumn, quantityColumn]) if (sheet.formulas.has(cellKey(index + 1, column + 1))) throw new Error(`Formula in Snapshot row ${index + 1}`);
     if (sheet.nonText.has(cellKey(index + 1, codeColumn + 1))) throw new Error(`Item code must be stored as text on row ${index + 1}`);
     const key = stockCodeKey(code);
     if (seen.has(key)) throw new Error(`Duplicate Snapshot item code ${code}`);
     seen.add(key);
     let quantity: string;
-    try { quantity = formatStockQuantity(parseStockQuantity(qty)); } catch { throw new Error(`Invalid Snapshot quantity on row ${index + 1}`); }
+    try {
+      if (combinedColumn === undefined) quantity = formatStockQuantity(parseStockQuantity(qty));
+      else ({ quantity, unit } = splitStockQuantity(qty));
+    } catch (error) {
+      throw new Error(`Invalid Snapshot quantity on row ${index + 1}: ${error instanceof Error ? error.message : 'Check quantity and unit'}`);
+    }
     const tracking = text(cells[trackingColumn]).toLowerCase();
     const type = text(cells[typeColumn]).toLowerCase();
     const expiry = text(cells[expiryColumn]).toLowerCase();

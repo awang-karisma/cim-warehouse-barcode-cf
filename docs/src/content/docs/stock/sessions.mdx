@@ -114,9 +114,11 @@ You need **Stock Opname → Import & Count** and session visibility. For other E
 2. Select the file. For a recognized Accurate report, review the selected warehouse, cutoff and optional Tracking Reference. For other formats, select the worksheet and header row, then match each field to the right column.
    For **Daftar Gudang**, use **Kuantitas** for expected quantity, not **Stok dapat dijual**. If a brand lookup sits next to the stock list, select the stock list's header row and **Kode Barang** column. Rows with data only in unmapped columns are ignored.
 
+   If the quantity and unit share a column, select **Quantity includes unit** and choose that column. The app suggests **Multi Unit** when available. Check that `3 PCS` appears as quantity `3` and unit `PCS`. Use one quantity and unit per cell; the app cannot convert `2 BOX 3 PCS`.
+
    <Screenshot
      id="opname-import-accurate-report"
-     alt="Import warehouse snapshot panel with an Accurate report loaded: warehouse, snapshot time, Accurate warehouse report detected, Choose warehouse from report, Tracking Reference (optional) and the Review report button."
+     alt="Import warehouse snapshot dialog with an Accurate report loaded, showing the warehouse, snapshot time, Quantity includes unit option, optional Tracking Reference and Review report button."
      caption="For an Accurate report, check the warehouse, cutoff and Tracking Reference, then choose Review report."
    />
 
