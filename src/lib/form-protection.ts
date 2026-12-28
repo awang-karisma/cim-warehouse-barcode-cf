@@ -1,6 +1,8 @@
 import type { Feature } from 'write-excel-file/universal-single-thread'
 
-export function formProtection(firstRow: number, lastRow: number): Feature<Blob> {
+type FileContent = ArrayBuffer | Blob
+
+export function formProtection(firstRow: number, lastRow: number): Feature<FileContent> {
   const unlockedStyles = new Set<number>()
 
   return {
