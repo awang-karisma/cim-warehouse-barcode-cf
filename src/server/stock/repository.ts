@@ -10,6 +10,9 @@ import {
 } from '../../lib/stock-quantity';
 import { acceptanceBasis } from '../../lib/stock-acceptance';
 import { calculateStockReconciliation } from '../../lib/stock-reconciliation';
+import { buildStokOpnameFormRows } from '../../lib/opname-form-rows';
+import type { StokOpnameFormRow } from '../../lib/opname-form';
+import { readPreviousResults } from './previous-results';
 import type {
   SessionStatus,
   StockCountExportRowsResponse,
@@ -415,6 +418,7 @@ export async function importStockCountSession(
     warehouse_name: string;
     snapshot_at: string;
     source_filename: string;
+    company_name?: string | null;
     actor: string;
   },
   chunks: string[],
@@ -428,8 +432,8 @@ export async function importStockCountSession(
       .prepare(
         `INSERT INTO stock_count_sessions (
            warehouse_name, snapshot_at, source_filename, status, blind_mode,
-           revision, locked_by, lock_token, mutation_nonce, created_by, contributor_history_complete
-         ) VALUES (?, ?, ?, 'active', 1, 1, ?, ?, ?, ?, 1)`,
+           revision, locked_by, lock_token, mutation_nonce, created_by, contributor_history_complete, company_name
+         ) VALUES (?, ?, ?, 'active', 1, 1, ?, ?, ?, ?, 1, ?)`,
       )
       .bind(
         metadata.warehouse_name,
@@ -439,6 +443,7 @@ export async function importStockCountSession(
         lockToken,
         nonce,
         metadata.actor,
+        metadata.company_name ?? null,
       ),
   ];
 
@@ -646,10 +651,12 @@ async function readStockCountExportReadiness(db: D1Database, sessionId: number):
     const evidence = JSON.stringify({ line, groups: relevant, unresolvedName: unresolvedNames.has(stockCodeKey(line.item_name)) });
     const choice = choices.get(line.id);
     const validChoice = !!choice && choice.evidence === evidence && choice.confirmed_unit === line.unit;
-    const assessed = assessAllocation(line, relevant, validChoice);
+    const group = relevant[0];
+    const referenceCompatible = relevant.length === 1 && !!group.source_warehouse && group.source_warehouse === detail.warehouse_name && group.source_cutoff === detail.snapshot_at.slice(0, 10) &&
+      (!group.source_unit || group.source_unit === line.unit) && !unresolvedNames.has(stockCodeKey(line.item_name));
+    const assessed = assessAllocation(line, relevant, validChoice, { referenceCompatible });
     if (choice && !validChoice) assessed.warnings.push('Tracking Reference confirmation is stale; review and confirm again');
     if (validChoice) {
-      const group = relevant[0];
       if (!group || !group.source_warehouse || !group.source_cutoff) assessed.blockers.push('Tracking Reference warehouse or cutoff is unproven');
       else if (group.source_warehouse !== detail.warehouse_name || group.source_cutoff !== detail.snapshot_at.slice(0, 10)) assessed.blockers.push('Tracking Reference warehouse or cutoff conflicts with Snapshot');
       if (group?.source_unit && group.source_unit !== line.unit) assessed.blockers.push('Tracking Reference unit conflicts with Snapshot');
@@ -834,6 +841,37 @@ export async function getStockCountReconciliationReport(db: D1Database, sessionI
   };
 }
 
+export interface StockOpnameFormContent {
+  companyName: string;
+  sessionDate: string;
+  filename: string;
+  rows: StokOpnameFormRow[];
+  brands: Array<{ itemCode: string; brand: string }>;
+}
+
+/**
+ * The Stok Opname Form rows for a pinned verified revision, built here from the
+ * final result so the browser never supplies them.
+ */
+export async function getStockCountOpnameFormContent(db: D1Database, sessionId: number, revision: number, snapshotNonce: string): Promise<StockOpnameFormContent> {
+  const snapshot = await readStockCountExportReadiness(db, sessionId);
+  if (snapshot.detail.status !== 'verified' || snapshot.detail.verified_revision !== revision || snapshot.revision !== revision || snapshot.snapshot_nonce !== snapshotNonce) {
+    throw new DomainError(409, 'Stok Opname Form is unavailable or the verified snapshot changed; refresh and review it');
+  }
+  const previous = await readPreviousResults(db, sessionId);
+  const company = await db.prepare(`SELECT company_name FROM stock_count_sessions WHERE id = ?`).bind(sessionId).first<{ company_name: string | null }>();
+  // A conflicting brand is stored blank: leave it out so the VLOOKUP falls back to blank.
+  const brands = Object.entries(previous?.brands ?? {}).filter(([, brand]) => brand.trim()).map(([itemCode, brand]) => ({ itemCode, brand })).sort((left, right) => left.itemCode.localeCompare(right.itemCode));
+  return {
+    // Mapped Snapshot imports carry no company name: the heading then names the warehouse.
+    companyName: company?.company_name?.trim() || snapshot.detail.warehouse_name,
+    sessionDate: snapshot.detail.snapshot_at.slice(0, 10),
+    filename: `stok-opname-${sessionId}-revision-${revision}.xlsx`,
+    rows: buildStokOpnameFormRows(snapshot.detail.lines, snapshot.lines),
+    brands,
+  };
+}
+
 function replacementSource(lines: StockCountLine[]): string | null {
   const accepted = lines.filter(line => line.accepted_result);
   if (!accepted.length) return null;
@@ -847,7 +885,7 @@ export async function listStockCountExportHistory(db: D1Database, sessionId: num
 }
 
 /** Call only after generating and validating the output from the pinned verified snapshot. */
-export async function recordVerifiedStockOutput(db: D1Database, sessionId: number, revision: number, snapshotNonce: string, actor: string, outputType: 'accurate_import' | 'reconciliation_report') {
+export async function recordVerifiedStockOutput(db: D1Database, sessionId: number, revision: number, snapshotNonce: string, actor: string, outputType: 'accurate_import' | 'reconciliation_report' | 'stok_opname_form') {
   const result = await db.prepare(`INSERT INTO stock_count_export_history (session_id, revision, output_type, actor)
     SELECT id, revision, ?, ? FROM stock_count_sessions
     WHERE id = ? AND workflow_status = 'verified' AND revision = ? AND verified_revision = ? AND mutation_nonce = ?`)

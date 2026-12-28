@@ -192,6 +192,8 @@ export interface WarehouseImportMetadata {
   warehouse_name: string;
   snapshot_at: string;
   source_filename: string;
+  /** From the native Accurate report heading; absent for mapped imports. */
+  company_name?: string;
 }
 
 export type StockExportRow = [

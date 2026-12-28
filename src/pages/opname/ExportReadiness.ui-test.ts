@@ -10,23 +10,26 @@ const state = vi.hoisted(() => ({
   preview: vi.fn(),
   replace: vi.fn(),
   parse: vi.fn(),
+  issue: vi.fn(),
+  build: vi.fn(),
+  locale: 'en',
 }));
 
-vi.mock('~/i18n', () => ({ useI18n: () => ({ t: (key: string, params?: Record<string, unknown>) => params ? `${key} ${JSON.stringify(params)}` : key, locale: () => 'en' }) }));
+vi.mock('~/i18n', () => ({ useI18n: () => ({ t: (key: string, params?: Record<string, unknown>) => params ? `${key} ${JSON.stringify(params)}` : key, locale: () => state.locale }) }));
 vi.mock('~/lib/stock-functions', () => ({
   getStockExportReadiness: state.readiness,
   getStockExportHistory: state.exportHistory,
   getStockSessionReplacementHistory: state.replacementHistory,
   previewStockSessionReplacement: state.preview,
   replaceStockSessionFromForm: state.replace,
-  issueStockOpnameForm: vi.fn(),
+  issueStockOpnameForm: state.issue,
   getStockExportRows: vi.fn(),
   getStockReconciliationReport: vi.fn(),
   recordStockExport: vi.fn(),
   recordStockReconciliationReport: vi.fn(),
   setStockReferenceReuse: vi.fn(),
 }));
-vi.mock('~/lib/opname-form', () => ({ parseStokOpnameFormWorkbook: state.parse, buildStokOpnameFormWorkbookBlob: vi.fn() }));
+vi.mock('~/lib/opname-form', () => ({ parseStokOpnameFormWorkbook: state.parse, buildStokOpnameFormWorkbookBlob: state.build }));
 
 import { ExportReadiness } from './ExportReadiness';
 
@@ -63,6 +66,9 @@ beforeEach(() => {
   state.preview.mockReset().mockResolvedValue({ ok: true, data: preview });
   state.replace.mockReset().mockResolvedValue({ ok: true, data: { ...preview, toRevision: 4 } });
   state.parse.mockReset().mockResolvedValue(form);
+  state.issue.mockReset();
+  state.build.mockReset().mockResolvedValue(new Blob(['x']));
+  state.locale = 'en';
 });
 afterEach(() => cleanup());
 
@@ -120,5 +126,76 @@ describe('Session Replacement dialog', () => {
     await upload();
     await waitFor(() => expect(screen.getByText('localCount.replaceUnreadable {"message":"Identity sheet is incomplete"}')).toBeInTheDocument());
     expect(state.preview).not.toHaveBeenCalled();
+  });
+});
+
+describe('Stok Opname Form download', () => {
+  it('renders the rows the server built for the pinned revision', async () => {
+    const issued = { ...form, filename: 'stok-opname-7-revision-3.xlsx', brands: [{ itemCode: '001', brand: 'Merek A' }], rows: [{ no: 1, itemName: 'Item', itemCode: '001', quantity: '10', unit: 'pcs', physicalQty: '10', status: 'SESUAI', keterangan: '3 dari PT. A' }] };
+    state.issue.mockResolvedValue({ ok: true, data: issued });
+    const createObjectURL = vi.fn(() => 'blob:form');
+    Object.assign(URL, { createObjectURL, revokeObjectURL: vi.fn() });
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    mount({ canExport: true, canReplace: false, canReadReadiness: true });
+    const button = await waitFor(() => screen.getByText('localCount.downloadStockOpnameForm').closest('button')!);
+    fireEvent.click(button);
+    await waitFor(() => expect(state.build).toHaveBeenCalledWith(issued));
+    expect(state.issue).toHaveBeenCalledWith(7, 3, 'nonce-3');
+    expect(click).toHaveBeenCalled();
+    await waitFor(() => expect(state.exportHistory).toHaveBeenCalledTimes(2));
+    click.mockRestore();
+  });
+
+  it('shows a stale-form rejection and builds nothing', async () => {
+    state.issue.mockResolvedValue({ ok: false, status: 409, message: 'Stok Opname Form is unavailable or the verified snapshot changed; refresh and review it' });
+    mount({ canExport: true, canReplace: false, canReadReadiness: true });
+    const button = await waitFor(() => screen.getByText('localCount.downloadStockOpnameForm').closest('button')!);
+    fireEvent.click(button);
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('verified snapshot changed'));
+    expect(state.build).not.toHaveBeenCalled();
+  });
+});
+
+describe('selected item review', () => {
+  const line = { id: 41, item_code: '001', item_name: 'Item', unit: 'pcs', tracking_type: 'lot', expected_qty: '10', counted_qty: '13', proposed_reconciled_qty: '11', variance: '1', tracking_entries: [], pending_issues: [], accepted_result: null };
+  const readiness = { revision: 3, verified_revision: 3, snapshot_nonce: 'nonce-3', ready: false, lines: [{
+    line_id: 41, item_code: '001', item_name: 'Item', reference_total: null, reference_confirmed: false, allocations: [], confirmed_by: null, confirmed_at: null,
+    blockers: ['Unresolved difference 1 pcs: check the count and pending movements or correct the Stok Opname Form', 'Check incoming identifier A against the physical count: IN-1'],
+    warnings: ['New identifier: A'],
+  }] };
+
+  it.each([
+    ['en', ['Unresolved difference 1 pcs: check the count and pending movements or correct the Stok Opname Form', 'Check incoming identifier A against the physical count: IN-1'], 'New identifier: A'],
+    ['id', ['Selisih 1 pcs belum diselesaikan: periksa hitungan dan pergerakan tertunda atau perbaiki Formulir Stok Opname', 'Periksa nomor masuk A terhadap hitungan fisik: IN-1'], 'Nomor baru: A'],
+  ])('shows blockers, warnings and remaining difference in %s', async (locale, blockers, warning) => {
+    state.locale = locale;
+    state.readiness.mockResolvedValue({ ok: true, data: readiness });
+    render(() => createComponent(ExportReadiness, {
+      session: session as never, lines: [line] as never, canWrite: false, canExport: true, canReplace: false, canReadReadiness: true,
+      onRefresh: vi.fn(async () => {}), selectedLineId: 41, onData: () => {}, itemTarget: document.body,
+    }));
+    for (const blocker of blockers) await waitFor(() => expect(screen.getByText(`localCount.readinessBlocker: ${blocker}`)).toBeInTheDocument());
+    expect(screen.getByText(warning)).toBeInTheDocument();
+    expect(screen.getByText(/localCount\.reconciledQuantity: 11/)).toBeInTheDocument();
+  });
+});
+
+describe('Tracking Reference suggestion', () => {
+  it('records a suggestion only when the lock owner chooses it', async () => {
+    const suggestion = { reference: 'SJ-1', direction: 'dispatch', entries: [{ identifier: 'B', quantity: '2', expiration_date: null }] };
+    state.readiness.mockResolvedValue({ ok: true, data: { revision: 3, verified_revision: null, snapshot_nonce: 'nonce-3', ready: false, lines: [{
+      line_id: 41, item_code: '001', item_name: 'Item', reference_total: '10', reference_confirmed: false, allocations: [], confirmed_by: null, confirmed_at: null,
+      blockers: ['Dispatch identifiers incomplete: SJ-1'], warnings: ['Suggested from the Tracking Reference: B × 2. Record these outgoing units on SJ-1 to confirm'], suggestions: [suggestion],
+    }] } });
+    const line = { id: 41, item_code: '001', item_name: 'Item', unit: 'pcs', tracking_type: 'lot', expected_qty: '10', counted_qty: '8', tracking_entries: [], pending_issues: [] };
+    const onApplySuggestion = vi.fn(async () => true);
+    render(() => createComponent(ExportReadiness, {
+      session: { ...session, status: 'active', verified_revision: null, is_lock_owner: true } as never, lines: [line] as never, canWrite: true, canExport: false, canReplace: false, canReadReadiness: true,
+      onRefresh: vi.fn(async () => {}), selectedLineId: 41, onData: () => {}, itemTarget: document.body, onApplySuggestion,
+    }));
+    const button = await waitFor(() => screen.getByText('localCount.applySuggestion {"reference":"SJ-1"}').closest('button')!);
+    expect(onApplySuggestion).not.toHaveBeenCalled();
+    fireEvent.click(button);
+    await waitFor(() => expect(onApplySuggestion).toHaveBeenCalledWith(line, suggestion));
   });
 });

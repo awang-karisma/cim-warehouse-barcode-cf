@@ -12,7 +12,7 @@ import { referenceMessage } from '~/lib/native-reference-message';
 export interface ExcelImportReview {
   fileName: string;
   rowCount: number;
-  commitStock(): Promise<{ rows: Blob; rowCount: number }>;
+  commitStock(): Promise<{ rows: Blob; rowCount: number; companyName?: string }>;
   commitBarcode(owner: string, mode: 'append' | 'replace', expectedRevision: number): Promise<number>;
 }
 

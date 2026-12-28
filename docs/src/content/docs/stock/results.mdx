@@ -1,6 +1,6 @@
 ---
 title: "Tracking & export"
-description: "Record tracking and dispatches, verify the session and download the correct workbook."
+description: "Record tracking, pending dispatches and receipts, verify the session and download the correct workbook."
 ---
 
 import Screenshot from '../../../components/Screenshot.astro';
@@ -21,9 +21,14 @@ Choose **Save identifiers** to save the lot or serial numbers. If you cannot ide
   caption="Record each lot or serial number with its quantity, then choose Save identifiers."
 />
 
-## Record Pending Dispatches
+## Record Pending Dispatches and Pending Receipts
 
-Record goods that have physically left on a Delivery Receipt but have not been posted in Accurate. You can record a dispatch for any item, even before counting it. Enter the receipt reference, recipient and quantity; notes, Lot or Serial Numbers and expiration dates are optional. If the goods left after counting, correct the Physical Quantity first to avoid counting them twice.
+Record each real transaction that is not yet posted in Accurate in the **Pending Dispatches** panel, and choose its **Direction**:
+
+- **Dispatch**: goods that have physically left on a Delivery Receipt. You can record a dispatch for any item, even before counting it. Enter the receipt reference, recipient and quantity. If the goods left after counting, correct the Physical Quantity first to avoid counting them twice.
+- **Receipt**: goods that have physically arrived but are not yet posted as incoming stock. Enter the reference, sender, arrival date and a positive quantity; the item shows its negative effect on the result. A receipt can never exceed the Physical Quantity or stand in for a missing count.
+
+Notes, Lot or Serial Numbers and expiration dates are optional for both. A movement is never a balancing entry: post it in Accurate after the Stock Opname has been processed. The Physical Quantity you counted is kept unchanged.
 
 <Screenshot
   id="opname-pending-dispatches"
@@ -31,7 +36,18 @@ Record goods that have physically left on a Delivery Receipt but have not been p
   caption="Each Pending Dispatch records one Delivery Receipt. Choose Save dispatches when done."
 />
 
-The proposed Reconciled Quantity adds dispatches to the Physical Quantity. Verification accepts the receipts as part of the session. Accurate Import is blocked if any required identifier allocation is unresolved; use the [Tracking Reference](../sessions/#export-stock-and-tracking-references-from-accurate-online) to investigate. Never substitute a dash for an unknown identifier or set a tracked item to None just to export it.
+The proposed Reconciled Quantity is the Physical Quantity plus Pending Dispatches minus Pending Receipts, compared with the Snapshot. The selected item shows the physical difference and the remaining variance:
+
+| Snapshot | Physical | Receipt | Dispatch | Reconciled | Remaining variance |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 10 | 13 | 3 | 0 | 10 | 0 |
+| 10 | 13 | 2 | 0 | 11 | +1 |
+| 10 | 8 | 0 | 2 | 10 | 0 |
+| 10 | 8 | 0 | 1 | 9 | −1 |
+
+A remaining variance blocks only **Accurate Import**; verification and the other downloads stay available. Verification accepts the movements as part of the session, and they stay attached to the item through submission, verification and a return to counting.
+
+For tracked items, outgoing units are added to the result and incoming units are taken away from the counted Lots or serials. When every counted unit is one Lot, a receipt is taken from that Lot automatically. When a matching Tracking Reference explains the missing units in only one way, the item suggests them: for example, with a reference of A × 6 and B × 4, a count of A × 6 and B × 2 and a dispatch of 2, it suggests B × 2. Choose **Record suggested units** to record them on the movement; nothing changes until you do. If the reference allows more than one answer, record the Lots or serials yourself. Previous Results are never used as evidence. Accurate Import is blocked if any required identifier allocation is unresolved; use the [Tracking Reference](../sessions/#export-stock-and-tracking-references-from-accurate-online) to investigate. Never substitute a dash for an unknown identifier or set a tracked item to None just to export it.
 
 ## Submit, verify and export
 
@@ -43,7 +59,7 @@ The proposed Reconciled Quantity adds dispatches to the Physical Quantity. Verif
      caption="Needs Review lists the items to inspect before submitting or verifying."
    />
 
-2. Select **Submit for review** while holding the Counting Lock and with **Import & Count** permission. Submission freezes physical counts, tracking entries and dispatch records.
+2. Select **Submit for review** while holding the Counting Lock and with **Import & Count** permission. Submission freezes physical counts, tracking entries and pending movement records.
 3. A reviewer checks the session and chooses **Verify session** to accept the reviewed differences as a whole. Legitimate shortages and surpluses remain visible. A contributor needs **Self Approve** to verify their own work; otherwise another reviewer must verify it.
 4. Choose **Return for correction** to release the lock for another operator, or **Return and edit** when you also have **Import & Count** and want to acquire the released lock yourself. Editing a Verified session invalidates its previous verification.
 
@@ -103,9 +119,15 @@ For Serial items, the app allows native export only for a positive, unchanged se
 
 ## Stok Opname Form and Session Replacement
 
-After verification, **Download Stock Opname Form** creates the human-readable workbook used by warehouse staff. It keeps one row per item with `Kuantitas`, `Fisik`, status, Lot or serial entries, Expired Date, short movement notes and operator notes. The form remains available even when **Accurate Import** is blocked by an unresolved difference. Downloading it requires **Export**.
+After verification, **Download Stock Opname Form** creates the human-readable workbook used by warehouse staff. It keeps one row per item with `Kuantitas` from the Snapshot, `Fisik`, status, Lot or serial entries, Expired Date, short movement notes and operator notes. The form remains available even when **Accurate Import** is blocked by an unresolved difference. Downloading it requires **Export**, and each download is listed in the generated output history. The heading shows the company name from a native Accurate Snapshot report, or the warehouse name when the Snapshot was imported by column mapping, followed by the session date.
 
-The optional **Previous Results** import in Track & Dispatch reads an earlier Stock Opname Form or Accurate workbook and suggests only Lot, Serial and Expired Date values matched by `Kode Barang`. It never imports previous quantities or treats them as current stock.
+- When pending movements fully explain the difference, `Fisik` shows the Snapshot quantity and the status is `SESUAI`. With a Snapshot of 10, a physical count of 13 and a Pending Receipt of 3, `Fisik` is 10 and a Lot counted as `A (13)` is written as `A (10)`.
+- When the difference is only partly explained, `Fisik` keeps the physical count, the status is `TIDAK SESUAI`, and `Keterangan` ends with the remaining difference, such as `Selisih +1 PCS`. A missing count leaves `Fisik` and the status blank.
+- `Keterangan` has one line per movement, such as `3 dari PT. A` or `2 dikirim ke Puskesmas A`, followed by any tracking problem. Operator notes go in `Catatan`.
+- Lots are written as `lot1 (2);lot2 (3)` with one `Expired Date` position per Lot, such as `2027-01-31 (2);- (3)`. Here a dash means an unknown date. Serial numbers have no counts.
+- If the Previous Results import included a `Merek Barang` list, the form adds a protected `Merek Barang` sheet and fills `Merk Barang` by item code; otherwise the brand stays blank.
+
+The optional **Previous Results** import in Track & Dispatch reads an earlier Stock Opname Form or Accurate workbook and suggests only Lot, Serial and Expired Date values matched by `Kode Barang`. It never imports previous quantities or treats them as current stock. In an Accurate workbook you can also map `No. Seri/Produksi Aktif` and `Merupakan No. Produksi`: rows marked as not tracked offer no suggestions, and the flags never change the item's Tracking Type in this session. The preview lists every problem on a row, and a conflicting brand leaves only the brand blank.
 
 When staff correct a verified result in Excel, an operator with **Replace Session Result** can make the edited form the final result without returning the session to counting. This permission is separate from **Export** and no role has it automatically.
 

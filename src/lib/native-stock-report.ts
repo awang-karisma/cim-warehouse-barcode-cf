@@ -10,6 +10,11 @@ export interface NativeSnapshotRow extends MappedStockRow {
 const text = (value: unknown) => cellText(value as Parameters<typeof cellText>[0]).trim();
 const months: Record<string, string> = { jan: '01', feb: '02', mar: '03', apr: '04', mei: '05', may: '05', jun: '06', jul: '07', agu: '08', ags: '08', aug: '08', sep: '09', okt: '10', oct: '10', nov: '11', des: '12', dec: '12' };
 
+/** The company name Accurate prints in the first row of a native report, if any. */
+export function nativeCompanyName(sheet: ExcelSheet): string | null {
+  return (sheet.rows[0] ?? []).map(text).find(Boolean) ?? null;
+}
+
 export function nativeCutoff(sheet: ExcelSheet): string {
   const heading = (sheet.rows[2] ?? []).map(text).find(Boolean) ?? '';
   const match = /^Per Tgl\.\s+(\d{1,2})\s+([A-Za-z]+)\s+(\d{4})$/i.exec(heading);

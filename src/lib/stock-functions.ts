@@ -29,6 +29,8 @@ import {
   getStockCountSessionDetail,
   getStockCountReferenceReview,
   getStockCountExportReadiness,
+  getStockCountOpnameFormContent,
+  recordVerifiedStockOutput,
   listStockCountExportHistory,
   recordStockCountExport,
   recordStockCountReconciliationReport,
@@ -185,15 +187,20 @@ export async function importPreviousResults(id: number, token: string, nonce: st
     return true;
   });
 }
-export async function issueStockOpnameForm(id: number, rows: SessionReplacementFormRow[]) {
+/** Issue a Stok Opname Form: the server builds its rows, signs its identity and records the download. */
+export async function issueStockOpnameForm(id: number, revision: number, snapshotNonce: string) {
   'use server';
   return executeAuthorizedCall('issueStockOpnameForm', { mutation: true }, async ({ bindings, user }) => {
     const sessionId = requirePositiveInt(id, 'id');
+    const pinnedRevision = requirePositiveInt(revision, 'revision', 409);
+    const nonce = requireString(snapshotNonce, 'snapshotNonce', 409);
     await requireVisibleSession(bindings.DB, sessionId, user, 'opname:export');
     if (!bindings.JWT_SECRET) throw new DomainError(503, 'Replacement signing is not configured');
-    return issueSessionReplacement(bindings.DB, bindings.JWT_SECRET, sessionId, user.email, rows);
+    const content = await getStockCountOpnameFormContent(bindings.DB, sessionId, pinnedRevision, nonce);
+    const issued = await issueSessionReplacement(bindings.DB, bindings.JWT_SECRET, sessionId, user.email, { revision: pinnedRevision, nonce });
+    await recordVerifiedStockOutput(bindings.DB, sessionId, pinnedRevision, nonce, user.email, 'stok_opname_form');
+    return { ...content, identity: issued.identity };
   });
-
 }
 /** The form arrives from the browser: check its shape before the service validates content. */
 function requireReplacementForm(form: unknown): { identity: SessionReplacementIdentity; rows: SessionReplacementFormRow[] } {

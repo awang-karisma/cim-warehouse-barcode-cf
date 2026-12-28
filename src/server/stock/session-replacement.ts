@@ -413,16 +413,19 @@ async function assertIssuance(db: D1Database, secret: string, session: SessionRo
   fail('Form identity is unsigned, stale, foreign or already used', 409);
 }
 
-/** Issue an identity for a form whose rows have already been validated by the workbook parser. */
+/**
+ * Issue a signed identity for a Stok Opname Form of the current verified
+ * revision. `expected` pins the revision and nonce the form rows were read at.
+ */
 export async function issueSessionReplacement(
-  db: D1Database, secret: string, sessionId: number, actor: string, rows: SessionReplacementFormRow[], sourceForm = 'Stok Opname Form',
+  db: D1Database, secret: string, sessionId: number, actor: string, expected?: { revision: number; nonce: string }, sourceForm = 'Stok Opname Form',
 ): Promise<SessionReplacementIssue> {
   const session = await getSession(db, sessionId); assertVerified(session);
   if (!actor.trim()) fail('Actor is required', 400);
+  if (expected && (expected.revision !== session.revision || expected.nonce !== session.mutation_nonce)) fail('Session changed while issuing the form', 409);
   const data = await getLines(db, sessionId);
   const original = canonicalOriginal(data.lines);
   const itemCodes = data.lines.map((line) => line.item_code);
-  void rows;
   const signature = await hmac(secret, identityPayload(sessionId, session.revision, session.mutation_nonce, original));
   const id = randomId();
   const issuedAt = new Date().toISOString();

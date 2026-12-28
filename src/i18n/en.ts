@@ -42,7 +42,7 @@ export const dict = {
     downloadReconciliationReport: 'Download Reconciliation Report', reportDoesNotClaimAccurate: 'This review workbook preserves the verified revision but does not claim that anything was imported or processed in Accurate.',
     exportDoesNotProcess: 'Generating a workbook does not import, save or process it in Accurate. Import and save it against the matching Hasil Stok Opname, run Proses Opname, check the result, then post outstanding deliveries. Use the Reconciliation Report to check expiration dates. Accurate Import does not update them.',
     exportReturnWarning: 'An Accurate Import workbook was generated for this revision. Check whether it was processed in Accurate; if so, reconcile changes there before using a replacement.',
-    generatedOutputs: 'Generated output history', accurateOutput: 'Accurate Import workbook', reportOutput: 'Reconciliation Report', outputRevision: 'Revision {{revision}}',
+    applySuggestion: 'Record suggested units on {{reference}}', generatedOutputs: 'Generated output history', accurateOutput: 'Accurate Import workbook', reportOutput: 'Reconciliation Report', formOutput: 'Stok Opname Form', outputRevision: 'Revision {{revision}}',
     downloadStockOpnameForm: 'Download Stock Opname Form',
     replaceFromForm: 'Replace from Form',
     replaceReading: 'Checking the form…',

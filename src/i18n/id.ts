@@ -41,7 +41,7 @@ export const dict: RawDictionary = {
     downloadReconciliationReport: 'Unduh Laporan Rekonsiliasi', reportDoesNotClaimAccurate: 'Buku kerja tinjauan ini mempertahankan revisi terverifikasi, tetapi tidak menyatakan bahwa apa pun telah diimpor atau diproses di Accurate.',
     exportDoesNotProcess: 'Pembuatan berkas tidak mengimpor, menyimpan, atau memprosesnya di Accurate. Impor dan simpan pada Hasil Stok Opname yang sesuai, jalankan Proses Opname, periksa hasilnya, lalu catat pengiriman tertunda. Periksa tanggal kedaluwarsa melalui Laporan Rekonsiliasi. Impor Accurate tidak memperbarui tanggal tersebut.',
     exportReturnWarning: 'Berkas Impor Accurate telah dibuat untuk revisi ini. Periksa apakah sudah diproses di Accurate; jika sudah, rekonsiliasi perubahan di sana sebelum menggunakan berkas pengganti.',
-    generatedOutputs: 'Riwayat berkas yang dibuat', accurateOutput: 'Berkas Impor Accurate', reportOutput: 'Laporan Rekonsiliasi', outputRevision: 'Revisi {{revision}}',
+    applySuggestion: 'Catat unit yang disarankan pada {{reference}}', generatedOutputs: 'Riwayat berkas yang dibuat', accurateOutput: 'Berkas Impor Accurate', reportOutput: 'Laporan Rekonsiliasi', formOutput: 'Formulir Stok Opname', outputRevision: 'Revisi {{revision}}',
     downloadStockOpnameForm: 'Unduh Formulir Stok Opname',
     replaceFromForm: 'Ganti dari Formulir',
     replaceReading: 'Memeriksa formulir…',

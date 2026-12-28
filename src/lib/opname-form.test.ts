@@ -89,7 +89,12 @@ describe('Stok Opname Form workbook', () => {
     const stylesXml = new TextDecoder().decode(files['xl/styles.xml'])
     expect(workbookXml).toContain('name="Identity"')
     expect(workbookXml).toContain('state="veryHidden"')
-    expect(sheetXml).toContain('<f>=IFERROR(VLOOKUP(C4,Lookup!$A:$B,2,FALSE),"")</f>')
+    expect(workbookXml).toContain('name="Merek Barang"')
+    expect(workbookXml).not.toContain('name="Lookup"')
+    expect(sheetXml).toContain(`<f>=IFERROR(VLOOKUP(C4,'Merek Barang'!$A:$B,2,FALSE),"")</f>`)
+    const lookupXml = new TextDecoder().decode(files['xl/worksheets/sheet2.xml'])
+    expect(lookupXml).toContain('<sheetProtection')
+    expect(Object.values(files).map((bytes) => new TextDecoder().decode(bytes)).join('')).toContain('Nama Merek Barang')
     expect(sheetXml).toContain('<sheetProtection sheet="1" objects="1" scenarios="1"/>')
     expect(sheetXml).toMatch(/r="G4"[^>]*s="\d+"/)
     expect(sheetXml).toMatch(/r="A4"[^>]*s="\d+"/)
@@ -107,6 +112,24 @@ describe('Stok Opname Form workbook', () => {
     expect(parsed.identity).toEqual(fixture.identity)
     expect(parsed.rows).toHaveLength(2)
     expect(parsed.rows[0]).toMatchObject({ itemCode: '0001', quantity: '5', physicalQty: '5', status: 'SESUAI', lot: 'lot1 (2);lot2 (3)' })
+  })
+
+  it('keeps real line breaks in Keterangan and wraps the cell', async () => {
+    const rows = [{ ...fixture.rows[0], keterangan: '2 dari PT A\nSelisih +1 PCS' }, fixture.rows[1]]
+    const blob = await buildStokOpnameFormWorkbookBlob({ ...fixture, rows })
+    const files = readZipEntries(new Uint8Array(await blob.arrayBuffer()))
+    const stylesXml = new TextDecoder().decode(files['xl/styles.xml'])
+    expect(stylesXml).toContain('wrapText="1"')
+    const parsed = await parseStokOpnameFormWorkbook(blob)
+    expect(parsed.rows[0].keterangan).toBe('2 dari PT A\nSelisih +1 PCS')
+    expect(parsed.rows[0].keterangan).not.toContain('\\n')
+  })
+
+  it('leaves brands blank without lookup data', async () => {
+    const blob = await buildStokOpnameFormWorkbookBlob({ ...fixture, brands: [] })
+    const files = readZipEntries(new Uint8Array(await blob.arrayBuffer()))
+    expect(new TextDecoder().decode(files['xl/workbook.xml'])).not.toContain('Merek Barang')
+    expect(new TextDecoder().decode(files['xl/worksheets/sheet1.xml'])).not.toContain('VLOOKUP')
   })
 
   it('rejects statuses other than SESUAI and invalid physical counts', () => {

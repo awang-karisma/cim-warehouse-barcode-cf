@@ -65,6 +65,9 @@ export const STOK_OPNAME_FORM_HEADERS = [
   'Catatan',
 ] as const
 
+/** Sheet holding the carried-forward brand lookup, as in the November workbook. */
+export const BRAND_SHEET = 'Merek Barang'
+
 const HEADER_ROW = 3
 const DATA_ROW = HEADER_ROW + 1
 
@@ -81,8 +84,8 @@ function stringCell(value: string | number | null | undefined): { value: string;
   return result === '' ? null : { value: result, type: String }
 }
 
-function editableCell(value: string | number | null | undefined): { value: string; type: StringConstructor; fontSize: number } {
-  return { value: value == null ? '' : String(value), type: String, fontSize: 11 }
+function editableCell(value: string | number | null | undefined, wrap = false): { value: string; type: StringConstructor; fontSize: number; wrap?: boolean } {
+  return { value: value == null ? '' : String(value), type: String, fontSize: 11, ...(wrap ? { wrap: true } : {}) }
 }
 function lockedCell(cell: Cell): Cell {
   if (!cell || typeof cell !== 'object' || cell instanceof Date) return cell
@@ -133,7 +136,7 @@ function buildMainRows(input: StokOpnameFormWorkbook): Row[] {
   for (const [index, row] of input.rows.entries()) {
     const excelRow = DATA_ROW + index
     const brand = hasLookup
-      ? formulaCell(`=IFERROR(VLOOKUP(C${excelRow},Lookup!$A:$B,2,FALSE),"")`)
+      ? formulaCell(`=IFERROR(VLOOKUP(C${excelRow},'${BRAND_SHEET}'!$A:$B,2,FALSE),"")`)
       : stringCell(row.brand)
     rows.push([
       lockedCell({ value: row.no ?? index + 1, type: Number }),
@@ -146,7 +149,7 @@ function buildMainRows(input: StokOpnameFormWorkbook): Row[] {
       editableCell(row.status),
       editableCell(row.expiredDate ?? row.expirationDate),
       editableCell(row.lot),
-      editableCell(row.keterangan ?? row.notes),
+      editableCell(row.keterangan ?? row.notes, true),
       editableCell(row.catatan ?? row.operatorNotes),
     ])
   }
@@ -162,7 +165,7 @@ export async function buildStokOpnameFormWorkbookBlob(input: StokOpnameFormWorkb
   ]
   if (input.brands?.length) {
     sheets.push({
-      sheet: 'Lookup',
+      sheet: BRAND_SHEET,
       data: [
         [{ value: 'Kode Barang', type: String }, { value: 'Nama Merek Barang', type: String }],
         ...input.brands.map((brand) => [stringCell(brand.itemCode), stringCell(brand.brand)]),

@@ -1,4 +1,4 @@
-import { parseNativeSnapshot, type NativeSnapshotRow } from './native-stock-report';
+import { nativeCompanyName, parseNativeSnapshot, type NativeSnapshotRow } from './native-stock-report';
 import { parseNativeTracking, type NativeTrackingReport } from './native-tracking-report';
 import { reviewNativeReference, type NativeReferenceComparison } from './native-report-review';
 import { barcodeExcelRows, type BarcodeQueueRow } from './barcode-queue-row';
@@ -22,7 +22,7 @@ export interface ExcelSessionResults {
   headers: { columns: { column: number; heading: string }[]; suggestions: ExcelMapping };
   review: { rowCount: number; preview: ExcelPreviewRow[]; reviewId: number };
   'native-review': { rowCount: number; rows: NativeSnapshotRow[]; comparisons: NativeReferenceComparison[]; warning: string | null; reviewId: number };
-  'commit-stock': { rows: Blob; rowCount: number };
+  'commit-stock': { rows: Blob; rowCount: number; companyName?: string };
   'commit-barcode': number;
 }
 
@@ -142,7 +142,8 @@ export class ExcelImportSession {
           lines.push(JSON.stringify({ kind: 'reference', source_filename: sourceFilename, item_code: report.itemCode ?? '', item_name: report.itemName, identity_source: identitySource, source_group_row: String(report.groupRow), source_warehouse: report.warehouse ?? '', source_cutoff: report.cutoff ?? '', source_unit: '' }) + '\n');
           for (const entry of report.entries) lines.push(JSON.stringify({ kind: 'reference_entry', identifier: entry.identifier, quantity: entry.quantity, expiration_date: entry.expirationDate ?? '', source_row: String(entry.row) }) + '\n');
         }
-        return { rows: new Blob(lines, { type: 'application/x-ndjson' }), rowCount: this.review.rows.length };
+        const companyName = nativeCompanyName(this.sheet);
+        return { rows: new Blob(lines, { type: 'application/x-ndjson' }), rowCount: this.review.rows.length, ...(companyName ? { companyName } : {}) };
       }
       case 'commit-barcode': {
         if (this.destination !== 'barcode' || !this.sheet || !this.review || this.review.id !== request.reviewId || !('mapping' in this.review)) throw new Error('Review is no longer current');

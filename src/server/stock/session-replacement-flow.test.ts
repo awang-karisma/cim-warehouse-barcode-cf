@@ -68,7 +68,7 @@ const MIGRATIONS = [
   '0001_initial_schema.sql', '0003_stock_catalog_unit.sql', '0004_stock_session_delete_permission.sql', '0005_stock_session_scopes.sql',
   '0007_stock_session_contributors.sql', '0008_stock_tracking_expiration.sql', '0009_native_snapshot_reference.sql', '0010_stock_dispatch_evidence.sql',
   '0011_stock_session_verification.sql', '0012_stock_reference_reuse.sql', '0013_stock_export_history.sql', '0015_previous_results.sql',
-  '0016_pending_movements.sql', '0017_session_replacement.sql', '0018_session_replacement_acceptance.sql',
+  '0016_pending_movements.sql', '0017_session_replacement.sql', '0018_session_replacement_acceptance.sql', '0019_stok_opname_form_history.sql', '0020_session_company_name.sql',
 ];
 
 beforeEach(() => {
@@ -102,7 +102,7 @@ const formRows = (): StokOpnameFormRow[] => [
 ];
 
 async function issue() {
-  const issued = await issueStockOpnameForm(1, formRows());
+  const issued = await issueStockOpnameForm(1, 1, 'nonce-1');
   if (!issued.ok) throw new Error(issued.message);
   return issued.data.identity;
 }
@@ -332,7 +332,7 @@ describe('Session Replacement races and permissions', () => {
     expect(await previewStockSessionReplacement(1, form)).toMatchObject({ ok: false, status: 404 });
 
     context.email = 'replacer@example.com';
-    expect(await issueStockOpnameForm(1, formRows())).toMatchObject({ ok: false, status: 403 });
+    expect(await issueStockOpnameForm(1, 1, 'nonce-1')).toMatchObject({ ok: false, status: 403 });
     const preview = await previewStockSessionReplacement(1, form);
     if (!preview.ok) throw new Error(preview.message);
     const replaced = await replaceStockSessionFromForm(1, form, { typedSessionId: '1', revision: 1, nonce: identity.snapshotNonce, rowsHash: preview.data.rowsHash });

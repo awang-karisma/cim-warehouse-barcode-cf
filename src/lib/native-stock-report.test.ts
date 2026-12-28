@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { describe, expect, it } from 'vitest';
 import { discoverColumns, readExcelSheet, workbookSheetNames } from './excel-import';
-import { parseNativeSnapshot } from './native-stock-report';
+import { nativeCompanyName, parseNativeSnapshot } from './native-stock-report';
 import { stockExcelRows } from './warehouse-xlsx-parse';
 
 async function sheet(name: string) {
@@ -43,5 +43,11 @@ describe('native Accurate Snapshot', () => {
   it('explains that the default report must be customized', async () => {
     const report = await sheet('warehouse-quantity');
     expect(() => parseNativeSnapshot(report, 'OMP-OPNAME-TEST-20261222', '2026-12-23')).toThrow(/customiz/i);
+  });
+
+  it('reads the company name from the first report row', async () => {
+    expect(nativeCompanyName(await sheet('warehouse-quantity'))).toBe('Test Company');
+    const rows = [[], ['Kuantitas Barang per Gudang']];
+    expect(nativeCompanyName({ name: 'Sheet1', rows, formulas: new Set<string>(), nonText: new Set<string>(), rowExtent: rows.length })).toBeNull();
   });
 });
