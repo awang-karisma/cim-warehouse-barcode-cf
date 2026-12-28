@@ -200,9 +200,9 @@ export function CameraScanDialog(props: CameraScanDialogProps) {
             </div>
           }>
             <div aria-hidden="true" class="pointer-events-none absolute flex size-[min(100cqw,100cqh)] flex-col justify-between p-2 text-white drop-shadow-[0_1px_2px_black]">
-              <div class="flex justify-between"><span class="size-6 border-t-2 border-l-2" /><span class="size-6 border-t-2 border-r-2" /></div>
+              <div class="flex justify-between"><span class="size-6 border-t-2 border-l-2 border-white" /><span class="size-6 border-t-2 border-r-2 border-white" /></div>
               <Show when={state() === 'scanning'}><span class="h-0.5 bg-white shadow-sm" /></Show>
-              <div class="flex justify-between"><span class="size-6 border-b-2 border-l-2" /><span class="size-6 border-b-2 border-r-2" /></div>
+              <div class="flex justify-between"><span class="size-6 border-b-2 border-l-2 border-white" /><span class="size-6 border-b-2 border-r-2 border-white" /></div>
             </div>
           </Show>
         </div>

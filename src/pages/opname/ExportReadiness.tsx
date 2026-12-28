@@ -173,7 +173,7 @@ export const ExportReadiness: Component<{ session: StockCountSessionHeader; line
       <Show when={props.canExport && props.session.status === 'verified'}>
         <p class="text-sm text-muted-foreground">{t('localCount.exportDoesNotProcess')}</p>
         <div class="flex flex-wrap gap-2">
-          <Show when={props.canReplace}><label class="inline-flex cursor-pointer items-center rounded-md border px-3 py-2 text-sm"><span>{locale() === 'id' ? 'Ganti dari Formulir' : 'Replace from Form'}</span><input class="sr-only" type="file" accept=".xlsx" disabled={busy()} onChange={(event) => { const file = event.currentTarget.files?.[0]; event.currentTarget.value = ''; void replaceFromForm(file); }} /></label></Show>
+          <Show when={props.canReplace}><label class="inline-flex h-9 cursor-pointer items-center rounded-md border border-input px-3 text-xs font-medium transition-colors hover:bg-accent hover:text-accent-foreground focus-within:ring-2 focus-within:ring-ring"><span>{locale() === 'id' ? 'Ganti dari Formulir' : 'Replace from Form'}</span><input class="sr-only" type="file" accept=".xlsx" disabled={busy()} onChange={(event) => { const file = event.currentTarget.files?.[0]; event.currentTarget.value = ''; void replaceFromForm(file); }} /></label></Show>
           <Button type="button" variant="outline" size="sm" disabled={busy()} onClick={() => void downloadForm()}>{locale() === 'id' ? 'Unduh Formulir Stok Opname' : 'Download Stock Opname Form'}</Button>
           <Button type="button" size="sm" disabled={busy() || !value().ready || value().revision !== props.session.revision || value().verified_revision !== props.session.revision} onClick={() => void download()}>{t('localCount.downloadAccurate')}</Button>
           <Button type="button" variant="outline" size="sm" disabled={busy() || value().revision !== props.session.revision || value().verified_revision !== props.session.revision} onClick={() => void downloadReport()}>{t('localCount.downloadReconciliationReport')}</Button>
@@ -190,15 +190,15 @@ export const ExportReadiness: Component<{ session: StockCountSessionHeader; line
         <Button type="button" variant="outline" size="sm" disabled={busy()} onClick={() => void props.onRefresh().catch(error => setError(error instanceof Error ? error.message : t('localCount.requestFailed')))}>{t('localCount.refreshReadiness')}</Button>
       </Show>
       <Show when={value().lines.find(item => item.line_id === (props.selectedLineId ?? value().lines[0]?.line_id))}>{item => <Portal mount={props.itemTarget ?? document.body}>
-        {(() => { const line = () => props.lines.find(candidate => candidate.id === item().line_id); return <div class="space-y-1 border-t pt-3 text-sm">
-          <p class="font-medium">{item().item_code} · {item().item_name}</p>
+        {(() => { const line = () => props.lines.find(candidate => candidate.id === item().line_id); return <div class="space-y-1.5 rounded-lg border border-border bg-card p-3.5 text-xs text-muted-foreground">
+          <p class="font-semibold text-foreground"><span class="font-mono">{item().item_code}</span> · {item().item_name}</p>
           <p class="tabular-nums">{t('excelImport.expectedQty')}: {line()?.expected_qty ?? '—'} · {t('nativeImport.comparison')}: {item().reference_total ?? t('nativeImport.missing')} · {t('localCount.reconciledQuantity')}: {line()?.proposed_reconciled_qty ?? '—'}</p>
-          <For each={item().blockers}>{text => <p>{t('localCount.readinessBlocker')}: {issue(text)}</p>}</For>
-          <For each={item().warnings}>{text => <p>{issue(text)}</p>}</For>
+          <For each={item().blockers}>{text => <p class="text-red-700 dark:text-red-300">{t('localCount.readinessBlocker')}: {issue(text)}</p>}</For>
+          <For each={item().warnings}>{text => <p class="text-amber-700 dark:text-amber-300">{issue(text)}</p>}</For>
           <Show when={item().reference_confirmed}><p>{t('localCount.referenceConfirmed', { user: item().confirmed_by ?? '', unit: line()?.unit ?? '' })}</p></Show>
-          <For each={item().allocations}>{allocation => <p class="tabular-nums">{allocation.identifier} · {allocation.quantity} · {allocation.provenance === 'actual' ? t('localCount.actualAllocation') : t('localCount.referenceAllocation')}</p>}</For>
+          <For each={item().allocations}>{allocation => <p class="tabular-nums"><span class="font-mono text-foreground">{allocation.identifier}</span> · {allocation.quantity} · {allocation.provenance === 'actual' ? t('localCount.actualAllocation') : t('localCount.referenceAllocation')}</p>}</For>
           <Show when={props.canWrite && props.session.status === 'active' && props.session.is_lock_owner && line() && (line()!.tracking_type === 'lot' || line()!.tracking_type === 'serial')}>
-            <Button type="button" variant="outline" size="sm" disabled={busy() || value().snapshot_nonce !== props.session.snapshot_nonce} onClick={() => void choose(line()!, !item().reference_confirmed)}>{item().reference_confirmed ? t('localCount.removeReferenceConfirmation') : t('localCount.confirmReferenceUnit', { unit: line()!.unit })}</Button>
+            <Button type="button" variant="outline" size="sm" class="mt-1 h-8 text-xs" disabled={busy() || value().snapshot_nonce !== props.session.snapshot_nonce} onClick={() => void choose(line()!, !item().reference_confirmed)}>{item().reference_confirmed ? t('localCount.removeReferenceConfirmation') : t('localCount.confirmReferenceUnit', { unit: line()!.unit })}</Button>
           </Show>
         </div>; })()}
       </Portal>}</Show>

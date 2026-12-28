@@ -37,13 +37,6 @@
   --radius-md: calc(var(--radius) - 2px);
   --radius-lg: var(--radius);
   --radius-xl: calc(var(--radius) + 4px);
-
-  /* Semantic status palette */
-  --color-status-selesai: var(--status-selesai);
-  --color-status-proses: var(--status-proses);
-  --color-status-pending: var(--status-pending);
-  --color-status-batal: var(--status-batal);
-  --color-status-belum-selesai: var(--status-belum-selesai);
 }
 :root {
   --background: 0 0% 100%;
@@ -75,12 +68,6 @@
   --sidebar-accent-foreground: 240 5.9% 10%;
   --sidebar-border: 220 13% 91%;
   --sidebar-ring: 217.2 91.2% 59.8%;
-
-  --status-selesai: #10b981;
-  --status-proses: #f59e0b;
-  --status-pending: #a855f7;
-  --status-batal: #ef4444;
-  --status-belum-selesai: #eab308;
 }
 .dark,
 [data-kb-theme="dark"] {
@@ -112,12 +99,18 @@
   --sidebar-accent-foreground: 240 4.8% 95.9%;
   --sidebar-border: 240 3.7% 15.9%;
   --sidebar-ring: 217.2 91.2% 59.8%;
+}
 
-  --status-selesai: #34d399;
-  --status-proses: #fbbf24;
-  --status-pending: #c084fc;
-  --status-batal: #f87171;
-  --status-belum-selesai: #facc15;
+/* Tailwind v4 borders default to currentColor; keep v3's token default so a bare
+   `border` or `divide-*` draws the Subtle Rule. */
+@layer base {
+  *,
+  ::after,
+  ::before,
+  ::backdrop,
+  ::file-selector-button {
+    border-color: var(--color-border, currentColor);
+  }
 }
 
 body {
