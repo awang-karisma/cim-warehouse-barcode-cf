@@ -153,5 +153,17 @@ A USB printer at a Print Station that prints labels from a Label Roll.
 **Label Roll**:
 Roll media with one or more labels side by side; A4 sticker sheets are not Label Rolls.
 
+**Test Print**:
+A print made from a Print Preset without any Print Queue items, to check the Print Preset against real Media before printing labels.
+_Avoid_: Calibration print, sample print
+
+**Layout Test**:
+A **Test Print** that fills every Slot with the Label Layout using fixed sample text and a sample barcode.
+_Avoid_: Dummy print, mock print
+
+**Alignment Test**:
+A **Test Print** that marks only the corners of every Slot, to show whether the Slots land on the physical labels of the Media.
+_Avoid_: Margin test, corner test
+
 **Media Tracking**:
 How the Label Printer finds the start of each label row on a Label Roll: continuous, gap or black mark. It is part of a Print Preset.
