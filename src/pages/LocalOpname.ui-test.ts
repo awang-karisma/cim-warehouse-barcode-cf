@@ -601,7 +601,7 @@ describe('optional tracking during counting', () => {
       session: { id: 1, status: 'active', is_lock_owner: true, blind_mode: false },
       lines: [{ id: 1, item_code: 'ITEM', item_name: 'Item', unit: 'pcs', tracking_type: 'lot', counted_qty: null, expected_qty: '5', variance: null, tracking_entries: [], pending_issues: [] }],
       canWrite: true, canReview: false, canTakeOver: false, canPrint: false,
-      scanQueue: [], scanStopped: false, events: [], onSubmitScan: scan, onRecordTracking: record,
+      scanQueue: [], scanStopped: false, events: [], onSubmitScans: scan, onRecordTracking: record,
     };
     render(() => createComponent(CountingStep as never, props as never));
     fireEvent.click(screen.getByText('localCount.captureTracking'));
@@ -615,7 +615,7 @@ describe('optional tracking during counting', () => {
     fireEvent.input(screen.getByPlaceholderText('localCount.scan'), { target: { value: 'ITEM' } });
     await waitFor(() => expect(screen.getByText('localCount.count')).toBeEnabled());
     fireEvent.click(screen.getByText('localCount.count'));
-    expect(scan).toHaveBeenCalledWith('ITEM', '1');
+    expect(scan).toHaveBeenCalledWith([{ code: 'ITEM', qty: '1' }]);
   });
 
   it('shows missing applicable expiration as an issue on a fully identified item', async () => {
