@@ -163,7 +163,8 @@ export const PrintPreview: Component = () => {
   const totalSheets = () => geometryValid() && Number.isSafeInteger(totalSlots()) && totalSlots() > 0 ? Math.ceil(totalSlots() / grid().labelsPerSheet) : 0;
   const batchSize = () => geometryValid() && grid().labelsPerSheet <= 500 ? Math.floor(500 / grid().labelsPerSheet) : 0;
   const [rangeInput, setRangeInput] = createSignal(() => {
-    ws.queueSummary()?.revision;
+    // Reset the range to the first batch whenever the queue revision changes.
+    void ws.queueSummary()?.revision;
     return { first: '1', last: String(Math.max(1, Math.min(totalSheets(), batchSize()))) };
   });
   const first = () => rangeInput().first;

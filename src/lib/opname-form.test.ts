@@ -3,7 +3,6 @@ import { describe, expect, it } from 'vitest'
 import {
   buildStokOpnameFormWorkbookBlob,
   parseStokOpnameFormWorkbook,
-  STOK_OPNAME_FORM_HEADERS,
   validateCorrectionRows,
   type StokOpnameFormWorkbook,
 } from './opname-form'

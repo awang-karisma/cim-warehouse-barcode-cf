@@ -30,7 +30,6 @@ import { unwrapWarehouseResult } from '~/lib/warehouse-result';
 import type {
   BarcodePresetSettings,
   LabelElement,
-  LabelElementType,
   LabelLayout,
   PageDesign,
   PresetConfig,

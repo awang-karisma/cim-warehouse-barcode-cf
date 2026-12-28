@@ -534,11 +534,14 @@ export const RoleManagement: Component = () => {
                             return (
                               <TableRow
                                 data-role-name={role.name}
-                                class={`cursor-pointer transition-colors ${
-                                  isSelected()
-                                    ? 'bg-primary/10 hover:bg-primary/15 font-medium'
-                                    : 'hover:bg-muted/50'
-                                }`}
+                                class={[
+                                  'cursor-pointer transition-colors',
+                                  {
+                                    'bg-primary/10 hover:bg-primary/15 font-medium':
+                                      isSelected(),
+                                    'hover:bg-muted/50': !isSelected(),
+                                  },
+                                ]}
                                 onClick={() => setSelectedRoleId(role.id)}
                               >
                                 <TableCell class="py-3">

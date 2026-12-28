@@ -8,7 +8,7 @@ import {
   type Component,
 } from 'solid-js';
 import * as api from '~/api';
-import { ExcelColumnImporter } from '~/components/ExcelColumnImporter';
+import { ExcelColumnImporter, type ExcelImportReview } from '~/components/ExcelColumnImporter';
 import { CloudQueuePanel } from '~/components/barcode/CloudQueuePanel';
 import { DataTable } from '~/components/DataTable';
 import {
@@ -112,6 +112,31 @@ export const QueueTab: Component<QueueTabProps> = (props) => {
   let editing = false;
   let deferredRows: BarcodeQueueItem[] | undefined;
   const reportError = (error: unknown) => setQueueNotice({ error: true, text: error instanceof Error ? error.message : t('barcode.queueStorageError') });
+  // Runs from the importer's commit button, not a tracked scope: every read is a
+  // point-in-time snapshot, so reading signals after an await is intended.
+  const commitImport = async (review: ExcelImportReview) => {
+    const base = importBase();
+    const current = ws.queueSummary();
+    const mode = importMode();
+    if (!base || !current || base.owner !== ws.queueOwner()) throw new Error(t('barcode.queueStorageError'));
+    try {
+      await ws.commitQueueImport(mode === 'replace' ? base.revision : current.revision, (owner, revision) => {
+        if (owner !== base.owner) throw new Error(t('barcode.queueStorageError'));
+        return review.commitBarcode(owner, mode, revision);
+      });
+      if (base.owner !== ws.queueOwner()) return;
+      if (mode === 'replace') setPage(1);
+      setShowImport(false);
+      setQueueNotice({ error: false, text: t('barcode.importedRows', { count: review.rowCount }) });
+    } catch (error) {
+      if (base.owner === ws.queueOwner()) {
+        const fresh = await ws.refreshQueue().catch(() => undefined);
+        if (fresh) setImportBase({ owner: base.owner, revision: fresh.revision, count: fresh.rowCount });
+        reportError(error);
+      }
+      throw error;
+    }
+  };
   const setEditing = (value: boolean) => {
     editing = value;
     if (!value && deferredRows) { setPageRows(deferredRows); deferredRows = undefined; }
@@ -465,29 +490,7 @@ export const QueueTab: Component<QueueTabProps> = (props) => {
               }} /> {t('barcode.replaceQueue')}</label>
             </fieldset>
             <Show when={importMode() === 'replace'}><p class="text-sm tabular-nums">{t('barcode.replaceWarning', { count: importBase()?.count ?? 0 })}</p></Show>
-            <ExcelColumnImporter destination="barcode" submitLabel={importMode() === 'replace' ? t('barcode.replaceQueue') : t('barcode.appendQueue')} disabled={!ws.queueReady() || ws.queueBusy()} onCommit={async (review) => {
-              const base = importBase();
-              const current = ws.queueSummary();
-              const mode = importMode();
-              if (!base || !current || base.owner !== ws.queueOwner()) throw new Error(t('barcode.queueStorageError'));
-              try {
-                await ws.commitQueueImport(mode === 'replace' ? base.revision : current.revision, (owner, revision) => {
-                  if (owner !== base.owner) throw new Error(t('barcode.queueStorageError'));
-                  return review.commitBarcode(owner, mode, revision);
-                });
-                if (base.owner !== ws.queueOwner()) return;
-                if (mode === 'replace') setPage(1);
-                setShowImport(false);
-                setQueueNotice({ error: false, text: t('barcode.importedRows', { count: review.rowCount }) });
-              } catch (error) {
-                if (base.owner === ws.queueOwner()) {
-                  const fresh = await ws.refreshQueue().catch(() => undefined);
-                  if (fresh) setImportBase({ owner: base.owner, revision: fresh.revision, count: fresh.rowCount });
-                  reportError(error);
-                }
-                throw error;
-              }
-            }} />
+            <ExcelColumnImporter destination="barcode" submitLabel={importMode() === 'replace' ? t('barcode.replaceQueue') : t('barcode.appendQueue')} disabled={!ws.queueReady() || ws.queueBusy()} onCommit={commitImport} />
           </div>
         </Show>
         <Show when={queueStats().totalCount > 0} fallback={<div class="bp-queue-empty">{t('barcode.emptyQueue')}</div>}>

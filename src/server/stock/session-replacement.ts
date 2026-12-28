@@ -131,9 +131,16 @@ function fail(message: string, status = 400, details?: Array<{ row?: number; cod
 function asText(value: unknown): string {
   return value === null || value === undefined ? '' : String(value).trim();
 }
+// NUL, tab, vertical tab, form feed and carriage return: spreadsheet apps can
+// treat a cell containing one of them as a formula or split it.
+const FORMULA_CONTROL_CODES = new Set([0x00, 0x09, 0x0b, 0x0c, 0x0d]);
 function isUnsafeFormula(value: unknown): boolean {
   const text = asText(value);
-  return /^[=+@]/.test(text) || /[\u0000\u0009\u000b\u000c\u000d]/.test(text);
+  if (/^[=+@]/.test(text)) return true;
+  for (let i = 0; i < text.length; i++) {
+    if (FORMULA_CONTROL_CODES.has(text.charCodeAt(i))) return true;
+  }
+  return false;
 }
 function code(value: unknown): string { return stockCodeKey(asText(value)); }
 function micros(value: unknown, label: string): bigint {

@@ -11,12 +11,22 @@ export interface BarcodeScanBarProps {
   addLabel?: string;
 }
 
+/** Drops C0 controls (U+0000–U+001F) and DEL (U+007F) that scanners append, such as CR, LF or GS. */
+function stripControlChars(text: string): string {
+  let out = '';
+  for (let i = 0; i < text.length; i++) {
+    const code = text.charCodeAt(i);
+    if (code > 0x1f && code !== 0x7f) out += text[i];
+  }
+  return out;
+}
+
 export function BarcodeScanBar(props: BarcodeScanBarProps) {
   const [value, setValue] = createSignal('');
   let inputEl: HTMLInputElement | undefined;
 
   const submit = () => {
-    const code = value().replace(/[\x00-\x1F\x7F]/g, '').trim();
+    const code = stripControlChars(value()).trim();
     if (!code || props.disabled) return;
     setValue('');
     props.onInput?.('');
