@@ -311,6 +311,16 @@ export const SCREENSHOTS: readonly Screenshot[] = [
     crop: { selector: '#opname-scan-bar' },
   },
   {
+    id: 'opname-camera-scan',
+    source: 'app',
+    perLanguage: true,
+    screen: {
+      path: '/opname', session: 'counting',
+      steps: [TAKE_OVER, { click: { role: 'button', name: 'localCount.cameraScan' } }, { waitFor: '#opname-camera button[data-scan]:enabled' }],
+    },
+    crop: { selector: '#opname-camera' },
+  },
+  {
     id: 'opname-scan-history',
     source: 'app',
     perLanguage: true,

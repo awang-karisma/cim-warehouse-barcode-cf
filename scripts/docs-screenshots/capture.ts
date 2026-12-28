@@ -4,7 +4,8 @@
 // committed image, and images of removed entries are deleted. A skipped
 // screenshot is a warning, never a failure. Builds never run this: they use the
 // committed images.
-import { appendFileSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import JsBarcode from 'jsbarcode';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -77,6 +78,24 @@ async function main(): Promise<{ results: Result[]; published: PublishResult }> 
   }
 }
 
+// Replace Chromium's moving test pattern with a single looping barcode frame.
+function cameraArgs(outputDir: string): string[] {
+  const barcode = {} as { encodings: { data: string }[] };
+  JsBarcode(barcode as unknown as HTMLCanvasElement, 'VGM772', { format: 'CODE128' });
+  const bits = barcode.encodings[0].data;
+  const frame = Buffer.alloc(640 * 480 * 1.5, 128);
+  frame.fill(235, 0, 640 * 480);
+  const left = (640 - bits.length * 4) / 2;
+  for (let y = 120; y < 264; y++) {
+    for (let i = 0; i < bits.length; i++) {
+      if (bits[i] === '1') frame.fill(16, y * 640 + left + i * 4, y * 640 + left + i * 4 + 4);
+    }
+  }
+  const path = join(outputDir, 'camera.y4m');
+  writeFileSync(path, Buffer.concat([Buffer.from('YUV4MPEG2 W640 H480 F30:1 Ip A1:1 C420\nFRAME\n'), frame]));
+  return ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', `--use-file-for-fake-video-capture=${path}`];
+}
+
 async function captureAppScreenshots(fixture: MockFixture, apps: AppScreenshot[], outputDir: string): Promise<Result[]> {
   const shots = apps.flatMap((entry) =>
     DOCS_LANGUAGES.map((lang) => ({ entry, lang, file: screenshotFileName(entry, lang) })),
@@ -86,7 +105,8 @@ async function captureAppScreenshots(fixture: MockFixture, apps: AppScreenshot[]
   let browser: Browser;
   try {
     const { chromium } = await import('playwright');
-    browser = await chromium.launch();
+    const args = apps.some((entry) => entry.id === 'opname-camera-scan') ? cameraArgs(outputDir) : [];
+    browser = await chromium.launch({ args });
   } catch (error) {
     return skipAll(`headless Chromium is not available (${firstLine(error)}); run \`pnpm exec playwright install chromium\``);
   }

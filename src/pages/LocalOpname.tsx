@@ -48,6 +48,7 @@ import {
 } from '~/lib/stock-functions';
 import {
   formatStockQuantity,
+  normalizeScanQuantity,
   parseStockQuantity,
 } from '~/lib/stock-quantity';
 import { calculateStockReconciliation } from '~/lib/stock-reconciliation';
@@ -613,30 +614,21 @@ const LocalOpnameWorkspace: Component = () => {
     }
   };
 
-  const handleSubmitScan = (rawCode: string, rawQtyInput: string): boolean => {
+  const handleSubmitScans = (scans: Array<{ code: string; qty: string }>): boolean => {
     const session = active();
-    const code = rawCode.trim();
-    if (!session || !code || scanStopped() || deleteInFlight || trackingInFlight() || lifecycleInFlight) return false;
-    const rawQty = rawQtyInput.trim() || '1';
-    let normalizedQty = '1';
-    try {
-      const parsed = parseStockQuantity(rawQty);
-      if (parsed <= 0n) {
-        toast.error(
-          t('localCount.requestFailed'),
-          t('localCount.toastErrorTitle'),
-        );
+    if (!session || !session.is_lock_owner || session.status !== 'active' || !scans.length ||
+        scanStopped() || deleteInFlight || trackingInFlight() || lifecycleInFlight) return false;
+    const batch: typeof scans = [];
+    for (const scan of scans) {
+      const code = scan.code.trim();
+      const qty = normalizeScanQuantity(scan.qty);
+      if (!code || !qty) {
+        toast.error(t('localCount.requestFailed'), t('localCount.toastErrorTitle'));
         return false;
       }
-      normalizedQty = formatStockQuantity(parsed);
-    } catch {
-      toast.error(
-        t('localCount.requestFailed'),
-        t('localCount.toastErrorTitle'),
-      );
-      return false;
+      batch.push({ code, qty });
     }
-    setScanQueue((queue) => [...queue, { code, qty: normalizedQty }]);
+    setScanQueue((queue) => [...queue, ...batch]);
     flush();
     void processScans(session.id);
     return true;
@@ -1161,7 +1153,7 @@ const LocalOpnameWorkspace: Component = () => {
               scanQueue={scanQueue()}
               scanStopped={scanStopped()}
               events={events()}
-              onSubmitScan={handleSubmitScan}
+              onSubmitScans={handleSubmitScans}
               onDiscardFailedScan={handleDiscardFailedScan}
               onSaveCount={handleSaveCount}
               onRecordTracking={handleRecordTracking}

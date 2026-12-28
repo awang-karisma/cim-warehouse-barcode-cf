@@ -54,7 +54,7 @@ export interface CountingStepProps {
   scanQueue: Array<{ code: string; qty: string }>;
   scanStopped: boolean;
   events: StockCountScanEvent[];
-  onSubmitScan: (code: string, qty: string) => boolean;
+  onSubmitScans: (scans: Array<{ code: string; qty: string }>) => boolean;
   onDiscardFailedScan: () => void;
   onSaveCount: (lineId: number, itemCode: string, qty: string) => Promise<boolean>;
   onRecordTracking: (lineId: number, entry: { identifier: string; quantity: string; mode: 'count' | 'attach'; expiration_date: string | null }) => Promise<boolean>;
@@ -203,7 +203,7 @@ export const CountingStep: Component<CountingStepProps> = (props) => {
   };
 
   const submitScanBar = () => {
-    const ok = props.onSubmitScan(scan(), scanQty());
+    const ok = props.onSubmitScans([{ code: scan(), qty: scanQty() }]);
     if (ok) {
       setScan('');
       setScanQty('1');
@@ -211,15 +211,6 @@ export const CountingStep: Component<CountingStepProps> = (props) => {
     } else {
       qtyInputRef?.focus();
       qtyInputRef?.select();
-    }
-  };
-
-  const handleCameraDetected = (code: string) => {
-    setCameraOpen(false);
-    const ok = props.onSubmitScan(code, scanQty());
-    if (ok) {
-      setScanQty('1');
-      scanInputRef?.focus();
     }
   };
 
@@ -979,11 +970,14 @@ export const CountingStep: Component<CountingStepProps> = (props) => {
         </Button>
       </div>
 
-      <CameraScanDialog
-        open={cameraOpen()}
-        onClose={() => setCameraOpen(false)}
-        onDetected={handleCameraDetected}
-      />
+      <Show when={cameraOpen() && props.session.id} keyed>
+        {(sessionId) => (
+          <CameraScanDialog
+            onClose={() => setCameraOpen(false)}
+            onFinish={(scans) => sessionId === props.session.id && canMutate() && props.onSubmitScans(scans)}
+          />
+        )}
+      </Show>
     </div>
   );
 };

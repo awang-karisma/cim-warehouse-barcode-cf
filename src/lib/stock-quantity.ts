@@ -54,6 +54,15 @@ export function formatStockQuantity(micros: bigint): string {
   return `${sign}${intPart.toString()}.${fracStr}`;
 }
 
+export function normalizeScanQuantity(input: string): string | undefined {
+  try {
+    const micros = parseStockQuantity(input.trim() || '1');
+    if (micros > 0n) return formatStockQuantity(micros);
+  } catch {
+    return undefined;
+  }
+}
+
 /**
  * Normalize an item code or tracking identifier into a trimmed uppercase key
  * per Unicode code point without multi-character case expansion.
