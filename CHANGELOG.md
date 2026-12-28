@@ -1,3 +1,13 @@
+## [0.4.0-dev.6](https://github.com/awang-karisma/cim-warehouse-barcode-cf/compare/v0.4.0-dev.5...v0.4.0-dev.6) (2026-12-28)
+
+### Features
+
+* add protected opname forms and replacement validation ([b3201f9](https://github.com/awang-karisma/cim-warehouse-barcode-cf/commit/b3201f9c9331a93ed7c7a3109a5e0eaa4c76cfa7))
+* authorize final form replacements from opname UI ([77d7570](https://github.com/awang-karisma/cim-warehouse-barcode-cf/commit/77d7570b9c4e7d7d6559af5c73e77feb31d13e6a))
+* expose protected Stock Opname Form export ([468b761](https://github.com/awang-karisma/cim-warehouse-barcode-cf/commit/468b761e090457fc976d1866de5270ec5578b46d))
+* preview warehouse imports in a dialog and split combined units ([755b639](https://github.com/awang-karisma/cim-warehouse-barcode-cf/commit/755b6397e2c770ad8394ea2c55ef0a17344b05fc))
+* reconcile pending receipts and show item-level export blockers ([eac5b8c](https://github.com/awang-karisma/cim-warehouse-barcode-cf/commit/eac5b8c72c250b2d9ac3bb95d36a7c49a3e7a013))
+
 ## [0.4.0-dev.5](https://github.com/awang-karisma/cim-warehouse-barcode-cf/compare/v0.4.0-dev.4...v0.4.0-dev.5) (2026-12-28)
 
 ### Features
