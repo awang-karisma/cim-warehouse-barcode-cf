@@ -1,11 +1,12 @@
 import { createEffect, createSignal, For, onSettled, Show, type Component } from 'solid-js';
 import { Portal } from '@solidjs/web';
 import { Button } from '~/components/ui/button';
-import { useI18n } from '~/i18n';
-import { getStockExportHistory, getStockExportReadiness, getStockExportRows, getStockReconciliationReport, recordStockExport, recordStockReconciliationReport, setStockReferenceReuse } from '~/lib/stock-functions';
+import { issueStockOpnameForm, getStockExportHistory, getStockExportReadiness, getStockExportRows, getStockReconciliationReport, recordStockExport, recordStockReconciliationReport, setStockReferenceReuse } from '~/lib/stock-functions';
+import { buildStokOpnameFormWorkbookBlob } from '~/lib/opname-form';
 import { buildExportWorkbookBlob, buildReconciliationReportWorkbookBlob } from '~/lib/warehouse-xlsx-export';
 import type { StockExportReadiness } from '~/lib/stock-export-readiness';
 import type { StockCountLine, StockCountSessionHeader } from '~/types';
+import { useI18n } from '~/i18n';
 import { readToken } from './opname-utils';
 
 export const ExportReadiness: Component<{ session: StockCountSessionHeader; lines: StockCountLine[]; canWrite: boolean; canExport: boolean; onRefresh: () => Promise<void>; selectedLineId: number | null; onData: (value: StockExportReadiness | undefined) => void; itemTarget: HTMLElement | undefined }> = (props) => {
@@ -50,6 +51,28 @@ export const ExportReadiness: Component<{ session: StockCountSessionHeader; line
     } catch (error) { setError(error instanceof Error ? error.message : t('localCount.requestFailed')); }
     finally { setBusy(false); }
   }
+  async function downloadForm() {
+    const snapshot = data();
+    const id = props.session.id;
+    if (!snapshot || !props.canExport || props.session.status !== 'verified' || busy()) return;
+    setBusy(true); setError('');
+    try {
+      const rows = props.lines.map((line, index) => ({
+        no: index + 1, itemName: line.item_name, itemCode: line.item_code, unit: line.unit,
+        quantity: line.expected_qty ?? '0', physicalQty: line.counted_qty,
+        status: line.variance === '0' ? 'SESUAI' : 'TIDAK SESUAI',
+        expiredDate: (line.expiration_entries ?? []).map(entry => entry.expiration_date).join(';'),
+        lot: line.tracking_entries.map(entry => line.tracking_type === 'lot' ? `${entry.identifier} (${entry.quantity})` : entry.identifier).join(';'),
+        keterangan: line.pending_issues.map(issue => `${issue.quantity} ${issue.direction === 'receipt' ? 'dari' : 'dikirim ke'} ${issue.recipient ?? ''}`.trim()).join('\\n'),
+        catatan: line.item_notes ?? '', trackingType: line.tracking_type,
+      }));
+      const issued = await issueStockOpnameForm(id, rows);
+      if (!issued.ok) throw new Error(issued.message);
+      const workbook = await buildStokOpnameFormWorkbookBlob({ companyName: props.session.warehouse_name, sessionDate: props.session.snapshot_at, rows, identity: issued.data.identity });
+      const url = URL.createObjectURL(workbook); const link = document.createElement('a'); link.href = url; link.download = `stok-opname-${id}-revision-${props.session.revision}.xlsx`; link.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (error) { setError(error instanceof Error ? error.message : t('localCount.requestFailed')); }
+    finally { setBusy(false); }
+  }
   async function downloadReport() {
     const snapshot = data();
     const id = props.session.id;
@@ -84,9 +107,8 @@ export const ExportReadiness: Component<{ session: StockCountSessionHeader; line
       if (result.ok || result.status === 409) {
         try {
           await props.onRefresh();
-          if (props.session.id === id) {
-            setError(result.ok ? '' : t('localCount.referenceEvidenceChanged'));
-          }
+          if (props.session.id === id) setError(result.ok ? '' : t('localCount.referenceEvidenceChanged'));
+          if (!result.ok) queueMicrotask(() => setError(t('localCount.referenceEvidenceChanged')));
         } catch (error) { setError(error instanceof Error ? error.message : t('localCount.requestFailed')); }
       } else setError(result.message);
     }
@@ -136,6 +158,7 @@ export const ExportReadiness: Component<{ session: StockCountSessionHeader; line
       <Show when={props.canExport && props.session.status === 'verified'}>
         <p class="text-sm text-muted-foreground">{t('localCount.exportDoesNotProcess')}</p>
         <div class="flex flex-wrap gap-2">
+          <Button type="button" variant="outline" size="sm" disabled={busy()} onClick={() => void downloadForm()}>{locale() === 'id' ? 'Unduh Formulir Stok Opname' : 'Download Stock Opname Form'}</Button>
           <Button type="button" size="sm" disabled={busy() || !value().ready || value().revision !== props.session.revision || value().verified_revision !== props.session.revision} onClick={() => void download()}>{t('localCount.downloadAccurate')}</Button>
           <Button type="button" variant="outline" size="sm" disabled={busy() || value().revision !== props.session.revision || value().verified_revision !== props.session.revision} onClick={() => void downloadReport()}>{t('localCount.downloadReconciliationReport')}</Button>
         </div>

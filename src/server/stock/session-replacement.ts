@@ -85,6 +85,7 @@ interface SessionRow {
   verified_revision: number | null;
   mutation_nonce: string;
 }
+interface IssuanceRow { id: string; revision: number; mutation_nonce: string; item_list_json: string; signature: string; used_at: string | null; invalidated_at: string | null; }
 interface LineRow {
   id: number;
   item_code: string;
@@ -161,11 +162,15 @@ async function hmac(secret: string, value: string): Promise<string> {
 }
 async function verifyHmac(secret: string, value: string, signature: string): Promise<boolean> {
   if (!secret || !signature) return false;
-  const key = await crypto.subtle.importKey('raw', utf8(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['verify']);
-  const encoded = signature.replace(/-/g, '+').replace(/_/g, '/');
-  const padded = encoded + '='.repeat((4 - encoded.length % 4) % 4);
-  const bytes = Uint8Array.from(atob(padded), (char) => char.charCodeAt(0));
-  return crypto.subtle.verify('HMAC', key, bytes, utf8(value));
+  try {
+    const key = await crypto.subtle.importKey('raw', utf8(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['verify']);
+    const encoded = signature.replace(/-/g, '+').replace(/_/g, '/');
+    const padded = encoded + '='.repeat((4 - encoded.length % 4) % 4);
+    const bytes = Uint8Array.from(atob(padded), (char) => char.charCodeAt(0));
+    return await crypto.subtle.verify('HMAC', key, bytes, utf8(value));
+  } catch {
+    return false;
+  }
 }
 function canonicalOriginal(lines: LineRow[]): string {
   return JSON.stringify(lines.map((line) => ({

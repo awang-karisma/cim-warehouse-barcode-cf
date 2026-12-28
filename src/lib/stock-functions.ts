@@ -4,6 +4,8 @@ import { DomainError } from '../server/auth-repository';
 import { readPreviousResults, savePreviousResults } from '../server/stock/previous-results';
 import { stockCodeKey } from './stock-quantity';
 import type { PreviousResults } from './previous-results';
+import { issueSessionReplacement } from '../server/stock/session-replacement';
+import type { SessionReplacementFormRow } from '../server/stock/session-replacement';
 import {
   executeAuthorizedCall,
   hasPermission,
@@ -180,6 +182,16 @@ export async function importPreviousResults(id: number, token: string, nonce: st
     await savePreviousResults(bindings.DB, sessionId, user.email, safeToken, requireString(nonce, 'nonce', 409), requireString(filename, 'filename', 240), parsed.output);
     return true;
   });
+}
+export async function issueStockOpnameForm(id: number, rows: SessionReplacementFormRow[]) {
+  'use server';
+  return executeAuthorizedCall('issueStockOpnameForm', { mutation: true }, async ({ bindings, user }) => {
+    const sessionId = requirePositiveInt(id, 'id');
+    await requireVisibleSession(bindings.DB, sessionId, user, 'opname:export');
+    if (!bindings.JWT_SECRET) throw new DomainError(503, 'Replacement signing is not configured');
+    return issueSessionReplacement(bindings.DB, bindings.JWT_SECRET, sessionId, user.email, rows);
+  });
+
 }
 
 export async function getStockReferenceReview(id: number) {
