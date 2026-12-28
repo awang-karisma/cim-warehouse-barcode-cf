@@ -1,15 +1,15 @@
 import { createEffect, createSignal, For, onSettled, Show, type Component } from 'solid-js';
 import { Portal } from '@solidjs/web';
 import { Button } from '~/components/ui/button';
-import { issueStockOpnameForm, getStockExportHistory, getStockExportReadiness, getStockExportRows, getStockReconciliationReport, recordStockExport, recordStockReconciliationReport, setStockReferenceReuse } from '~/lib/stock-functions';
-import { buildStokOpnameFormWorkbookBlob } from '~/lib/opname-form';
+import { issueStockOpnameForm, previewStockSessionReplacement, replaceStockSessionFromForm, getStockExportHistory, getStockExportReadiness, getStockExportRows, getStockReconciliationReport, recordStockExport, recordStockReconciliationReport, setStockReferenceReuse } from '~/lib/stock-functions';
+import { buildStokOpnameFormWorkbookBlob, parseStokOpnameFormWorkbook } from '~/lib/opname-form';
 import { buildExportWorkbookBlob, buildReconciliationReportWorkbookBlob } from '~/lib/warehouse-xlsx-export';
 import type { StockExportReadiness } from '~/lib/stock-export-readiness';
 import type { StockCountLine, StockCountSessionHeader } from '~/types';
 import { useI18n } from '~/i18n';
 import { readToken } from './opname-utils';
 
-export const ExportReadiness: Component<{ session: StockCountSessionHeader; lines: StockCountLine[]; canWrite: boolean; canExport: boolean; onRefresh: () => Promise<void>; selectedLineId: number | null; onData: (value: StockExportReadiness | undefined) => void; itemTarget: HTMLElement | undefined }> = (props) => {
+export const ExportReadiness: Component<{ session: StockCountSessionHeader; lines: StockCountLine[]; canWrite: boolean; canExport: boolean; canReplace?: boolean; onRefresh: () => Promise<void>; selectedLineId: number | null; onData: (value: StockExportReadiness | undefined) => void; itemTarget: HTMLElement | undefined }> = (props) => {
   const { t, locale } = useI18n();
   const [data, setData] = createSignal<StockExportReadiness>();
   const [error, setError] = createSignal('');
@@ -70,6 +70,21 @@ export const ExportReadiness: Component<{ session: StockCountSessionHeader; line
       if (!issued.ok) throw new Error(issued.message);
       const workbook = await buildStokOpnameFormWorkbookBlob({ companyName: props.session.warehouse_name, sessionDate: props.session.snapshot_at, rows, identity: issued.data.identity });
       const url = URL.createObjectURL(workbook); const link = document.createElement('a'); link.href = url; link.download = `stok-opname-${id}-revision-${props.session.revision}.xlsx`; link.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (error) { setError(error instanceof Error ? error.message : t('localCount.requestFailed')); }
+    finally { setBusy(false); }
+  }
+  async function replaceFromForm(file: File | undefined) {
+    if (!file || !props.canReplace || busy()) return;
+    setBusy(true); setError('');
+    try {
+      const form = await parseStokOpnameFormWorkbook(file);
+      const preview = await previewStockSessionReplacement(props.session.id, form);
+      if (!preview.ok) throw new Error(preview.message);
+      const typed = window.prompt(`Type session ID ${props.session.id} to replace ${preview.data.changedCount} item results`);
+      if (typed === null) return;
+      const result = await replaceStockSessionFromForm(props.session.id, form, { typedSessionId: typed, revision: preview.data.revision, nonce: form.identity.snapshotNonce, rowsHash: preview.data.rowsHash });
+      if (!result.ok) throw new Error(result.message);
+      await props.onRefresh();
     } catch (error) { setError(error instanceof Error ? error.message : t('localCount.requestFailed')); }
     finally { setBusy(false); }
   }
@@ -158,6 +173,7 @@ export const ExportReadiness: Component<{ session: StockCountSessionHeader; line
       <Show when={props.canExport && props.session.status === 'verified'}>
         <p class="text-sm text-muted-foreground">{t('localCount.exportDoesNotProcess')}</p>
         <div class="flex flex-wrap gap-2">
+          <Show when={props.canReplace}><label class="inline-flex cursor-pointer items-center rounded-md border px-3 py-2 text-sm"><span>{locale() === 'id' ? 'Ganti dari Formulir' : 'Replace from Form'}</span><input class="sr-only" type="file" accept=".xlsx" disabled={busy()} onChange={(event) => { const file = event.currentTarget.files?.[0]; event.currentTarget.value = ''; void replaceFromForm(file); }} /></label></Show>
           <Button type="button" variant="outline" size="sm" disabled={busy()} onClick={() => void downloadForm()}>{locale() === 'id' ? 'Unduh Formulir Stok Opname' : 'Download Stock Opname Form'}</Button>
           <Button type="button" size="sm" disabled={busy() || !value().ready || value().revision !== props.session.revision || value().verified_revision !== props.session.revision} onClick={() => void download()}>{t('localCount.downloadAccurate')}</Button>
           <Button type="button" variant="outline" size="sm" disabled={busy() || value().revision !== props.session.revision || value().verified_revision !== props.session.revision} onClick={() => void downloadReport()}>{t('localCount.downloadReconciliationReport')}</Button>

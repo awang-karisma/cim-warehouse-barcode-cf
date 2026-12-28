@@ -1192,7 +1192,7 @@ const LocalOpnameWorkspace: Component = () => {
                 <PreviousResultsImport session={{ ...session(), lines: activeLines() }} token={readToken(session().id)} onRefresh={refreshReconciliation} disabled={trackingInFlight() || lifecycleBusy() || scanQueue().length > 0} />
               </Show>
               <Show when={auth.hasAnyPermission('opname:review', 'opname:self-approve')}><ReferenceReview sessionId={session().id} onIssues={(id, codes) => { if (active()?.id === id) setReferenceIssues({ sessionId: id, codes }); }} /></Show>
-              <Show when={auth.hasAnyPermission('opname:review', 'opname:self-approve', 'opname:export')}><ExportReadiness session={session()} lines={activeLines()} canWrite={auth.hasPermission('opname:write')} canExport={auth.hasPermission('opname:export')} onRefresh={refreshReconciliation} selectedLineId={selectedTrackingLineId()} onData={setReadiness} itemTarget={itemTarget()} /></Show>
+              <Show when={auth.hasAnyPermission('opname:review', 'opname:self-approve', 'opname:export', 'opname:replace')}><ExportReadiness session={session()} lines={activeLines()} canWrite={auth.hasPermission('opname:write')} canExport={auth.hasPermission('opname:export')} canReplace={auth.hasPermission('opname:replace')} onRefresh={refreshReconciliation} selectedLineId={selectedTrackingLineId()} onData={setReadiness} itemTarget={itemTarget()} /></Show>
             <TrackingStep
               readiness={readiness()}
               onItemTarget={setItemTarget}

@@ -61,6 +61,14 @@ The proposed Reconciled Quantity adds dispatches to the Physical Quantity. Verif
      caption="With incomplete tracking only the Reconciliation Report can be downloaded."
    />
 
+## Stok Opname Form
+
+After verification, **Download Stock Opname Form** creates the human-readable workbook used by warehouse staff. It keeps one row per item with `Kuantitas`, `Fisik`, status, Lot or serial entries, Expired Date, short movement notes and operator notes. The form remains available even when **Accurate Import** is blocked by an unresolved difference.
+
+An authorized operator can upload an issued form through the replacement action. The form is signed for its exact session and revision. Excel protects the original stock fields; only `Fisik`, status, tracking, dates and notes are editable. Every row must be `SESUAI`. Replacement is final and cannot undo an import already processed in Accurate.
+
+The optional **Previous Results** import in Track & Dispatch reads an earlier Stock Opname Form or Accurate workbook and suggests only Lot, Serial and Expired Date values matched by `Kode Barang`. It never imports previous quantities or treats them as current stock.
+
 6. In **Hasil Stok Opname**, select the matching order and choose **Ambil → Impor dari Excel**. Upload **Accurate Import**, compare the preview with the verified totals and identifiers, then save Hasil.
 
    <Screenshot

@@ -4,6 +4,8 @@ import { DomainError } from '../server/auth-repository';
 import { readPreviousResults, savePreviousResults } from '../server/stock/previous-results';
 import { stockCodeKey } from './stock-quantity';
 import type { PreviousResults } from './previous-results';
+import { previewSessionReplacement, replaceSessionReplacement } from '../server/stock/session-replacement';
+import type { ParsedStokOpnameFormWorkbook } from './opname-form';
 import { issueSessionReplacement } from '../server/stock/session-replacement';
 import type { SessionReplacementFormRow } from '../server/stock/session-replacement';
 import {
@@ -192,6 +194,25 @@ export async function issueStockOpnameForm(id: number, rows: SessionReplacementF
     return issueSessionReplacement(bindings.DB, bindings.JWT_SECRET, sessionId, user.email, rows);
   });
 
+}
+export async function previewStockSessionReplacement(id: number, form: ParsedStokOpnameFormWorkbook) {
+  'use server';
+  return executeAuthorizedCall('previewStockSessionReplacement', { mutation: true }, async ({ bindings, user }) => {
+    const sessionId = requirePositiveInt(id, 'id');
+    await requireVisibleSession(bindings.DB, sessionId, user, 'opname:replace');
+    if (!bindings.JWT_SECRET) throw new DomainError(503, 'Replacement signing is not configured');
+    return previewSessionReplacement(bindings.DB, bindings.JWT_SECRET, sessionId, user.email, { identity: form.identity, rows: form.rows });
+  });
+}
+
+export async function replaceStockSessionFromForm(id: number, form: ParsedStokOpnameFormWorkbook, confirmation: { typedSessionId: string; revision: number; nonce?: string; rowsHash?: string }) {
+  'use server';
+  return executeAuthorizedCall('replaceStockSessionFromForm', { mutation: true }, async ({ bindings, user }) => {
+    const sessionId = requirePositiveInt(id, 'id');
+    await requireVisibleSession(bindings.DB, sessionId, user, 'opname:replace');
+    if (!bindings.JWT_SECRET) throw new DomainError(503, 'Replacement signing is not configured');
+    return replaceSessionReplacement(bindings.DB, bindings.JWT_SECRET, sessionId, user.email, { identity: form.identity, rows: form.rows }, confirmation);
+  });
 }
 
 export async function getStockReferenceReview(id: number) {

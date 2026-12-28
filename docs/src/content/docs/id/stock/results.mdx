@@ -61,6 +61,14 @@ Usulan Jumlah Rekonsiliasi menambahkan pengeluaran ke Jumlah Fisik. Surat jalan 
      caption="Jika pelacakan belum lengkap, hanya Laporan Rekonsiliasi yang dapat diunduh."
    />
 
+## Formulir Stok Opname
+
+Setelah verifikasi, **Unduh Formulir Stok Opname** membuat berkas yang mudah dibaca dan diproses oleh staf gudang. Berkas ini memiliki satu baris per barang dengan `Kuantitas`, `Fisik`, status, Lot atau nomor seri, Tanggal Kedaluwarsa, keterangan pergerakan singkat, dan catatan operator. Formulir tetap tersedia meski **Impor Accurate** terhalang oleh selisih yang belum diselesaikan.
+
+Operator berwenang dapat mengunggah formulir yang diterbitkan melalui aksi penggantian. Formulir ditandatangani untuk sesi dan revisi yang tepat. Excel mengunci data stok asal; operator hanya dapat mengubah `Fisik`, status, pelacakan, tanggal, dan catatan. Semua baris harus `SESUAI`. Penggantian bersifat final dan tidak membatalkan impor yang sudah diproses di Accurate.
+
+Impor opsional **Hasil Sebelumnya** di Pelacakan & Distribusi membaca Formulir Stok Opname atau berkas Accurate sebelumnya dan hanya menyarankan Lot, Nomor Seri, serta Tanggal Kedaluwarsa yang cocok berdasarkan `Kode Barang`. Kuantitas sebelumnya tidak diimpor dan tidak dianggap sebagai stok saat ini.
+
 6. Pada **Hasil Stok Opname**, pilih perintah yang sesuai, lalu pilih **Ambil → Impor dari Excel**. Unggah **Impor Accurate**, cocokkan pratinjau dengan jumlah dan nomor yang telah diverifikasi, lalu simpan Hasil.
 
    <Screenshot
