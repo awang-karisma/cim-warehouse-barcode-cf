@@ -1,3 +1,14 @@
+## [0.4.0-dev.7](https://github.com/awang-karisma/cim-warehouse-barcode-cf/compare/v0.4.0-dev.6...v0.4.0-dev.7) (2026-12-28)
+
+### Features
+
+* **opname:** build the Stok Opname Form on the server and close opname-results gaps ([ca4ea81](https://github.com/awang-karisma/cim-warehouse-barcode-cf/commit/ca4ea819861e13021e6828fa643fb7169fc2dd71))
+* **opname:** make accepted Session Replacement results authoritative and reviewable ([46deb20](https://github.com/awang-karisma/cim-warehouse-barcode-cf/commit/46deb207e49a811f84285cec0b0678bc916d8d30))
+
+### Bug Fixes
+
+* **lint:** clear oxlint warnings and lint-flagged reactive scopes ([e4fe63a](https://github.com/awang-karisma/cim-warehouse-barcode-cf/commit/e4fe63aebb91920611de125cc35ccc0a40ad7fe5))
+
 ## [0.4.0-dev.6](https://github.com/awang-karisma/cim-warehouse-barcode-cf/compare/v0.4.0-dev.5...v0.4.0-dev.6) (2026-12-28)
 
 ### Features
