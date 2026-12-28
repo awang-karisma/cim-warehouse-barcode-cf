@@ -5,6 +5,8 @@ import { Button } from '~/components/ui/button';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '~/components/ui/tabs';
 import { BARCODE_HEIGHT, BARCODE_SYMBOLOGY, FONT_SIZE, MEDIA_TRACKING, QTY_MODE } from '~/domain';
 import { useI18n } from '~/i18n';
+import { TestPrintDialog, useCanTestPrint } from '~/components/barcode/TestPrint';
+import type { TestPrintDesign } from '~/lib/barcode-test-print';
 import { useBarcodeWorkspace } from '~/stores/barcodeWorkspace';
 import type { BarcodeHeight, FontSize, MediaTracking, Symbology, QtyMode } from '~/types';
 import { DesignerProof } from './DesignerProof';
@@ -151,6 +153,8 @@ export const DesignerTab: Component = () => {
   const ws = useBarcodeWorkspace();
   const [selected, setSelected] = createSignal('itemName-1');
   const [inspector, setInspector] = createSignal('elements');
+  const canTestPrint = useCanTestPrint();
+  const [testDesign, setTestDesign] = createSignal<TestPrintDesign>();
   const selectedId = () => ws.draft().layout.some((el) => el.id === selected()) ? selected() : '';
   const selectElement = (id: string) => {
     setSelected(id);
@@ -164,6 +168,10 @@ export const DesignerTab: Component = () => {
           <p>{t('barcode.activeJobPreset')}: <strong>{ws.getEffectiveConfig().name}</strong><Show when={ws.temporaryPreset()}> <span>({t('barcode.jobOnly')})</span></Show></p>
         </div>
         <div class="bp-inline-actions bp-design-commands">
+          <Show when={canTestPrint()}>
+            <Button id="bp-designer-test-print" size="sm" variant="outline" disabled={ws.isSaving() || !ws.gridFits()}
+              aria-describedby={ws.gridFits() ? undefined : 'bp-fit-error'} onClick={() => setTestDesign(ws.draft())}>{t('barcode.testPrint')}</Button>
+          </Show>
           <Show when={ws.draftDirty()}><Button size="sm" variant="ghost" disabled={ws.isSaving()} onClick={ws.discardDraft}>{t('barcode.discardDraft')}</Button></Show>
           <Button size="sm" variant={ws.canSaveDraft() ? 'outline' : 'default'} disabled={ws.isSaving() || !ws.canUseDraft()} onClick={ws.useDraft}>{t('barcode.useForJob')}</Button>
           <Show when={ws.canSaveDraft()}>
@@ -183,7 +191,7 @@ export const DesignerTab: Component = () => {
       </div>
       <PresetStatus />
       <Show when={!ws.draftFits()}>
-        <div class="bp-fit-error" role="alert">
+        <div id="bp-fit-error" class="bp-fit-error" role="alert">
           <strong>{t('barcode.designDoesNotFit')}</strong>
           <Show when={!ws.gridFits()}><p>{t('barcode.stockFitError')}</p></Show>
           <Show when={ws.overflowingElements().length}>
@@ -215,6 +223,7 @@ export const DesignerTab: Component = () => {
           </Tabs>
         </section>
       </div>
+      <TestPrintDialog design={testDesign()} onClose={() => setTestDesign(undefined)} />
     </section>
   );
 };

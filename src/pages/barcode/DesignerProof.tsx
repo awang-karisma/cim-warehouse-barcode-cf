@@ -3,14 +3,11 @@ import { ELEMENT_LABEL } from '~/components/barcode/LabelLayoutDesigner';
 import { RenderedBarcodeLabel } from '~/components/barcode/PrintPreview';
 import { useI18n } from '~/i18n';
 import { labelElementFits } from '~/lib/barcode-print-layout';
+import { SAMPLE_LABEL_ITEM } from '~/lib/barcode-test-print';
 import { useBarcodeWorkspace } from '~/stores/barcodeWorkspace';
 import type { BarcodeItem, LabelElement } from '~/types';
 
 const PX_PER_MM = 96 / 25.4;
-const SAMPLE: BarcodeItem = {
-  id: 0, selected: true, itemNo: 'WH-01028', itemName: 'Sample item',
-  barcode: '5901234123457', quantity: 1, unit: 'Pcs',
-};
 
 export function DesignerProof(props: { selectedId: string; onSelect: (id: string) => void }) {
   const { t } = useI18n();
@@ -35,7 +32,7 @@ export function DesignerProof(props: { selectedId: string; onSelect: (id: string
   const elementById = (id: string) => ws.draft().layout.find((el) => el.id === id);
   const renderable = (el: LabelElement | undefined) => !!el && [el.x, el.y, el.w, el.h].every(Number.isFinite) && el.w > 0 && el.h > 0;
   const bounds = (el: LabelElement) => ({ left: mm(el.x), top: mm(el.y), width: mm(el.w), height: mm(el.h) });
-  const sample = () => ({ ...SAMPLE, itemName: t('barcode.proofItemName') });
+  const sample = (): BarcodeItem => ({ ...SAMPLE_LABEL_ITEM, itemName: t('barcode.proofItemName') });
   let pointer: { id: number; el: LabelElement; resize: boolean; x: number; y: number; scale: number } | undefined;
   const start = (event: PointerEvent & { currentTarget: HTMLButtonElement }, el: LabelElement, resize = false) => {
     if (event.button !== 0 || ws.isSaving()) return;

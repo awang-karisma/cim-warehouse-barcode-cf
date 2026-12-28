@@ -249,6 +249,20 @@ export const SCREENSHOTS: readonly Screenshot[] = [
     crop: { selector: '.bp-preview-toolbar' },
   },
   {
+    id: 'barcode-test-print-dialog',
+    source: 'app',
+    perLanguage: true,
+    screen: { path: '/barcode?tab=presets', steps: [{ click: '[data-test-print-preset="tj-108"]' }, { click: '#test-print-dialog input[value="alignment"]' }] },
+    crop: { selector: '#test-print-dialog' },
+  },
+  {
+    id: 'barcode-test-print-roll',
+    source: 'app',
+    perLanguage: true,
+    screen: { path: '/barcode?tab=presets', steps: [{ click: '[data-test-print-preset="thermal-50-30"]' }, { fill: '#test-print-count', text: '3' }] },
+    crop: { selector: '#test-print-dialog' },
+  },
+  {
     id: 'access-role-permissions',
     source: 'app',
     perLanguage: true,

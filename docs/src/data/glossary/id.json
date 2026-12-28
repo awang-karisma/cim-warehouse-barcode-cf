@@ -96,5 +96,17 @@
   "Stasiun Cetak": "Komputer yang membuka aplikasi web dan terhubung ke satu Printer Label.",
   "Printer Label": "Printer USB di Stasiun Cetak yang mencetak label dari Rol Label.",
   "Rol Label": "Media berbentuk gulungan, dengan satu label atau lebih berdampingan. Lembar stiker A4 bukan Rol Label.",
+  "Cetak Uji": {
+    "definition": "Cetakan dari Preset Cetak tanpa barang dari Antrean Cetak, untuk memeriksa Preset Cetak dengan Media sungguhan sebelum mencetak label.",
+    "aliases": ["cetak uji"]
+  },
+  "Uji Tata Letak": {
+    "definition": "Cetak Uji yang mengisi setiap Slot dengan Tata Letak Label memakai teks dan barcode contoh yang tetap.",
+    "aliases": ["uji tata letak"]
+  },
+  "Uji Posisi": {
+    "definition": "Cetak Uji yang hanya menandai sudut setiap Slot, untuk menunjukkan apakah Slot jatuh tepat di label fisik pada Media.",
+    "aliases": ["uji posisi"]
+  },
   "Deteksi Media": "Cara Printer Label menemukan awal setiap baris label pada Rol Label: kontinu, celah, atau tanda hitam. Bagian dari Preset Cetak."
 }

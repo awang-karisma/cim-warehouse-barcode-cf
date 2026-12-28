@@ -52,6 +52,37 @@ export function resolvePrintGrid(cfg: PresetConfig): ResolvedPrintGrid {
   };
 }
 
+/** Length of each arm of an Alignment Test corner tick. */
+export const CORNER_TICK_MM = 3;
+/** Stroke width of a corner tick arm. */
+export const CORNER_TICK_STROKE_MM = 0.3;
+
+export interface MarkRect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+/**
+ * The eight bars of the four L-shaped corner ticks of one Slot, in millimetres
+ * from the Slot's top-left corner. Each tick starts on the corner and runs into
+ * the Slot; on small labels the arms shrink so ticks never meet.
+ */
+export function cornerTicks(width: number, height: number): MarkRect[] {
+  const len = Math.max(0, Math.min(CORNER_TICK_MM, width / 2, height / 2));
+  const t = Math.min(CORNER_TICK_STROKE_MM, len);
+  if (len <= 0) return [];
+  const right = width - len;
+  const bottom = height - len;
+  return [
+    { x: 0, y: 0, w: len, h: t }, { x: 0, y: 0, w: t, h: len },
+    { x: right, y: 0, w: len, h: t }, { x: width - t, y: 0, w: t, h: len },
+    { x: 0, y: height - t, w: len, h: t }, { x: 0, y: bottom, w: t, h: len },
+    { x: right, y: height - t, w: len, h: t }, { x: width - t, y: bottom, w: t, h: len },
+  ];
+}
+
 const FIT_TOLERANCE_MM = 1e-6;
 
 export function labelElementFits(element: LabelElement, width: number, height: number): boolean {

@@ -233,8 +233,23 @@ input[type="number"] {
   -moz-appearance: textfield;
 }
 
+/* Test Print sheets render in their own body-level root, shown only while a Test Print prints. */
+.test-print-root {
+  display: none;
+}
+
 /* PRINT MEDIA OVERRIDES */
 @media print {
+  /* #app-root also beats the general print rule below, which forces it to show. */
+  body.test-print-active #app-root,
+  body.test-print-active > :not(:has(.test-print-root)):not(.test-print-root) {
+    display: none !important;
+  }
+
+  body.test-print-active .test-print-root {
+    display: block !important;
+  }
+
   header, nav, aside, [data-sidebar], .no-print, [role="dialog"], [role="status"] {
     display: none !important;
   }

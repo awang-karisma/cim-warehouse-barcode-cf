@@ -1,6 +1,6 @@
 import type { MediaTracking } from '~/domain';
 import type { BarcodeItem, BarcodePresetSettings, LabelElement, LabelLayout } from '~/types';
-import type { ResolvedPrintGrid } from './barcode-print-layout';
+import { cornerTicks, type ResolvedPrintGrid } from './barcode-print-layout';
 
 export type { MediaTracking } from '~/domain';
 
@@ -15,6 +15,8 @@ export interface BarcodePrintLabel {
   elements: LabelElement[];
   /** Position of this slot in the resolved grid. Added by the request builder. */
   position?: { row: number; col: number };
+  /** Draw Alignment Test corner ticks on this Slot (needs the request's grid). */
+  cornerTicks?: boolean;
 }
 
 export interface BarcodePrintRequest {
@@ -153,6 +155,17 @@ function elementZpl(
   }
 }
 
+/** Corner ticks of one Slot as filled ^GB boxes; each edge is rounded on its own so ticks land on the Slot's corners. */
+function cornerTickZpl(grid: ResolvedPrintGrid, dpi: BarcodeDpi, xOffset: number, yOffset: number): string {
+  return cornerTicks(grid.lblW, grid.lblH).map((mark) => {
+    const x0 = mmToDots(xOffset + mark.x, dpi);
+    const y0 = mmToDots(yOffset + mark.y, dpi);
+    const w = Math.max(1, mmToDots(xOffset + mark.x + mark.w, dpi) - x0);
+    const h = Math.max(1, mmToDots(yOffset + mark.y + mark.h, dpi) - y0);
+    return `^FO${x0},${y0}^GB${w},${h},${Math.min(w, h)}^FS`;
+  }).join('');
+}
+
 function trackingCommand(mediaTracking: MediaTracking): string {
   return mediaTracking === 'continuous' ? '^MNN' : mediaTracking === 'mark' ? '^MNM' : '^MNY';
 }
@@ -183,6 +196,7 @@ export function generateZpl(request: BarcodePrintRequest): string {
       for (const element of label.elements) {
         if (element.visible) body.push(elementZpl(element, label, request, xOffset, yOffset));
       }
+      if (label.cornerTicks && grid) body.push(cornerTickZpl(grid, request.dpi, xOffset, yOffset));
     }
     output.push(`^XA^CI28^PW${sheetWidth}^LL${rowHeight}${trackingCommand(request.mediaTracking)}${body.join('')}^XZ`);
   }

@@ -1,5 +1,5 @@
-import { createBarcodePrintClient, buildBarcodePrintRequest } from '~/lib/barcode-print-client';
-import { createEffect, createMemo, createSignal, For, onCleanup, Show, type Component } from 'solid-js';
+import { buildBarcodePrintRequest } from '~/lib/barcode-print-client';
+import { createEffect, createMemo, createSignal, For, onCleanup, Show, type Component, type ParentComponent } from 'solid-js';
 import { DATAMatrix } from 'datamatrix-svg-ts';
 import JsBarcode from 'jsbarcode';
 import qrcode from 'qrcode-generator';
@@ -13,9 +13,10 @@ import {
   QTY_MODE,
 } from '~/domain';
 import { useI18n } from '~/i18n';
-import { resolvePrintGrid } from '~/lib/barcode-print-layout';
+import { resolvePrintGrid, type ResolvedPrintGrid } from '~/lib/barcode-print-layout';
 import { useBarcodeWorkspace } from '~/stores/barcodeWorkspace';
 import type { BarcodeItem, BarcodePresetSettings, LabelElement, LabelLayout } from '~/types';
+import { createHelperPrintJob, HelperPrintStatus } from './HelperPrint';
 
 
 const LabelContent: Component<{
@@ -113,17 +114,40 @@ export const RenderedBarcodeLabel: Component<{
   );
 };
 
+/** One physical sheet (or roll row) at millimetre size, laying its Slots out on the resolved grid. */
+export const PrintSheet: ParentComponent<{ grid: ResolvedPrintGrid }> = (props) => (
+  <div
+    class="print-sheet bg-white text-black"
+    style={{
+      width: `${props.grid.sheetW}mm`,
+      height: `${props.grid.sheetH}mm`,
+      'padding-top': `${props.grid.mTop}mm`,
+      'padding-left': `${props.grid.mLeft}mm`,
+    }}
+  >
+    <div
+      style={{
+        display: 'grid',
+        'grid-template-columns': `repeat(${props.grid.cols}, ${props.grid.lblW}mm)`,
+        'grid-auto-rows': `${props.grid.lblH}mm`,
+        'column-gap': `${props.grid.gapX}mm`,
+        'row-gap': `${props.grid.gapY}mm`,
+        width: 'fit-content',
+      }}
+    >
+      {props.children}
+    </div>
+  </div>
+);
+
 export const PrintPreview: Component = () => {
   const { t } = useI18n();
   const ws = useBarcodeWorkspace();
   const [copies, setCopies] = createSignal<BarcodeItem[]>([]);
   const [failure, setFailure] = createSignal<{ key: string; message: string }>();
   const [loadedKey, setLoadedKey] = createSignal('');
-  const printClient = createBarcodePrintClient();
+  const helper = createHelperPrintJob();
   const [helperOpen, setHelperOpen] = createSignal(false);
-  const [helperState, setHelperState] = createSignal<'idle' | 'checking' | 'printing' | 'success' | 'error'>('idle');
-  const [helperPrinter, setHelperPrinter] = createSignal('');
-  const [helperError, setHelperError] = createSignal<{ key: string; mayHaveSent: boolean }>();
   let requestId = 0;
   const config = () => ws.getEffectiveConfig();
   const grid = createMemo(() => resolvePrintGrid(config()));
@@ -228,58 +252,17 @@ export const PrintPreview: Component = () => {
     return { ...g, sheets, totalSheets: totalSheets() };
   });
   const directPrintAvailable = () => config().paper === 'Roll';
-  const helperCanRetry = () => !helperError()?.mayHaveSent;
-  const helperBusy = () => helperState() === 'checking' || helperState() === 'printing';
-  const helperErrorText = (kind: string, mayHaveSent = false) => {
-    if (mayHaveSent) return t('barcode.helperMayHavePrinted');
-    switch (kind) {
-      case 'permission': return t('barcode.helperPermission');
-      case 'printer-not-found': return t('barcode.helperPrinterNotFound');
-      case 'out-of-paper': return t('barcode.helperOutOfPaper');
-      case 'cover-open': return t('barcode.helperCoverOpen');
-      case 'paused': return t('barcode.helperPaused');
-      case 'printer-not-answering': return t('barcode.helperPrinterNotAnswering');
-      case 'invalid-request': return t('barcode.helperInvalidRequest');
-      case 'busy': return t('barcode.helperBusy');
-      case 'interrupted': return t('barcode.helperMayHavePrinted');
-      case 'unavailable': return t('barcode.helperUnavailable');
-      default: return t('barcode.helperFailed');
-    }
-  };
   const helperSlots = () => layout().sheets.flatMap((sheet) => {
     const slots: Array<BarcodeItem | undefined> = sheet.map((slot) => slot.item);
     while (slots.length < grid().labelsPerSheet) slots.push(undefined);
     return slots;
   });
-  const checkHelper = async () => {
-    setHelperError(undefined);
-    setHelperPrinter('');
-    setHelperState('checking');
-    const result = await printClient.status();
-    if (!result.ok) {
-      setHelperState('error');
-      setHelperError({ key: result.error.kind, mayHaveSent: result.error.mayHaveSent });
-      return false;
-    }
-    setHelperPrinter(result.value.printer ?? '');
-    if (result.value.busy) {
-      setHelperState('error');
-      setHelperError({ key: 'busy', mayHaveSent: false });
-      return false;
-    }
-    setHelperState('idle');
-    return true;
-  };
   const openHelper = () => {
     setHelperOpen(true);
-    void checkHelper();
+    void helper.check();
   };
   const printWithHelper = async () => {
-    if (helperBusy()) return;
-    setHelperError(undefined);
-    setHelperPrinter('');
-    if (!await checkHelper()) return;
-    setHelperState('printing');
+    if (helper.busy()) return;
     const request = buildBarcodePrintRequest(
       helperSlots(),
       grid(),
@@ -288,14 +271,7 @@ export const PrintPreview: Component = () => {
       ws.mediaTracking(),
       { symbology: ws.symbology(), font_size: ws.fontSize(), barcode_height: ws.barcodeHeight() },
     );
-    const result = await printClient.print(request);
-    if (!result.ok) {
-      setHelperState('error');
-      setHelperError({ key: result.error.kind, mayHaveSent: result.error.mayHaveSent });
-      return;
-    }
-    setHelperPrinter(result.value.printer);
-    setHelperState('success');
+    await helper.print(request);
   };
 
   return (
@@ -351,7 +327,7 @@ export const PrintPreview: Component = () => {
               variant="outline"
               size="sm"
               onClick={openHelper}
-              disabled={!ws.queueReady() || !range() || loading() || !!readError() || loadedKey() !== requestKey() || copies().length === 0 || helperBusy()}
+              disabled={!ws.queueReady() || !range() || loading() || !!readError() || loadedKey() !== requestKey() || copies().length === 0 || helper.busy()}
               class="h-9 px-3.5"
             >
               <IconPrinter class="size-4 mr-1.5" />
@@ -365,33 +341,11 @@ export const PrintPreview: Component = () => {
           <DialogHeader class="pr-8 text-left">
             <DialogTitle>{t('barcode.helperPrint')}</DialogTitle>
           </DialogHeader>
-          <div class="space-y-3" aria-live="polite">
-            <Show when={helperState() === 'checking'}>
-              <p class="text-sm" role="status">{t('barcode.helperChecking')}</p>
-            </Show>
-            <Show when={helperPrinter()}>
-              {(printer) => <p class="text-sm text-muted-foreground">{t('barcode.helperPrinter', { printer: printer() })}</p>}
-            </Show>
-            <Show when={helperError()}>
-              {(error) => <p class="text-sm text-destructive" role="alert">{helperErrorText(error().key, error().mayHaveSent)}</p>}
-            </Show>
-            <Show when={helperState() === 'printing'}>
-              <p class="text-sm" role="status">{t('barcode.helperPrinting')}</p>
-            </Show>
-            <Show when={helperState() === 'success'}>
-              <p class="text-sm text-emerald-700" role="status">{t('barcode.helperSuccess', { printer: helperPrinter() })}</p>
-            </Show>
-            <Show when={helperState() === 'error'}>
-              <div class="flex flex-col gap-2 rounded-md border border-border bg-muted/30 p-3 sm:flex-row sm:items-center sm:justify-between">
-                <p class="text-xs">{t('barcode.helperBrowserFallback')}</p>
-                <Button type="button" variant="outline" size="sm" class="shrink-0" onClick={() => window.print()}>{t('barcode.printLabels', { count: copies().length })}</Button>
-              </div>
-            </Show>
-          </div>
+          <HelperPrintStatus job={helper} browserPrintLabel={t('barcode.printLabels', { count: copies().length })} onBrowserPrint={() => window.print()} />
           <DialogFooter class="flex-col-reverse sm:flex-row">
             <Button type="button" variant="outline" size="sm" onClick={() => setHelperOpen(false)}>{t('common.close')}</Button>
-            <Show when={helperState() !== 'checking' && helperState() !== 'printing' && helperState() !== 'success' && helperCanRetry()}>
-              <Button type="button" size="sm" autofocus onClick={() => void printWithHelper()} disabled={helperBusy()}>{t('barcode.helperPrint')}</Button>
+            <Show when={helper.canPrint()}>
+              <Button type="button" size="sm" autofocus onClick={() => void printWithHelper()} disabled={helper.busy()}>{t('barcode.helperPrint')}</Button>
             </Show>
           </DialogFooter>
         </DialogContent>
@@ -412,54 +366,35 @@ export const PrintPreview: Component = () => {
           >
             <For each={layout().sheets}>
             {(sheet) => (
-              <div
-                class="print-sheet bg-white text-black"
-                style={{
-                  width: `${layout().sheetW}mm`,
-                  height: `${layout().sheetH}mm`,
-                  'padding-top': `${layout().mTop}mm`,
-                  'padding-left': `${layout().mLeft}mm`,
-                }}
-                  >
-                <div
-                  style={{
-                    display: 'grid',
-                    'grid-template-columns': `repeat(${layout().cols}, ${layout().lblW}mm)`,
-                    'grid-auto-rows': `${layout().lblH}mm`,
-                    'column-gap': `${layout().gapX}mm`,
-                    'row-gap': `${layout().gapY}mm`,
-                    width: 'fit-content',
-                  }}
-                >
-                  <For each={sheet}>
-                    {(slot) => {
-                      if (slot.isSkip || !slot.item) {
-                        return (
-                          <div
-                            class="barcode-label skip-placeholder"
-                            style={{
-                              width: `${layout().lblW}mm`,
-                              height: `${layout().lblH}mm`,
-                            }}
-                          />
-                        );
-                      }
-
+              <PrintSheet grid={layout()}>
+                <For each={sheet}>
+                  {(slot) => {
+                    if (slot.isSkip || !slot.item) {
                       return (
-                        <RenderedBarcodeLabel
-                          item={slot.item}
-                          layout={ws.labelLayout()}
-                          width={layout().lblW}
-                          height={layout().lblH}
-                          fontSize={ws.fontSize()}
-                          barcodeHeight={ws.barcodeHeight()}
-                          symbology={ws.symbology()}
+                        <div
+                          class="barcode-label skip-placeholder"
+                          style={{
+                            width: `${layout().lblW}mm`,
+                            height: `${layout().lblH}mm`,
+                          }}
                         />
                       );
-                    }}
-                  </For>
-                </div>
-                  </div>
+                    }
+
+                    return (
+                      <RenderedBarcodeLabel
+                        item={slot.item}
+                        layout={ws.labelLayout()}
+                        width={layout().lblW}
+                        height={layout().lblH}
+                        fontSize={ws.fontSize()}
+                        barcodeHeight={ws.barcodeHeight()}
+                        symbology={ws.symbology()}
+                      />
+                    );
+                  }}
+                </For>
+              </PrintSheet>
             )}
           </For>
         </div>

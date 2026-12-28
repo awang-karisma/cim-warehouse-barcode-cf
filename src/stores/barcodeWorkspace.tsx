@@ -576,6 +576,7 @@ function createBarcodeWorkspaceState() {
     showScreenBorder: () => active().value.settings.show_screen_border,
     zoom: () => active().value.settings.zoom,
     selectPreset,
+    presetDesign: findDesign,
     serverDesigns,
     serverDesignsError,
     retrySavedPresetRefresh,

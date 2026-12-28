@@ -1,19 +1,22 @@
-import { For, Loading, Show } from 'solid-js';
+import { createSignal, For, Loading, Show } from 'solid-js';
 import { useAuth } from '~/auth';
 import { IconPlus } from '~/components/icons';
 import { Button } from '~/components/ui/button';
+import { TestPrintDialog, useCanTestPrint } from '~/components/barcode/TestPrint';
 import { useI18n } from '~/i18n';
 import { resolvePrintGrid } from '~/lib/barcode-print-layout';
+import { testPrintAvailable, type TestPrintDesign } from '~/lib/barcode-test-print';
 import { PRESETS, SERVER_PRESET_PREFIX, toPresetConfig, useBarcodeWorkspace } from '~/stores/barcodeWorkspace';
 import type { PageDesign, PresetConfig } from '~/types';
 import { PresetStatus } from './PresetStatus';
 
 const BUILTINS = Object.entries(PRESETS);
 
-function PresetRow(props: { preset: string; config: PresetConfig; saved?: PageDesign; onOpen: (key: string, mode: 'edit' | 'copy') => void }) {
+function PresetRow(props: { preset: string; config: PresetConfig; saved?: PageDesign; onOpen: (key: string, mode: 'edit' | 'copy') => void; onTestPrint: (key: string) => void }) {
   const { t } = useI18n();
   const auth = useAuth();
   const ws = useBarcodeWorkspace();
+  const canTestPrint = useCanTestPrint();
   const grid = () => resolvePrintGrid(props.config);
   const active = () => ws.presetKey() === props.preset && !ws.temporaryPreset();
   const media = () => props.config.paper === 'Roll' ? t('barcode.paperRoll') : props.config.paper === 'Custom' ? t('barcode.stockCustom') : props.config.paper;
@@ -41,6 +44,11 @@ function PresetRow(props: { preset: string; config: PresetConfig; saved?: PageDe
           <Button size="sm" variant="ghost" disabled={ws.isSaving()} onClick={() => props.onOpen(props.preset, 'copy')}
             aria-label={`${t('barcode.copyPreset')}: ${actionName()}`}>{t('barcode.copyPreset')}</Button>
         </Show>
+        <Show when={canTestPrint()}>
+          <Button size="sm" variant="ghost" data-test-print-preset={props.preset} disabled={!testPrintAvailable(props.config)} onClick={() => props.onTestPrint(props.preset)}
+            title={testPrintAvailable(props.config) ? undefined : t('barcode.stockFitError')}
+            aria-label={`${t('barcode.testPrint')}: ${actionName()}`}>{t('barcode.testPrint')}</Button>
+        </Show>
         <Show when={props.saved && auth.hasPermission('design:delete') && props.saved}>
           {(design) => <Button size="sm" variant="ghost" class="bp-library-delete" disabled={ws.isSaving()} onClick={() => ws.setDesignToDelete(design())}
             aria-label={`${t('common.delete')}: ${actionName()}`}>{t('common.delete')}</Button>}
@@ -57,6 +65,8 @@ export function PresetsTab(props: { onGoToDesigner: () => void }) {
   const open = (key: string, mode: 'edit' | 'copy') => {
     if (ws.openDraft(key, mode)) props.onGoToDesigner();
   };
+  const [testDesign, setTestDesign] = createSignal<TestPrintDesign>();
+  const testPrint = (key: string) => setTestDesign(ws.presetDesign(key));
   const create = () => {
     if (ws.openDraft(null, 'new')) props.onGoToDesigner();
   };
@@ -74,7 +84,7 @@ export function PresetsTab(props: { onGoToDesigner: () => void }) {
       <PresetStatus />
       <section class="bp-library-group" aria-labelledby="bp-library-builtin">
         <h3 id="bp-library-builtin">{t('barcode.builtinPresets')}</h3>
-        <ul><For each={BUILTINS}>{([key, config]) => <PresetRow preset={key} config={config} onOpen={open} />}</For></ul>
+        <ul><For each={BUILTINS}>{([key, config]) => <PresetRow preset={key} config={config} onOpen={open} onTestPrint={testPrint} />}</For></ul>
       </section>
       <Show when={auth.hasPermission('design:read')}>
         <section class="bp-library-group" aria-labelledby="bp-library-saved">
@@ -82,7 +92,7 @@ export function PresetsTab(props: { onGoToDesigner: () => void }) {
           <Loading fallback={<p class="bp-library-empty" role="status">{t('common.loading')}</p>}>
             <Show when={ws.serverDesignsError()} fallback={
               <Show when={ws.serverDesigns().length} fallback={<p class="bp-library-empty">{t(auth.hasPermission('design:create') ? 'barcode.libraryEmptyCreate' : 'barcode.libraryEmpty')}</p>}>
-                <ul><For each={ws.serverDesigns()}>{(design) => <PresetRow preset={`${SERVER_PRESET_PREFIX}${design.id}`} config={toPresetConfig(design)} saved={design} onOpen={open} />}</For></ul>
+                <ul><For each={ws.serverDesigns()}>{(design) => <PresetRow preset={`${SERVER_PRESET_PREFIX}${design.id}`} config={toPresetConfig(design)} saved={design} onOpen={open} onTestPrint={testPrint} />}</For></ul>
               </Show>
             }>
               <div class="bp-library-empty bp-inline-actions" role="alert">
@@ -93,6 +103,7 @@ export function PresetsTab(props: { onGoToDesigner: () => void }) {
           </Loading>
         </section>
       </Show>
+      <TestPrintDialog design={testDesign()} onClose={() => setTestDesign(undefined)} />
     </section>
   );
 }
