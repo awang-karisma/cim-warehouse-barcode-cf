@@ -62,7 +62,7 @@ const canSeeReports = createMemo(() => auth.hasAnyPermission('report:read', 'rep
 
 ## 4. Grant it to roles
 
-A new permission is granted to no role. Superadmin still passes because it passes every check. Give it to the built-in roles that should have it in a new migration, for example `migrations/0014_report_permissions.sql`:
+A new permission is granted to no role. Superadmin still passes because it passes every check. Give it to the built-in roles that should have it in a new migration. Give it the next free number in `migrations/`, for example `migrations/0015_report_permissions.sql` if the last one is `0014_remove_audit_sheet.sql`:
 
 ```sql
 INSERT OR IGNORE INTO role_permissions (role_id, permission)

@@ -26,12 +26,12 @@ Never copy database IDs from another installation.
 
 In GitHub, create two environments named `dev` and `prod`. Add these to each one:
 
-- **Secrets for deploying:** `CLOUDFLARE_ACCOUNT_ID`, and a `CLOUDFLARE_API_TOKEN` that can deploy Workers and change D1 databases.
-- **Secrets for the app:** `GOOGLE_CLIENT_ID`, `JWT_SECRET` and `SUPERADMIN_EMAILS`. See [Set up sign-in](../local/) for the values. In Google OAuth, add the site's HTTPS address as an authorized origin.
+- **Secrets:** a `CLOUDFLARE_API_TOKEN` that can deploy Workers and change D1 databases, and the app's `JWT_SECRET`.
+- **Variables:** `CLOUDFLARE_ACCOUNT_ID`, and the app's `GOOGLE_CLIENT_ID` and `SUPERADMIN_EMAILS`. See [Set up sign-in](../local/) for the app values. In Google OAuth, add the site's HTTPS address as an authorized origin.
 - **Optional variables:** `D1_DATABASE_ID` replaces the database ID from `wrangler.jsonc` for that environment. `CUSTOM_DOMAIN` sets a custom domain for the Worker.
 
 :::caution
-If the Google client ID is missing or empty, anyone can use the app without signing in. Add the app secrets before you share the address. Values in your local `.dev.vars` file are not deployed.
+If the Google client ID is missing or empty, anyone can use the app without signing in. Add the app secrets and variables before you share the address. Values in your local `.dev.vars` file are not deployed.
 :::
 
 ## Release and check
@@ -41,7 +41,7 @@ First, complete the [one-time release setup](https://github.com/awang-karisma/ci
 - **Development:** push a change that triggers a release (such as a `feat:` or `fix:` commit) to `dev`. This publishes a prerelease.
 - **Production:** merge the automatic pull request into `main` with **Create a merge commit**.
 
-The [workflow](https://github.com/awang-karisma/cim-warehouse-barcode-cf/blob/main/.github/workflows/ci-deploy.yml) runs the checks, prepares the Docker image, applies [pending migrations](../migrations/), uploads the app secrets you provided and deploys the Worker. It publishes the release last.
+The [workflow](https://github.com/awang-karisma/cim-warehouse-barcode-cf/blob/main/.github/workflows/ci-deploy.yml) runs the checks, prepares the Docker image, applies [pending migrations](../migrations/), uploads the app secrets and variables you provided and deploys the Worker. It publishes the release last.
 
 To run it by hand, open **Actions → CI, Deploy & Docker Image → Run workflow**. Choose the `dev` branch for development or `main` for production. If there is nothing new to release, it deploys the current commit without creating a release.
 

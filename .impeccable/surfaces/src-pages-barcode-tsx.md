@@ -2,16 +2,16 @@
 version: 1
 slug: "src-pages-barcode-tsx"
 primary_target: "src/pages/Barcode.tsx"
-related_targets: ["src/pages/barcode/QueueTab.tsx","src/pages/barcode/DesignerTab.tsx","src/pages/barcode/PresetsTab.tsx","src/pages/barcode/PreviewTab.tsx","src/components/barcode/PrintPreview.tsx"]
+related_targets: ["src/pages/barcode/QueueTab.tsx","src/pages/barcode/DesignerTab.tsx","src/pages/barcode/PresetsTab.tsx","src/pages/barcode/PreviewTab.tsx","src/components/barcode/PrintPreview.tsx","src/components/barcode/TestPrint.tsx","src/components/barcode/HelperPrint.tsx"]
 ---
 
 # Surface Brief: Barcode Printer (`/barcode`)
 
 - **Mode:** operate
-- **Scope:** `src/pages/Barcode.tsx`, `src/pages/barcode/workspace.css`, `src/pages/barcode/QueueTab.tsx`, `src/pages/barcode/QueuePrintPlan.tsx`, `src/pages/barcode/DesignerTab.tsx`, `src/pages/barcode/PresetsTab.tsx`, `src/pages/barcode/PreviewTab.tsx`, `src/components/barcode/PrintPreview.tsx`, `src/lib/barcode-print-layout.ts`
+- **Scope:** `src/pages/Barcode.tsx`, `src/pages/barcode/workspace.css`, `src/pages/barcode/QueueTab.tsx`, `src/pages/barcode/QueuePrintPlan.tsx`, `src/pages/barcode/DesignerTab.tsx`, `src/pages/barcode/PresetsTab.tsx`, `src/pages/barcode/PreviewTab.tsx`, `src/components/barcode/PrintPreview.tsx`, `src/components/barcode/TestPrint.tsx`, `src/components/barcode/HelperPrint.tsx`, `src/lib/barcode-print-layout.ts`, `src/lib/barcode-test-print.ts`
 - **Audience:** Warehouse print-station operators (primary desktop, plus phone-width operators) scanning/searching catalog items, managing print queue quantities and slot offsets, selecting/customizing label presets, and printing at exact physical millimeter dimensions.
 - **Task:** Scan or enter catalog codes or add manual rows, adjust selection and print quantities, inspect active stock dimensions and first-page slot allocation alongside the queue, customize symbology/layout/presets when needed, and verify rendered label sheets before invoking browser print.
-- **Constraints:** Preserve `LabelPrintRouteGuard`, query-param tab routing (`?tab=queue|designer|presets|preview`, defaulting unknown/missing `tab` to Queue without rewriting URL), all permission gates (`design:create`, `design:update`, `design:delete`, layout presets), `PrintPreview` physical millimeter geometry (`@page`, `.print-sheet`, `.barcode-label`, `.skip-placeholder`), and dark/light/i18n (`en`/`id`) support. Route-local visual language only; do not alter global tokens or other routes.
+- **Constraints:** Preserve `LabelPrintRouteGuard`, query-param tab routing (`?tab=queue|designer|presets|preview`, defaulting unknown/missing `tab` to Queue without rewriting URL), all permission gates (`design:create`, `design:update`, `design:delete`, layout presets), `PrintPreview` physical millimeter geometry (`@page`, `.print-sheet`, `.barcode-label`, `.skip-placeholder`), the Test Print print root (`.test-print-root` with its own `#test-print-page-css` `@page`), and dark/light/i18n (`en`/`id`) support. Route-local visual language only; do not alter global tokens or other routes.
 
 ## Direction contract
 
@@ -30,3 +30,9 @@ related_targets: ["src/pages/barcode/QueueTab.tsx","src/pages/barcode/DesignerTa
 - **FIRST VIEWPORT:** Keep the four-tab shell. A compact draft/active header and actions frame one wide canvas with Label and Sheet/Roll views, plus a Media/Barcode/Elements inspector. Stack the inspector on phones. The library presents stock dimensions and effective grid before Use, Edit, or Copy.
 - **FORM:** `seed: none (pinned)` by the confirmed "canvas-first Label Designer and a separate Preset Library." Signature: pick an element in either view of its editing controls and keep its millimeter frame and numeric fields in sync. No motion that moves the editing target.
 - **FINISH:** unreviewed and undocumented is unfinished; this build ends with the finish review, the verdict, DESIGN.md, and every shipping raster carrying its provenance.
+
+### Test Print
+
+- **Where:** a **Test Print** button in the Designer header (prints the current draft, saved or not) and on each Presets row, built-in presets included. Both are shown only with `design:create` or `design:update` (`useCanTestPrint` in `src/components/barcode/TestPrint.tsx`); the Presets row button is disabled when the preset's grid doesn't fit its Media (`testPrintAvailable`).
+- **Dialog:** `TestPrintDialog` picks Layout Test or Alignment Test and a count (Sheets or Rows, 1 to 10), then prints in the browser or, for a Label Roll, through the Helper (`HelperPrintStatus` from `src/components/barcode/HelperPrint.tsx`). It never reads or changes the Print Queue.
+- **Print root:** browser printing renders a body-level `.test-print-root` (a `Portal`, reusing `PrintSheet` and `RenderedBarcodeLabel`) with its own `#test-print-page-css` `@page` style, and switches the Preview's `#dynamic-print-css` off (`media="not all"`) while it prints. Keep the two print styles from clashing.

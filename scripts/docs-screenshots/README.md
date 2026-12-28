@@ -10,8 +10,8 @@ capture: refreshing them is a step you run (below), then review and commit.
 
 User-facing pages get screenshots: Stock opname (`stock/`), Barcode printing
 (`labels/`), Access, Install helper and Troubleshooting. Developer and
-deployment pages (local setup, Cloudflare, migrations, Docker, connect helper)
-get none. Install helper and Troubleshooting have none so far: their sections
+deployment pages (local setup, Cloudflare, migrations, Docker, connect helper,
+permissions) get none. Install helper and Troubleshooting have none so far: their sections
 are command-line steps or rules, with nothing on screen to find.
 
 Judge each section of a user-facing page on its content:

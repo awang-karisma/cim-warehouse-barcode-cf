@@ -38,7 +38,7 @@ sidebar and pending-approval page (hover the version), and in `/health`.
 cp .env.example .env      # fill in GOOGLE_CLIENT_ID, JWT_SECRET (>= 32 bytes), SUPERADMIN_EMAILS
 docker login ghcr.io      # only if the package is private: a PAT with read:packages
 docker compose pull && docker compose up -d
-curl http://localhost:8787/health   # {"status":"ok","version":"…","commit":"…","buildDate":"…"}
+curl http://localhost:8787/health   # {"status":"ok","version":"…","commit":"…","buildDate":"…","mode":"…"}
 ```
 
 Pick the image with `WAREHOUSE_IMAGE` in `.env`. Pin a version (`:1.4.0`)

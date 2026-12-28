@@ -119,13 +119,15 @@ shown with `<Screenshot id>` on the English page and its `id/` copy. Read
 
 ## Agent skills
 
+`.docs/` is gitignored: in a worktree, read the files below from the main checkout (`git worktree list` names it).
+
 ### Issue tracker
 
 Issues and specs live as local markdown files under `.scratch/<feature-slug>/`. See `.docs/agents/issue-tracker.md`.
 
 ### Triage labels
 
-Default vocabulary (`needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`), recorded as a `Status:` line in each issue file. See `.docs/agents/triage-labels.md`.
+Default vocabulary (`needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`, and `resolved` once done), recorded as a `Status:` line in each issue file. See `.docs/agents/triage-labels.md`.
 
 ### Domain docs
 

@@ -8,7 +8,7 @@ Warehouse Barcode membantu Anda menghitung stok dan mencetak label barcode. Untu
 ## Apa yang ingin Anda lakukan?
 
 - **Menghitung stok:** [Buka atau impor sesi](./stock/sessions/), [hitung barang](./stock/counting/), lalu [periksa dan unduh hasilnya](./stock/results/).
-- **Mencetak label:** [Masukkan barang ke antrean cetak](./labels/queue/), [pilih tata letak label](./labels/design/), lalu [cetak lembar uji](./labels/printing/).
+- **Mencetak label:** [Masukkan barang ke antrean cetak](./labels/queue/), [pilih tata letak label](./labels/design/), lalu [periksa preset dengan Cetak Uji](./labels/printing/#periksa-preset-dengan-cetak-uji).
 - **Mengatur akses:** [Setujui pengguna baru dan berikan peran](./access/).
 - **Menjalankan aplikasi:** [Jalankan di komputer Anda](./setup/local/), [pasang di Cloudflare](./setup/cloudflare/), atau [jalankan sendiri dengan Docker](./setup/docker/).
 

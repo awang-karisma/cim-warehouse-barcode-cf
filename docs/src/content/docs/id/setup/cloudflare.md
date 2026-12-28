@@ -26,12 +26,12 @@ Jangan pernah menyalin ID database dari instalasi lain.
 
 Di GitHub, buat dua lingkungan (environment) bernama `dev` dan `prod`. Tambahkan nilai berikut ke masing-masing:
 
-- **Rahasia untuk penerapan:** `CLOUDFLARE_ACCOUNT_ID`, dan `CLOUDFLARE_API_TOKEN` yang bisa menerapkan Worker dan mengubah database D1.
-- **Rahasia untuk aplikasi:** `GOOGLE_CLIENT_ID`, `JWT_SECRET`, dan `SUPERADMIN_EMAILS`. Lihat [Atur proses masuk](../local/) untuk nilainya. Di Google OAuth, daftarkan alamat HTTPS situs sebagai asal yang diizinkan.
+- **Rahasia (secrets):** `CLOUDFLARE_API_TOKEN` yang bisa menerapkan Worker dan mengubah database D1, serta `JWT_SECRET` untuk aplikasi.
+- **Variabel (variables):** `CLOUDFLARE_ACCOUNT_ID`, serta `GOOGLE_CLIENT_ID` dan `SUPERADMIN_EMAILS` untuk aplikasi. Lihat [Atur proses masuk](../local/) untuk nilai aplikasi. Di Google OAuth, daftarkan alamat HTTPS situs sebagai asal yang diizinkan.
 - **Variabel opsional:** `D1_DATABASE_ID` menggantikan ID database dari `wrangler.jsonc` untuk lingkungan tersebut. `CUSTOM_DOMAIN` mengatur domain khusus untuk Worker.
 
 :::caution
-Jika ID klien Google kosong atau tidak ada, siapa pun bisa memakai aplikasi tanpa masuk. Isi rahasia aplikasi sebelum membagikan alamatnya. Nilai di berkas `.dev.vars` lokal tidak ikut diterapkan.
+Jika ID klien Google kosong atau tidak ada, siapa pun bisa memakai aplikasi tanpa masuk. Isi rahasia dan variabel aplikasi sebelum membagikan alamatnya. Nilai di berkas `.dev.vars` lokal tidak ikut diterapkan.
 :::
 
 ## Rilis dan periksa
@@ -41,7 +41,7 @@ Pertama, selesaikan [pengaturan rilis satu kali](https://github.com/awang-karism
 - **Pengembangan:** push perubahan yang memicu rilis (misalnya commit `feat:` atau `fix:`) ke `dev`. Ini menerbitkan prerelease.
 - **Produksi:** gabungkan pull request otomatis ke `main` dengan **Create a merge commit**.
 
-[Alur kerja](https://github.com/awang-karisma/cim-warehouse-barcode-cf/blob/main/.github/workflows/ci-deploy.yml) menjalankan pemeriksaan, menyiapkan image Docker, menerapkan [migrasi yang tertunda](../migrations/), mengunggah rahasia aplikasi yang Anda isi, lalu menerapkan Worker. Rilis diterbitkan paling akhir.
+[Alur kerja](https://github.com/awang-karisma/cim-warehouse-barcode-cf/blob/main/.github/workflows/ci-deploy.yml) menjalankan pemeriksaan, menyiapkan image Docker, menerapkan [migrasi yang tertunda](../migrations/), mengunggah rahasia dan variabel aplikasi yang Anda isi, lalu menerapkan Worker. Rilis diterbitkan paling akhir.
 
 Untuk menjalankannya secara manual, buka **Actions → CI, Deploy & Docker Image → Run workflow**. Pilih cabang `dev` untuk pengembangan atau `main` untuk produksi. Jika tidak ada yang baru untuk dirilis, commit saat ini tetap diterapkan tanpa membuat rilis.
 

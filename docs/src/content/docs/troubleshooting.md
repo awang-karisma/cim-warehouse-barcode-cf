@@ -25,7 +25,7 @@ The queue is saved in one browser only. Go back to the browser and account you u
 
 ## Labels don't line up with the stickers
 
-In the browser's print window, check the paper size, 100% scale, margins and headers. If the print preview is already wrong, check the [preset and layout](../labels/design/) and the number of skipped positions. Print one test sheet after each change.
+In the browser's print window, check the paper size, 100% scale, margins and headers. If the print preview is already wrong, check the [preset and layout](../labels/design/) and the number of skipped positions. Run a [Test Print](../labels/printing/#check-a-preset-with-a-test-print) after each change.
 
 ## My changes don't show on the expected server
 

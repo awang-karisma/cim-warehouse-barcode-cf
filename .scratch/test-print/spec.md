@@ -1,6 +1,6 @@
 # Test Print: check a Print Preset against real Media before printing labels
 
-Status: ready-for-agent
+Status: resolved (implemented in commit ee25bae)
 
 ## Problem Statement
 
@@ -45,8 +45,8 @@ Staff print the test, compare it with the Media (or print on plain paper and hol
 
 ## Implementation Notes
 
-- The Designer proof sample (`SAMPLE` in `src/pages/barcode/DesignerProof.tsx`) becomes the shared source for Layout Test data.
-- Browser printing reuses the existing print CSS (`@page` sizing in `src/components/barcode/PrintPreview.tsx`) and has to avoid clashing with the Preview tab's dynamic print style.
+- The Designer proof sample becomes the shared source for Layout Test data. As built: it is `SAMPLE_LABEL_ITEM` in `src/lib/barcode-test-print.ts`, imported by `src/pages/barcode/DesignerProof.tsx` (which was the old `SAMPLE`).
+- Browser printing reuses the existing print CSS (`@page` sizing in `src/components/barcode/PrintPreview.tsx`) and has to avoid clashing with the Preview tab's dynamic print style. As built: `src/components/barcode/TestPrint.tsx` reuses `PrintSheet` and `RenderedBarcodeLabel` but not the Preview's `@page` CSS. It adds its own `#test-print-page-css` `@page` style (the preset's sheet size, zero margin), switches `#dynamic-print-css` off (`media="not all"`) while printing, and prints from a body-level `.test-print-root`.
 - ZPL generation extends `src/lib/barcode-print-request.ts` with corner-tick output, using the same per-Slot offset calculation as `generateZpl`.
 - Glossary: add Test Print, Layout Test and Alignment Test (already in `GLOSSARY.md`) to `docs/src/data/glossary/en.json` and `id.json`.
 - User docs: add a Test Print section to the label-printing docs in English and Indonesian, including the plain-paper tip. Add screenshots of the Test Print dialog to `docs/src/screenshots.ts` and run `pnpm docs:screenshots` (see `scripts/docs-screenshots/README.md`).
@@ -56,4 +56,4 @@ Staff print the test, compare it with the Media (or print on plain paper and hol
 
 - Unit: build both kinds of Test Print for a sheet preset (`tj-108`) and a Roll preset (`thermal-50-30`), and check Slot positions against `resolvePrintGrid`. Check the count limits (0, 1, 10, 11, non-integer), that Skipped Slots are ignored, and the corner-tick `^GB` output and its offsets for each column of a multi-column Roll.
 - UI: Test Print is hidden without `design:create`/`design:update` and disabled for a draft that doesn't fit. Running one leaves the Print Queue unchanged.
-- Manual: print an Alignment Test of `tj-108` and of a Roll preset on real Media and check the ticks land on the sticker corners.
+- Manual: print an Alignment Test of `tj-108` and of a Roll preset on real Media and check the ticks land on the sticker corners. Not yet recorded: no result of this check on real Media has been written down.

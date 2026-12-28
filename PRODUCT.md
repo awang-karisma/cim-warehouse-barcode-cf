@@ -8,35 +8,35 @@ web
 
 ## Users
 
-- **Warehouse & receiving clerks (desktop/laptop):** Prepare and print item and carton barcode labels on A4 sticker sheets or thermal label rolls, import line items from Accurate Online documents, and record inbound goods receipts.
-- **Warehouse floor staff (mobile phones/tablets & USB/Bluetooth scanners):** Scan barcodes and handle receiving or stock opname workflows directly on the warehouse floor.
-- **Inventory & operations admins:** Configure Accurate Online accounts and active databases, manage reusable page/label layout templates, and administer users, roles, and RBAC permissions.
+- **Warehouse clerks (desktop/laptop):** Build a Print Queue (by hand or from an Excel column import), design Label Layouts and print item labels on A4 sticker sheets or thermal Label Rolls.
+- **Warehouse floor staff (phones/tablets, USB/Bluetooth or camera scanning):** Count stock during a Stock Opname, scan items, and record Tracking Entries and Pending Dispatches on the floor.
+- **Inventory & operations admins:** Import Accurate Online Snapshots, verify Submitted Sessions, export the Accurate Import and the Reconciliation Report, manage Print Presets, and administer users, roles and permissions.
 
 ## Product Purpose
 
-Warehouse Barcode is an internal warehouse barcode printing and Accurate Online operations workstation. It lets warehouse teams turn ERP inventory and transaction lines directly into millimeter-accurate physical barcode labels and execute idempotent receiving workflows without manual SKU re-entry or double-submission risk.
+Warehouse Barcode is an internal warehouse workstation for two jobs: printing millimetre-accurate barcode labels, and running Stock Opname against Accurate Online. Accurate stays the system of record; the app exchanges data with it only through Accurate's own report workbooks (import) and import workbooks (export), never through an API.
 
-Success means clerks can go from an Accurate Online document or item search to accurately aligned printed stickers in seconds, and floor/receiving updates reconcile deterministically with Accurate Online.
+Success means clerks go from a Print Queue to correctly aligned labels without wasting Media, and an Opname Session ends with an Accurate Import and a Reconciliation Report that explain every Quantity Variance.
 
 ## Positioning
 
-A self-hosted, single-binary internal workstation purpose-built around Indonesian warehouse sticker formats (Tom & Jerry A4 sheets with skip-slot reuse, continuous thermal rolls) and direct Accurate Online integration (`web` SAML/TOTP and `official` HMAC API) with an atomic draft-review-submit state machine for ERP writes.
+A self-hosted or Cloudflare-hosted internal workstation built around Indonesian warehouse sticker formats (Tom & Jerry A4 sheets with Skipped Slots, continuous thermal rolls printed as ZPL through the local Helper) and a Stock Opname flow that reconciles physical counts with Accurate Online Snapshots, including Pending Dispatches.
 
 ## Operating Context
 
-- **Deployment:** Internal company workstation deployed as a self-hosted Go single binary (`embed_frontend`) or Docker container backed by SQLite (or Postgres), with optional Google OAuth (or auth-bypass mode in trusted local environments).
-- **Printing workflows:** Browser `window.print()` with `@media print` millimeter geometry across A4 sticker grids (including `skipCount` 0–50 for partially used sheets) and continuous thermal rolls, plus a drag-and-drop millimeter label layout designer.
-- **ERP workflows:** Multi-account Accurate Online connections (`web` provider with SAML SSO + TOTP MFA; `official` HMAC-SHA256 provider) feeding item lookup, 6 read-only document sources (`receive-item`, `purchase-order`, `sales-order`, `delivery-order`, `stock-opname-order`, `stock-opname-result`), and `/receiving` safe-write submission.
-- **Devices & input:** Desktop/laptop browsers at print stations alongside mobile/tablet browsers and HID/camera barcode scanning on the warehouse floor.
+- **Deployment:** Cloudflare Worker with a D1 database (`wrangler.jsonc`), deployed by GitHub Actions to `dev` and `prod`, or self-hosted as a Docker image running workerd (`Dockerfile`, `SELF_HOSTING.md`). Google sign-in; with no `GOOGLE_CLIENT_ID` the app runs without sign-in (auth bypass, trusted local use only).
+- **Printing workflows:** Browser printing with `@media print` millimetre geometry for A4 sticker grids (with Skipped Slots for partly used sheets) and Label Rolls; raw ZPL to a Label Printer through the local Helper (`127.0.0.1:17980`) with Media Tracking; Test Print to check a Print Preset against Media without touching the Print Queue; a drag-and-drop millimetre Label Layout designer.
+- **Stock Opname workflows:** Import an Accurate warehouse quantity report as the Snapshot, count (optionally in Blind Mode) with Scan Events, record lot/expiry/serial Tracking Entries and Pending Dispatches, submit, verify, then export the Accurate Import and the Reconciliation Report.
+- **Devices & input:** Desktop/laptop browsers at Print Stations, and phone/tablet browsers with HID or camera barcode scanning on the floor.
 
 ## Capabilities and Constraints
 
-- **Label engine:** 5 barcode symbologies (`CODE128`, `CODE39`, `EAN-13`, `QR`, `Data Matrix`), 9 element types (`company`, `itemName`, `barcode`, `barcodeText`, `itemCode`, `price`, `unit`, `line`, `customText`), built-in presets (`tj-108`, `tj-121`, `thermal-50-30`, `thermal-40-20`, etc.), and persisted custom page designs / layout presets.
-- **Safe-write & ERP constraints:** Accurate Online writes must preserve the local `draft` → `reviewed` → `submitting` → `submitted` / `submit_failed` / `submit_unknown` state machine, atomic claim locking, `uniqueDataNumber` idempotency, and explicit `account_id` + `database_id` binding.
-- **Security & RBAC constraints:** Preserve granular permission enforcement (`design`, `preset`, `accurate`, `accurate_account`, `receiving`, `user`, `role`, `system`) across backend handlers and frontend `<PermissionGuard>` / navigation gating, plus AES-256-GCM encryption and secret redaction for stored Accurate credentials.
-- **Localization:** Bilingual English (`en`) and Indonesian (`id`) UI via `@solid-primitives/i18n` (`web/src/i18n/`).
-- **Frontend status ownership:** Pages read reactive Accurate status from `activeStatus()` (`web/src/stores/accurateAuth.ts`) rather than fetching `/api/v1/accurate/status` independently.
-- **Platform boundaries:** Pure-Go backend (`CGO_ENABLED=0`), SolidJS + Vite + Tailwind CSS v4 frontend. Direct raw ESC/POS or ZPL thermal printer streaming, camera/HID scanner components, and outbound picking / stock opname write flows are documented roadmap/planning initiatives, not shipped capabilities.
+- **Label engine:** 5 barcode symbologies (`CODE128`, `CODE39`, `EAN13`, `QRCODE`, `DATAMATRIX`), 8 element types (`company`, `itemName`, `barcode`, `barcodeText`, `itemCode`, `unit`, `separator`, `customText`), built-in presets (`tj-108`, `tj-121`, `thermal-50-30`, `thermal-40-20`), and saved page designs and Print Presets.
+- **Accurate boundary:** Only workbook files cross to Accurate: native report imports (`src/lib/native-stock-report.ts`, `src/lib/native-tracking-report.ts`) and the Accurate Import export (`src/lib/warehouse-xlsx-export.ts`). No Accurate credentials are stored.
+- **Stock Opname constraints:** Opname Sessions are independent (Session Independence); Counting Locks, the Submitted → Verified lifecycle and self-approval rules must hold on the server, not only in the UI.
+- **Security & RBAC constraints:** Preserve permission enforcement for `design`, `preset`, `opname` (read, read-all, write, delete-all, override-lock, review, self-approve, export), `label_print_manual`, `user`, `role` and `system` (`src/domain.ts`) in server handlers (`executeAuthorizedCall`) and in the UI (`<PermissionGuard>`, navigation gating).
+- **Localization:** Bilingual English (`en`) and Indonesian (`id`) UI via `@solid-primitives/i18n` (`src/i18n/`), and bilingual user docs (`docs/`).
+- **Platform boundaries:** Solid 2.0 + Vite + Tailwind CSS v4 frontend served by the same Worker as the API. Label Rolls print as ZPL only; there is no ESC/POS output.
 
 ## Brand Commitments
 
@@ -45,13 +45,13 @@ A self-hosted, single-binary internal workstation purpose-built around Indonesia
 
 ## Evidence on Hand
 
-- **Working application:** Full Go backend (`cmd/barcode-server`, `pkg/`) and SolidJS SPA (`web/src/`) with built-in paper/thermal presets (`web/src/stores/barcodeConfig.ts`), 6 Accurate document workspaces, `/receiving`, `/accurate`, `/admin/users`, and `/admin/roles`.
-- **Architecture & protocol docs:** `docs/architecture.md`, `docs/barcode-printing.md`, `docs/accurate-integration.md`, `docs/accurate-web-write-protocol.md`, `docs/security-rbac.md`, `docs/api-reference.md`, and `docs/plan/warehouse-scan-improvement-index.md`.
+- **Working application:** Routes `/barcode` (Print Queue, Designer, Presets), `/opname`, `/admin/users` and `/admin/roles` (`src/routes.ts`); Worker API under `src/server/`; D1 migrations in `migrations/`; built-in presets in `src/stores/barcodeWorkspace.tsx`.
+- **Docs:** Bilingual Starlight user and setup docs in `docs/`, domain terms in `GLOSSARY.md`, design system in `DESIGN.md`, self-hosting in `SELF_HOSTING.md`.
 - **Absences not to fabricate:** No external customer testimonials, third-party SaaS pricing, public marketing benchmarks, or custom brand logo image files exist in the repository.
 
 ## Product Principles
 
-1. **Physical accuracy over screen approximation:** Label coordinates, print previews, and sticker presets stay strictly anchored in millimeters so printed labels match physical media.
-2. **Idempotent, explicit ERP state:** Never hide Accurate Online account/database binding or retry ambiguous ERP writes without deterministic claim and reconciliation guards.
-3. **Speed at the desk and on the floor:** Keep queue entry, document import, skip-slot printing, and scan/receiving actions fast and scannable on both desktop workstations and mobile devices.
-4. **Role-scoped clarity:** Surface only the accounts, mutations, and admin controls permitted by the operator's RBAC capabilities.
+1. **Physical accuracy over screen approximation:** Label coordinates, print previews and presets stay anchored in millimetres so printed labels match physical Media; Test Print checks that before a real job.
+2. **Explicit reconciliation with Accurate:** Never hide where a quantity came from: every Quantity Variance traces to counts, Scan Events or Verified Pending Dispatches, and exports are deterministic workbooks the user imports into Accurate themselves.
+3. **Speed at the desk and on the floor:** Keep queue entry, Skipped Slot printing, scanning and counting fast and scannable on desktop workstations and mobile devices.
+4. **Role-scoped clarity:** Surface only the sessions, mutations and admin controls the operator's permissions allow.

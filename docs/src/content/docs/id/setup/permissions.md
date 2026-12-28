@@ -62,7 +62,7 @@ const canSeeReports = createMemo(() => auth.hasAnyPermission('report:read', 'rep
 
 ## 4. Berikan ke peran
 
-Izin baru belum diberikan ke peran mana pun. Superadmin tetap lolos karena lolos semua pemeriksaan. Berikan ke peran bawaan yang membutuhkannya dalam migrasi baru, misalnya `migrations/0014_report_permissions.sql`:
+Izin baru belum diberikan ke peran mana pun. Superadmin tetap lolos karena lolos semua pemeriksaan. Berikan ke peran bawaan yang membutuhkannya dalam migrasi baru. Beri nomor berikutnya yang belum dipakai di `migrations/`, misalnya `migrations/0015_report_permissions.sql` jika yang terakhir `0014_remove_audit_sheet.sql`:
 
 ```sql
 INSERT OR IGNORE INTO role_permissions (role_id, permission)

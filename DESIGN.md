@@ -13,12 +13,10 @@ colors:
   sidebar-tray: "hsl(0 0% 98%)"
   sidebar-text: "hsl(240 5.3% 26.1%)"
   sidebar-rule: "hsl(220 13% 91%)"
-  focus-blue: "hsl(217.2 91.2% 59.8%)"
-  status-complete: "#10b981"
-  status-processing: "#f59e0b"
-  status-pending: "#a855f7"
-  status-cancelled: "#ef4444"
-  status-incomplete: "#eab308"
+  sidebar-focus-blue: "hsl(217.2 91.2% 59.8%)"
+  status-success: "#10b981"
+  status-warning: "#f59e0b"
+  status-error: "#ef4444"
 typography:
   display:
     fontFamily: "Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif"
@@ -120,7 +118,7 @@ Spacing: xs 4px, sm 8px, md 16px, lg 24px, sheet-pad 10mm
 Radius: sm 4px, md 6px, lg 8px, xl 12px, full 9999px
 North Star: "The Dispatch Manifest"
 Rules:
-- The Monochrome Chrome Rule. Never introduce decorative brand hues or marketing gradients into workspace chrome; color enters the screen only for semantic status (`selesai`, `proses`, `pending`, `batal`, `belum-selesai`) or user-authored label content.
+- The Monochrome Chrome Rule. Never introduce decorative brand hues or marketing gradients into workspace chrome; color enters the screen only for semantic status (the `success`, `warning` and `error` Badge variants in `src/components/ui/badge.tsx`, destructive actions, fit and validation errors) or user-authored label content.
 - The Tabular Numerals Rule. Every dynamic count, stock quantity, variance, millimeter measurement, and stepper input must use `font-variant-numeric: tabular-nums` so columns never jitter as counts update.
 - The Flat-By-Default Rule. Rest-state cards, tables, and metric strips rely on `1px` borders; shadows appear only on active tab pills, floating dialogs/menus, and on-screen paper previews.
 Elevation:

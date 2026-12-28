@@ -70,41 +70,29 @@
         "canonical": "hsl(220 13% 91%)",
         "tonalRamp": ["#111827", "#1f2937", "#374151", "#6b7280", "#9ca3af", "#d1d5db", "#e5e7eb", "#f3f4f6"]
       },
-      "focus-blue": {
+      "sidebar-focus-blue": {
         "role": "semantic",
-        "displayName": "Focus Blue",
+        "displayName": "Sidebar Focus Blue",
         "canonical": "hsl(217.2 91.2% 59.8%)",
         "tonalRamp": ["#172554", "#1e3a8a", "#1d4ed8", "#2563eb", "#3b82f6", "#60a5fa", "#93c5fd", "#eff6ff"]
       },
-      "status-complete": {
+      "status-success": {
         "role": "semantic",
-        "displayName": "Status Complete",
+        "displayName": "Status Success",
         "canonical": "#10b981",
         "tonalRamp": ["#064e3b", "#065f46", "#047857", "#059669", "#10b981", "#34d399", "#6ee7b7", "#ecfdf5"]
       },
-      "status-processing": {
+      "status-warning": {
         "role": "semantic",
-        "displayName": "Status Processing",
+        "displayName": "Status Warning",
         "canonical": "#f59e0b",
         "tonalRamp": ["#451a03", "#78350f", "#92400e", "#b45309", "#d97706", "#f59e0b", "#fbbf24", "#fffbeb"]
       },
-      "status-pending": {
+      "status-error": {
         "role": "semantic",
-        "displayName": "Status Pending",
-        "canonical": "#a855f7",
-        "tonalRamp": ["#3b0764", "#581c87", "#6b21a8", "#7e22ce", "#9333ea", "#a855f7", "#c084fc", "#faf5ff"]
-      },
-      "status-cancelled": {
-        "role": "semantic",
-        "displayName": "Status Cancelled",
+        "displayName": "Status Error",
         "canonical": "#ef4444",
         "tonalRamp": ["#450a0a", "#7f1d1d", "#991b1b", "#b91c1c", "#dc2626", "#ef4444", "#f87171", "#fef2f2"]
-      },
-      "status-incomplete": {
-        "role": "semantic",
-        "displayName": "Status Incomplete",
-        "canonical": "#eab308",
-        "tonalRamp": ["#422006", "#713f12", "#854d0e", "#a16207", "#ca8a04", "#eab308", "#facc15", "#fefce8"]
       }
     },
     "typographyMeta": {
@@ -206,7 +194,7 @@
       "Strict separation between screen workstation chrome (`.no-print`) and physical millimeter (`mm`) print output (`@media print`)."
     ],
     "rules": [
-      { "name": "The Monochrome Chrome Rule", "body": "Never introduce decorative brand hues or marketing gradients into workspace chrome; color enters the screen only for semantic status (`selesai`, `proses`, `pending`, `batal`, `belum-selesai`) or user-authored label content.", "section": "colors" },
+      { "name": "The Monochrome Chrome Rule", "body": "Never introduce decorative brand hues or marketing gradients into workspace chrome; color enters the screen only for semantic status (the `success`, `warning` and `error` Badge variants in `src/components/ui/badge.tsx`, destructive actions, fit and validation errors) or user-authored label content.", "section": "colors" },
       { "name": "The Print-Black Invariant", "body": "Inside `@media print`, all chrome backgrounds strip to transparent and all foreground ink forces to `#000000` regardless of active dark mode.", "section": "colors" },
       { "name": "The Tabular Numerals Rule", "body": "Every dynamic count, stock quantity, variance, millimeter measurement, and stepper input must use `font-variant-numeric: tabular-nums` so columns never jitter as counts update.", "section": "typography" },
       { "name": "The Flat-By-Default Rule", "body": "Rest-state cards, tables, and metric strips rely on `1px` borders; shadows appear only on active tab pills, floating dialogs/menus, and on-screen paper previews.", "section": "elevation" }
