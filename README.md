@@ -45,7 +45,7 @@ Follow the [Cloudflare deployment guide](docs/src/content/docs/setup/cloudflare.
 ### Prepare GitHub releases
 
 1. Keep both `dev` and `main`. Enable **Allow merge commits** and disable **Automatically delete head branches**. Use **Create a merge commit** for the release PR, not squash or rebase.
-2. Configure the [environment secrets](docs/src/content/docs/setup/cloudflare.md) separately for `dev` and `prod`. Restrict deployments to `dev` and `main`, respectively. Give this repository Actions write access to its GHCR package.
+2. Configure the [environment secrets and variables](docs/src/content/docs/setup/cloudflare.md) separately for `dev` and `prod`. Restrict deployments to `dev` and `main`, respectively. Give this repository Actions write access to its GHCR package.
 3. For protected branches or required PR checks, set the repository Actions secret `REPOSITORY_PUSH_ACCESS` to a fine-grained token limited to this repo with **Contents** and **Pull requests** read/write. Allow that identity to push release commits to both branches, create `v*` tags and push Git notes. If a backmerge brings workflow changes across branches, it also needs **Workflows** write. Otherwise the built-in `GITHUB_TOKEN` works on unprotected branches with **Settings → Actions → General → Allow GitHub Actions to create and approve pull requests** enabled. Its pushes won't start new workflow runs.
 4. Once, before the first release, tag the root of the shared history in a full clone. Do not create a GitHub Release for this baseline or retag an established project.
 
@@ -56,7 +56,7 @@ git push origin refs/tags/v0.0.0
 
 ### Publish a release
 
-Push to `dev`. The [workflow](.github/workflows/ci-deploy.yml) verifies the app, plans a prerelease (`X.Y.Z-dev.N`) while the tests run, builds the docs once with that version and the committed screenshots, also while the tests run. Once the tests pass it builds the Docker image (pushed by digest only) and the Worker side by side. Only when both builds succeed does the `publish` job release: it migrates D1, deploys the prebuilt Worker, promotes the Docker tags, then commits `CHANGELOG.md`, tags the release and publishes GitHub notes. The built commit precedes the changelog commit. Merge the automatic `dev` → `main` PR for a stable release and backmerge. Pull with `git pull --ff-only` before starting more work on `dev`.
+Push to `dev`. The [workflow](.github/workflows/ci-deploy.yml) verifies the app and, while the tests run, plans a prerelease (`X.Y.Z-dev.N`) and builds the docs once with that version and the committed screenshots. Once the tests pass it builds the Docker image (pushed by digest only) and the Worker side by side. Only when both builds succeed does the `publish` job release: it migrates D1, deploys the prebuilt Worker, promotes the Docker tags, then commits `CHANGELOG.md`, tags the release and publishes GitHub notes. The built commit precedes the changelog commit, whose push skips the workflow. Merge the automatic `dev` → `main` PR for a stable release and backmerge. Pull with `git pull --ff-only` before starting more work on `dev`.
 
 [Release rules](release.config.mjs): `!` or `BREAKING CHANGE:` → major; `feat` → minor; `fix`, `perf`, `revert`, `chore(deps)`, `docs(manual)` and `docs(site)` → patch. Other commits alone do not deploy on push. A manual run with no bump deploys `0.0.0-build.g<sha>` without moving release aliases or creating a Git tag. Local builds default to `0.0.0`; CI injects `APP_VERSION` into the app and guides.
 

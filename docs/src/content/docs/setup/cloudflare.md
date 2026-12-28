@@ -30,6 +30,8 @@ In GitHub, create two environments named `dev` and `prod`. Add these to each one
 - **Variables:** `CLOUDFLARE_ACCOUNT_ID`, and the app's `GOOGLE_CLIENT_ID` and `SUPERADMIN_EMAILS`. See [Set up sign-in](../local/) for the app values. In Google OAuth, add the site's HTTPS address as an authorized origin.
 - **Optional variables:** `D1_DATABASE_ID` replaces the database ID from `wrangler.jsonc` for that environment. `CUSTOM_DOMAIN` sets a custom domain for the Worker.
 
+Optional repository secrets, outside the environments: `REPOSITORY_PUSH_ACCESS` when `dev` or `main` is protected (see the [one-time release setup](https://github.com/awang-karisma/cim-warehouse-barcode-cf/blob/main/README.md#prepare-github-releases)), and, only for the **Refresh docs screenshots** workflow, `ACCURATE_EMAIL` and `ACCURATE_PASSWORD` of an Accurate Online test account.
+
 :::caution
 If the Google client ID is missing or empty, anyone can use the app without signing in. Add the app secrets and variables before you share the address. Values in your local `.dev.vars` file are not deployed.
 :::
@@ -41,7 +43,7 @@ First, complete the [one-time release setup](https://github.com/awang-karisma/ci
 - **Development:** push a change that triggers a release (such as a `feat:` or `fix:` commit) to `dev`. This publishes a prerelease.
 - **Production:** merge the automatic pull request into `main` with **Create a merge commit**.
 
-The [workflow](https://github.com/awang-karisma/cim-warehouse-barcode-cf/blob/main/.github/workflows/ci-deploy.yml) runs the checks, prepares the Docker image, applies [pending migrations](../migrations/), uploads the app secrets and variables you provided and deploys the Worker. It publishes the release last.
+The [workflow](https://github.com/awang-karisma/cim-warehouse-barcode-cf/blob/main/.github/workflows/ci-deploy.yml) runs the checks and builds the docs. Once the checks pass it builds the Docker image and the Worker side by side. Only if both builds succeed does it apply [pending migrations](../migrations/), upload the app secrets and variables you provided, deploy the Worker, tag the Docker image and publish the release.
 
 To run it by hand, open **Actions → CI, Deploy & Docker Image → Run workflow**. Choose the `dev` branch for development or `main` for production. If there is nothing new to release, it deploys the current commit without creating a release.
 

@@ -30,6 +30,8 @@ Di GitHub, buat dua lingkungan (environment) bernama `dev` dan `prod`. Tambahkan
 - **Variabel (variables):** `CLOUDFLARE_ACCOUNT_ID`, serta `GOOGLE_CLIENT_ID` dan `SUPERADMIN_EMAILS` untuk aplikasi. Lihat [Atur proses masuk](../local/) untuk nilai aplikasi. Di Google OAuth, daftarkan alamat HTTPS situs sebagai asal yang diizinkan.
 - **Variabel opsional:** `D1_DATABASE_ID` menggantikan ID database dari `wrangler.jsonc` untuk lingkungan tersebut. `CUSTOM_DOMAIN` mengatur domain khusus untuk Worker.
 
+Rahasia repositori opsional, di luar lingkungan: `REPOSITORY_PUSH_ACCESS` jika `dev` atau `main` dilindungi (lihat [persiapan rilis satu kali](https://github.com/awang-karisma/cim-warehouse-barcode-cf/blob/main/README.md#prepare-github-releases)), dan, hanya untuk alur kerja **Refresh docs screenshots**, `ACCURATE_EMAIL` dan `ACCURATE_PASSWORD` akun uji Accurate Online.
+
 :::caution
 Jika ID klien Google kosong atau tidak ada, siapa pun bisa memakai aplikasi tanpa masuk. Isi rahasia dan variabel aplikasi sebelum membagikan alamatnya. Nilai di berkas `.dev.vars` lokal tidak ikut diterapkan.
 :::
@@ -41,7 +43,7 @@ Pertama, selesaikan [pengaturan rilis satu kali](https://github.com/awang-karism
 - **Pengembangan:** push perubahan yang memicu rilis (misalnya commit `feat:` atau `fix:`) ke `dev`. Ini menerbitkan prerelease.
 - **Produksi:** gabungkan pull request otomatis ke `main` dengan **Create a merge commit**.
 
-[Alur kerja](https://github.com/awang-karisma/cim-warehouse-barcode-cf/blob/main/.github/workflows/ci-deploy.yml) menjalankan pemeriksaan, menyiapkan image Docker, menerapkan [migrasi yang tertunda](../migrations/), mengunggah rahasia dan variabel aplikasi yang Anda isi, lalu menerapkan Worker. Rilis diterbitkan paling akhir.
+[Alur kerja](https://github.com/awang-karisma/cim-warehouse-barcode-cf/blob/main/.github/workflows/ci-deploy.yml) menjalankan pemeriksaan dan membuat dokumentasi. Setelah pemeriksaan lolos, alur ini membuat image Docker dan Worker secara bersamaan. Hanya jika keduanya berhasil, alur ini menerapkan [migrasi yang tertunda](../migrations/), mengunggah rahasia dan variabel aplikasi yang Anda isi, menerapkan Worker, memberi tag image Docker, lalu menerbitkan rilis.
 
 Untuk menjalankannya secara manual, buka **Actions → CI, Deploy & Docker Image → Run workflow**. Pilih cabang `dev` untuk pengembangan atau `main` untuk produksi. Jika tidak ada yang baru untuk dirilis, commit saat ini tetap diterapkan tanpa membuat rilis.
 
