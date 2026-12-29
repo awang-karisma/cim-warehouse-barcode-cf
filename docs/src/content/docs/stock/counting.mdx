@@ -1,6 +1,6 @@
 ---
 title: "Physical counts"
-description: "Scan items, fix a wrong total and hand a session over to someone else."
+description: "Scan items, record their Lot and ED, fix a wrong total and hand a session over to someone else."
 ---
 
 import Screenshot from '../../../components/Screenshot.astro';
@@ -19,13 +19,13 @@ Company policy is to suspend incoming and outgoing warehouse movements while cou
 
 ## Scan items
 
-1. Check that you are in the right warehouse session. Enter the number of units in **Qty**. It starts at 1.
-2. Scan or type the item code exactly as it appears in the snapshot. Press Enter or choose **Count**.
+1. Check that you are in the right warehouse session. Enter the number of units in **Qty** before you scan. It starts at 1 and goes back to 1 after each scan. In an empty scan field, `*` jumps to **Qty**.
+2. Scan or type the item code exactly as it appears in the snapshot. Press Enter or choose **Count**. The scan is counted at once and the cursor stays in the scan field.
 
    <Screenshot
      id="opname-scan-bar"
-     alt="Scan bar: Qty field set to 1, item code field, camera button and Count button, above the snapshot filter."
-     caption="Enter Qty, then scan or type the item code and choose Count."
+     alt="Scan bar before the first scan: Qty field set to 1, item code field, camera button and Count button; below it the empty Last scan card with disabled Lot / Serial and ED fields."
+     caption="Enter Qty, then scan or type the item code and choose Count. The Last scan card below fills in after the first scan."
    />
 
 3. Check the saved quantity and **Scan history** before you move on to the next shelf or bin.
@@ -36,19 +36,70 @@ Company policy is to suspend incoming and outgoing warehouse movements while cou
      caption="Scan history lists each scan added to a saved total."
    />
 
+## Record a Lot and ED while scanning
+
+After each scan, the **Last scan** card under the scan field shows the item code and name, **This scan** (the units just added), **Counted** (the item's total so far), its Tracking Type, and **ED required** when the item needs an expiration date. You can attach a Lot or Serial Number and an expiration date (ED) to that scan without leaving the scan loop:
+
+1. Press Tab to move from the scan field to **Lot / Serial**, then type or scan the number. Press Enter to move to **ED (dd/mm/yyyy)**.
+2. Type the date as digits, `DDMMYYYY` or `DDMMYY`: `08042029` or `080429` becomes 08/04/2029. Either field may stay empty.
+3. Press Enter in ED to save both onto this scan. The cursor goes back to the scan field for the next item.
+
+<Screenshot
+  id="opname-last-scan"
+  alt="Last scan card for LFN485 Alkohol Swab Steril with the Lot and ED required tags: This scan +1, Counted 20 BOX, Lot / Serial X14AWT536 and ED 08/04/2029 typed in, and the hint that Enter in ED saves."
+  caption="Type the Lot and ED, then press Enter in ED to save them onto this scan."
+/>
+
+- **Only Enter in ED saves.** Tab moves through Qty, the scan field, Lot / Serial and ED without saving, and so does clicking elsewhere.
+- **Skipping is fine.** Scan the next item instead: the previous units stay counted without a Lot. Every new scan starts with empty fields; nothing carries over.
+- **Correct before the next scan.** Change Lot or ED and press Enter in ED again: the scan's units move to the new Lot or ED. After the next scan, correct it in **Track & Dispatch**; the link on the card opens the item there.
+- **A refused save** leaves the scan counted and your text in the card, with the reason beside the fields.
+
+What a save does depends on the item's Tracking Type, shown on the card:
+
+| Tracking Type | Lot / Serial filled in | Only ED filled in |
+| --- | --- | --- |
+| Lot | Saved on that Lot with the ED. | Refused: enter the Lot first. |
+| Serial | Saved as a Serial Number. The scan must have Qty 1, and the number must not already be recorded for this item in this session. | Refused: enter the Lot first. |
+| Unknown | The item becomes Lot-tracked in this session, and the Lot is saved. | Saved as an expiration date without a Lot. |
+| None | Saved, and the item shows **Tracking mismatch** in Track & Dispatch, to be checked there. | Saved as an expiration date without a Lot. |
+
+### A Lot that already has another ED
+
+A Lot has one ED per item. If the Lot you save already has a different ED in this session, a popup shows the item, the Lot, the existing ED with the units already on it, and the new ED. Choose:
+
+- **Keep existing** (or press Enter): the scan is saved on the Lot with its existing ED.
+- **Replace ED**: the new ED replaces the old one for every unit on that Lot, including this scan.
+- **Cancel** (or press Esc): nothing is saved. The scan stays counted and the cursor goes back to Lot / Serial so you can fix it.
+
+<Screenshot
+  id="opname-lot-conflict"
+  alt="Popup This Lot already has a different ED: item LFN485 Alkohol Swab Steril, Lot X14AWT536, existing ED 08/04/2029 with 18 BOX already on the Lot, new ED 08/04/2030, and the buttons Cancel, Replace ED and Keep existing."
+  caption="Check the label on the goods, then keep the existing ED or replace it for the whole Lot."
+/>
+
+The scanner is blocked while the popup is open, and nothing you scan is counted. Choose an action first, then scan again.
+
+### Scanning into the Lot or ED field
+
+- **Item barcode:** if you scan an item while the cursor is in Lot / Serial or ED, it counts as a new scan. The unsaved Lot and ED are dropped and the card shows "Lot not saved: a new scan arrived while typing."
+- **GS1 barcode** (the code that carries the Lot and expiry, such as `(17)290408(10)X14AWT536`): scan the item barcode first, then the GS1 code, in the scan field or in Lot / Serial. It fills Lot / Serial (the serial number when the code has no Lot) and ED on the card instead of counting. Check the values and press Enter in ED to save. A GS1 code scanned before any item shows "scan an item first". The item is always found by its item code, never by the GS1 product number.
+
 ## Scan with your camera
 
 Choose **Camera scan** and allow camera access. Set **Qty** in the popup before each scan. It starts at 1 and resets to 1 after each barcode.
 
-<Screenshot
-  id="opname-camera-scan"
-  alt="Camera scan popup with the live preview, Qty field, Hold to scan button and empty scan list."
-  caption="Hold to scan adds one barcode to the popup. The camera stays open for the next item."
-/>
-
 Aim at the barcode and press and hold **Hold to scan** until the code appears in the list. Release before scanning another item. To count the same code again, hold the button again. The preview alone never adds an item.
 
-Remove any mistakes from the list, then choose **Finish & add** to send the scans to Stock Opname in order. Closing the popup without finishing lets you discard the list. Check **Scan history** to see which counts were saved.
+Each code in the list has its own **Lot / Serial** and ED fields. Fill them in before you finish, or hold the button over the item's GS1 barcode: it fills the Lot and ED of the code captured just before it, without adding a row.
+
+<Screenshot
+  id="opname-camera-scan"
+  alt="Camera scan popup: live preview of a barcode, Qty field, Finish & add, and the Scans list with LFN485, qty 1, Lot X14AWT536 and ED 08/04/2029, above the Hold to scan button."
+  caption="Each captured code has its own Lot and ED. Finish & add counts the codes, then attaches them."
+/>
+
+Remove any mistakes from the list, then choose **Finish & add**. The codes are counted first, in order, and their Lots and EDs are then attached with the same rules as the Last scan card. If some could not be attached (a serial on a scan of more than 1, an ED that differs from the Lot's, a missing Lot), a message lists each code and the reason; those units stay counted. Fix them in Track & Dispatch. An impossible date stops **Finish & add** and names the code. Closing the popup without finishing lets you discard the list. Check **Scan history** to see which counts were saved.
 
 ## Fix a total
 

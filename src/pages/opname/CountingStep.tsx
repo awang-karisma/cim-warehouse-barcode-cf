@@ -695,6 +695,7 @@ export const CountingStep: Component<CountingStepProps> = (props) => {
                     <span class="text-muted-foreground">{t('localCount.lastScanLot')}</span>
                     <input
                       ref={lotInputRef}
+                      id="opname-last-scan-lot"
                       aria-label={t('localCount.lastScanLot')}
                       class="h-9 w-full rounded-md border border-input bg-background px-2 font-mono text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
                       autocomplete="off"
@@ -712,6 +713,7 @@ export const CountingStep: Component<CountingStepProps> = (props) => {
                     <span class="text-muted-foreground">{t('localCount.lastScanExpiration')}</span>
                     <input
                       ref={expiryInputRef}
+                      id="opname-last-scan-ed"
                       aria-label={t('localCount.lastScanExpiration')}
                       type="text"
                       inputmode="numeric"

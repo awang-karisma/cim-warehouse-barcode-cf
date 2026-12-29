@@ -83,7 +83,7 @@ async function main(): Promise<{ results: Result[]; published: PublishResult }> 
 // Replace Chromium's moving test pattern with a single looping barcode frame.
 function cameraArgs(outputDir: string): string[] {
   const barcode = {} as { encodings: { data: string }[] };
-  JsBarcode(barcode as unknown as HTMLCanvasElement, 'VGM772', { format: 'CODE128' });
+  JsBarcode(barcode as unknown as HTMLCanvasElement, 'LFN485', { format: 'CODE128' });
   const bits = barcode.encodings[0].data;
   const frame = Buffer.alloc(640 * 480 * 1.5, 128);
   frame.fill(235, 0, 640 * 480);
@@ -121,6 +121,7 @@ async function captureAppScreenshots(fixture: MockFixture, apps: AppScreenshot[]
       const issueForms = apps.some(entry => entry.screen.steps?.some(step => 'upload' in step && step.file.startsWith('replacement-')));
       seed = await seedApp(browser, app.url, fixture, issueForms);
       await app.pinTimestamps();
+      if (apps.some((entry) => entry.restoreData)) await app.snapshotData();
     } catch (error) {
       return skipAll(`the mock data could not be loaded (${firstLine(error)})`);
     }
@@ -131,6 +132,9 @@ async function captureAppScreenshots(fixture: MockFixture, apps: AppScreenshot[]
         results.push({ file });
       } catch (error) {
         results.push({ file, skipped: `capture failed (${firstLine(error)})` });
+      } finally {
+        // Its steps wrote to the mock data: put the seeded data back for the next capture.
+        if (entry.restoreData) await app.restoreData();
       }
     }
     return results;
@@ -190,7 +194,16 @@ async function runStep(page: Page, fixture: MockFixture, seed: SeededApp, step: 
   else if ('fill' in step) await locate(page, step.fill, lang).fill(step.text);
   else if ('select' in step) await locate(page, step.select, lang).selectOption(step.value);
   else if ('upload' in step) await locate(page, step.upload, lang).setInputFiles(await MOCK_UPLOADS[step.file](fixture, seed));
-  else await locate(page, step.waitFor, lang).first().waitFor();
+  else if ('press' in step) await locate(page, step.press, lang).press(step.key);
+  else if ('hold' in step) {
+    await locate(page, step.hold, lang).focus();
+    await page.keyboard.down('Space');
+    try {
+      await locate(page, step.until, lang).first().waitFor();
+    } finally {
+      await page.keyboard.up('Space');
+    }
+  } else await locate(page, step.waitFor, lang).first().waitFor();
   await page.waitForLoadState('networkidle');
 }
 

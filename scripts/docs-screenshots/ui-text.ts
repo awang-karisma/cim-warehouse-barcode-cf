@@ -30,15 +30,17 @@ export function screenshotUiTextKeys(entries: readonly Screenshot[]): string[] {
   };
   for (const entry of entries) {
     if (entry.source !== 'app') continue;
-    for (const step of entry.screen.steps ?? []) add(stepTarget(step));
+    for (const step of entry.screen.steps ?? []) stepTargets(step).forEach(add);
   }
   return [...keys];
 }
 
-export function stepTarget(step: ScreenStep): Target {
-  if ('click' in step) return step.click;
-  if ('fill' in step) return step.fill;
-  if ('select' in step) return step.select;
-  if ('upload' in step) return step.upload;
-  return step.waitFor;
+export function stepTargets(step: ScreenStep): Target[] {
+  if ('click' in step) return [step.click];
+  if ('fill' in step) return [step.fill];
+  if ('select' in step) return [step.select];
+  if ('upload' in step) return [step.upload];
+  if ('press' in step) return [step.press];
+  if ('hold' in step) return [step.hold, step.until];
+  return [step.waitFor];
 }
