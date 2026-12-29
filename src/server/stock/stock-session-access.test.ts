@@ -966,7 +966,7 @@ describe('counting with tracking', () => {
       DELETE FROM stock_count_tracking_entries WHERE line_id = 11`);
     expect(await recordStockTracking(1, 11, 'token1', { identifier: 'LOT-A', quantity: '1', mode: 'count', expiration_date: '2027-02-28' })).toMatchObject({ ok: true, data: { tracking_entries: [{ identifier: 'LOT-A', expiration_date: '2027-02-28' }] } });
     expect(await recordStockTracking(1, 11, 'token1', { identifier: 'LOT-A', quantity: '1', mode: 'count', expiration_date: '2027-02-29' })).toMatchObject({ ok: false, status: 422 });
-    expect(await recordStockTracking(1, 11, 'token1', { identifier: 'LOT-A', quantity: '1', mode: 'count', expiration_date: '2028-02-28' })).toMatchObject({ ok: false, status: 422 });
+    expect(await recordStockTracking(1, 11, 'token1', { identifier: 'LOT-A', quantity: '1', mode: 'count', expiration_date: '2028-02-28' })).toMatchObject({ ok: false, status: 409 });
     expect(await getStockSession(1, 'token1')).toMatchObject({ ok: true, data: { lines: [{ counted_qty: '1', tracking_entries: [{ expiration_date: '2027-02-28' }] }] } });
   });
   it('keeps expiration applicability independent of tracking type and lease protected', async () => {
@@ -1086,6 +1086,22 @@ describe('Last Scan attach rules by Tracking Type', () => {
     setLine('none', '0');
     const dated = [{ expiration_date: '2028-01-31', quantity: '1' }];
     expect(await replaceStockExpirationEntries(1, 11, 'token1', dated, [])).toMatchObject({ ok: true, data: { tracking_type: 'none', expiration_required: true, expiration_entries: dated } });
+    expect(scanEvents()).toBe(1);
+  });
+
+  it('refuses an attach whose ED differs from the Lot\'s stored ED with a 409, keeping the stored entry', async () => {
+    setLine('lot', '1');
+    expect(await attach('LOT-A', '1', '2028-01-31')).toMatchObject({ ok: true });
+    const refused = { ok: false, status: 409, message: 'This Lot already has a different Expiration Date in this session' };
+    expect(await attach('lot-a', '1', '2029-01-31')).toMatchObject(refused);
+    expect(await attach('LOT-A', '1', null)).toMatchObject(refused);
+    expect(await getStockSession(1, 'token1')).toMatchObject({ ok: true, data: { lines: [{ counted_qty: '3', tracking_entries: [{ identifier: 'LOT-A', quantity: '1', expiration_date: '2028-01-31' }] }] } });
+    // Replace ED: one guarded replace changes the ED for every unit of the Lot.
+    const held = [{ identifier: 'LOT-A', quantity: '1', expiration_date: '2028-01-31' }];
+    expect(await replaceStockTrackingEntries(1, 11, 'token1', [{ identifier: 'LOT-A', quantity: '2', expiration_date: '2029-01-31' }], [{ ...held[0], quantity: '2' }])).toMatchObject({ ok: false, status: 409 });
+    expect(await replaceStockTrackingEntries(1, 11, 'token1', [{ identifier: 'LOT-A', quantity: '2', expiration_date: '2029-01-31' }], held)).toMatchObject({
+      ok: true, data: { counted_qty: '3', tracking_entries: [{ identifier: 'LOT-A', quantity: '2', expiration_date: '2029-01-31' }] },
+    });
     expect(scanEvents()).toBe(1);
   });
 

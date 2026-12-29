@@ -77,7 +77,7 @@ import { ExportReadiness } from './opname/ExportReadiness';
 import { PreviousResultsImport } from './opname/PreviousResultsImport';
 import type { AllocationSuggestion, StockExportReadiness } from '~/lib/stock-export-readiness';
 import { saveStockItemNotes } from '~/lib/stock-functions';
-import { localizeStockMessage } from '~/lib/readiness-messages';
+import { LOT_EXPIRATION_CONFLICT_MESSAGE, localizeStockMessage } from '~/lib/readiness-messages';
 import {
   planLastScanSave,
   undoLastScanOp,
@@ -86,6 +86,7 @@ import {
   type LastScanSaveOutcome,
   type LastScanSaveError,
   type LastScanTarget,
+  type LotExpirationChoice,
 } from './opname/last-scan-save';
 
 type OpnameStep = 'sessions' | 'count' | 'tracking';
@@ -93,6 +94,7 @@ type OpnameStep = 'sessions' | 'count' | 'tracking';
 type QueuedScan = { kind: 'scan'; seq: number; code: string; qty: string };
 type QueuedSave = { kind: 'save'; run: () => Promise<void>; cancel: () => void };
 type ScanQueueEntry = QueuedScan | QueuedSave;
+type LastScanSaveInput = { lot: string; expiration_date: string | null; expiration_choice?: LotExpirationChoice };
 
 interface ScanRecord {
   sessionId: number;
@@ -779,12 +781,13 @@ const LocalOpnameWorkspace: Component = () => {
   };
 
   /** Runs one Last Scan save when the queue reaches it, after its scan was counted. */
-  const runLastScanSave = async (record: ScanRecord, input: { lot: string; expiration_date: string | null }): Promise<LastScanSaveOutcome> => {
+  const runLastScanSave = async (record: ScanRecord, input: LastScanSaveInput, retried = false): Promise<LastScanSaveOutcome> => {
     const line = record.status === 'counted' ? activeLines().find((item) => item.id === record.lineId) : undefined;
     if (active()?.id !== record.sessionId || !line) return { ok: false, message: t('localCount.lastScanNotCounted') };
-    const plan = planLastScanSave({ line, qty: record.qty, previous: record.target, lot: input.lot, expirationDate: input.expiration_date });
+    const plan = planLastScanSave({ line, qty: record.qty, previous: record.target, lot: input.lot, expirationDate: input.expiration_date, expirationChoice: input.expiration_choice });
     if (!plan.ok) {
-      return { ok: false, message: t(lastScanErrorKeys[plan.error]) };
+      const message = t(lastScanErrorKeys[plan.error]);
+      return plan.error === 'lotExpirationConflict' ? { ok: false, message, conflict: plan.conflict } : { ok: false, message };
     }
     const undo: LastScanOp[] = [];
     try {
@@ -792,6 +795,9 @@ const LocalOpnameWorkspace: Component = () => {
         const res = await runLastScanOp(record.sessionId, line.id, op);
         if (!res.ok) {
           await handleConflict(record.sessionId, res.status);
+          // The server knew of a different ED on this Lot: plan again from the
+          // reloaded line, which turns it into the conflict popup.
+          if (!retried && undo.length === 0 && res.message === LOT_EXPIRATION_CONFLICT_MESSAGE) return runLastScanSave(record, input, true);
           throw new ApiError(res.status, res.message);
         }
         updateActiveLine(record.sessionId, res.data);
@@ -811,7 +817,7 @@ const LocalOpnameWorkspace: Component = () => {
   };
 
   /** Queues a save of the Last Scan card behind its scan, so it never runs before the count. */
-  const handleSaveLastScan = (seq: number, input: { lot: string; expiration_date: string | null }): Promise<LastScanSaveOutcome> => {
+  const handleSaveLastScan = (seq: number, input: LastScanSaveInput): Promise<LastScanSaveOutcome> => {
     const session = active();
     const record = scanRecords.get(seq);
     if (!session || !record || record.sessionId !== session.id || deleteInFlight || lifecycleInFlight) {

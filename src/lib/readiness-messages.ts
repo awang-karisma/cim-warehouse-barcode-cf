@@ -3,6 +3,12 @@
  * keeps English messages as stable identifiers; the UI and the Stok Opname
  * Form translate them here.
  */
+/**
+ * Refusal of a Lot attach whose ED differs from the Lot's stored ED (stale
+ * client state). The Counting step reloads and shows the conflict popup.
+ */
+export const LOT_EXPIRATION_CONFLICT_MESSAGE = 'This Lot already has a different Expiration Date in this session';
+
 const exact: Record<string, string> = {
   'Reconciled Quantity is unresolved': 'Kuantitas rekonsiliasi belum diketahui',
   'Tracking Type is unclassified': 'Jenis pelacakan belum ditentukan',
@@ -29,6 +35,7 @@ const exact: Record<string, string> = {
   'A Serial Number attaches only to a quantity of 1': 'Nomor seri hanya dapat dilampirkan ke jumlah 1',
   'This Serial Number is already recorded for this item': 'Nomor seri ini sudah tercatat untuk barang ini',
   'Enter the Lot first: this item is tracked by Lot or Serial': 'Isi Lot terlebih dahulu: barang ini dilacak per Lot atau nomor seri',
+  [LOT_EXPIRATION_CONFLICT_MESSAGE]: 'Lot ini sudah memiliki tanggal kedaluwarsa lain di sesi ini',
   // Stock movement errors returned by the server.
   'Enter the arrival date and sender for the pending receipt': 'Isi tanggal kedatangan dan pengirim untuk penerimaan tertunda',
   'Pending receipts exceed the physical count': 'Penerimaan tertunda melebihi hitungan fisik',

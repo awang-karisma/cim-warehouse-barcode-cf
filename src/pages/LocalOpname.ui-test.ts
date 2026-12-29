@@ -918,6 +918,119 @@ describe('Last Scan card', () => {
     });
   });
 
+  describe('Lot that already has a different ED', () => {
+    const conflict = { identifier: 'LOT-1', existing_expiration_date: '2028-01-31', existing_quantity: '3', expiration_date: '2028-12-31' };
+    const conflictSave = () => vi.fn()
+      .mockResolvedValueOnce({ ok: false, message: 'localCount.lastScanLotExpirationConflict', conflict })
+      .mockResolvedValue({ ok: true });
+
+    async function openConflict() {
+      const card = await renderCard({ save: conflictSave() });
+      card.scan(5);
+      await waitFor(() => expect(card.lot).toBeEnabled());
+      card.lot.focus();
+      fireEvent.input(card.lot, { target: { value: 'LOT-1' } }); flush();
+      fireEvent.input(card.ed, { target: { value: '31122028' } }); flush();
+      fireEvent.keyDown(card.ed, { key: 'Enter' });
+      const dialog = await screen.findByRole('alertdialog');
+      const keep = within(dialog).getByRole('button', { name: 'localCount.lotConflictKeep' });
+      await waitFor(() => expect(document.activeElement).toBe(keep));
+      return { ...card, dialog, keep };
+    }
+
+    it('shows the item, the Lot, the existing ED with its units and the new ED, focusing Keep existing', async () => {
+      const card = await openConflict();
+      expect(within(card.dialog).getByText('localCount.lotConflictTitle')).toBeInTheDocument();
+      expect(within(card.dialog).getByTestId('lot-conflict-item-code')).toHaveTextContent('ITEM');
+      expect(within(card.dialog).getByTestId('lot-conflict-item-name')).toHaveTextContent('Item name');
+      expect(within(card.dialog).getByTestId('lot-conflict-lot')).toHaveTextContent('LOT-1');
+      expect(within(card.dialog).getByTestId('lot-conflict-existing')).toHaveTextContent('31/01/2028');
+      expect(within(card.dialog).getByTestId('lot-conflict-units')).toHaveTextContent('localCount.lotConflictExistingUnits');
+      expect(within(card.dialog).getByTestId('lot-conflict-new')).toHaveTextContent('31/12/2028');
+      expect(within(card.dialog).getByRole('button', { name: 'localCount.lotConflictReplace' })).toBeInTheDocument();
+      expect(within(card.dialog).getByRole('button', { name: 'common.cancel' })).toBeInTheDocument();
+      expect(card.save).toHaveBeenCalledOnce();
+    });
+
+    it('Keep existing saves again with the stored ED and returns focus to the scan input', async () => {
+      const card = await openConflict();
+      fireEvent.click(card.keep);
+      await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
+      expect(card.save).toHaveBeenLastCalledWith(5, { lot: 'LOT-1', expiration_date: '2028-12-31', expiration_choice: 'keep' });
+      expect(await screen.findByText('localCount.lastScanSaved')).toBeInTheDocument();
+      await waitFor(() => expect(document.activeElement).toBe(card.scanInput));
+    });
+
+    it('Replace ED saves again replacing the Lot ED', async () => {
+      const card = await openConflict();
+      fireEvent.click(within(card.dialog).getByRole('button', { name: 'localCount.lotConflictReplace' }));
+      await waitFor(() => expect(card.save).toHaveBeenLastCalledWith(5, { lot: 'LOT-1', expiration_date: '2028-12-31', expiration_choice: 'replace' }));
+      expect(await screen.findByText('localCount.lastScanSaved')).toBeInTheDocument();
+      await waitFor(() => expect(document.activeElement).toBe(card.scanInput));
+    });
+
+    it('Cancel saves nothing, keeps the typed values and focuses Lot', async () => {
+      const card = await openConflict();
+      fireEvent.click(within(card.dialog).getByRole('button', { name: 'common.cancel' }));
+      await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
+      expect(card.save).toHaveBeenCalledOnce();
+      expect(card.lot).toHaveValue('LOT-1');
+      expect(card.ed).toHaveValue('31/12/2028');
+      await waitFor(() => expect(document.activeElement).toBe(card.lot));
+      expect(screen.getByText('localCount.lastScanConflictCancelled')).toBeInTheDocument();
+    });
+
+    it('Enter keeps the existing ED and Esc cancels', async () => {
+      const card = await openConflict();
+      fireEvent.keyDown(card.keep, { key: 'Enter' });
+      await waitFor(() => expect(card.save).toHaveBeenLastCalledWith(5, expect.objectContaining({ expiration_choice: 'keep' })));
+      card.save.mockResolvedValueOnce({ ok: false, message: 'localCount.lastScanLotExpirationConflict', conflict });
+      card.lot.focus();
+      fireEvent.keyDown(card.ed, { key: 'Enter' });
+      const dialog = await screen.findByRole('alertdialog');
+      await waitFor(() => expect(document.activeElement).toBe(within(dialog).getByRole('button', { name: 'localCount.lotConflictKeep' })));
+      fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+      await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
+      expect(card.save).toHaveBeenCalledTimes(3);
+      await waitFor(() => expect(document.activeElement).toBe(card.lot));
+      expect(card.lot).toHaveValue('LOT-1');
+    });
+
+    it('blocks scanner input while open, with a visible error, then still lets the operator choose', async () => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      try {
+        const card = await openConflict();
+        const winKeys = vi.fn();
+        window.addEventListener('keydown', winKeys);
+        for (const ch of 'ITEM*') {
+          vi.advanceTimersByTime(8);
+          fireEvent.keyDown(document.activeElement!, { key: ch });
+        }
+        vi.advanceTimersByTime(8);
+        fireEvent.keyDown(document.activeElement!, { key: 'Enter' }); flush();
+        window.removeEventListener('keydown', winKeys);
+        expect(winKeys).not.toHaveBeenCalled();
+        expect(within(card.dialog).getByText('localCount.lotConflictScannerBlocked')).toHaveAttribute('role', 'alert');
+        expect(screen.getByRole('alertdialog')).toBeInTheDocument();
+        expect(card.submit).not.toHaveBeenCalled();
+        expect(card.save).toHaveBeenCalledOnce();
+        expect(card.scanInput).toHaveValue('');
+        expect(card.qty).toHaveValue('1');
+        expect(card.lot).toHaveValue('LOT-1');
+        // Keys that get past the focus trap are refused too.
+        fireEvent.keyDown(card.scanInput, { key: '*' });
+        fireEvent.keyDown(card.scanInput, { key: 'Enter' });
+        expect(card.submit).not.toHaveBeenCalled();
+        vi.advanceTimersByTime(1000);
+        fireEvent.keyDown(card.keep, { key: 'Enter' });
+        await waitFor(() => expect(card.save).toHaveBeenLastCalledWith(5, expect.objectContaining({ expiration_choice: 'keep' })));
+        expect(card.submit).not.toHaveBeenCalled();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+  });
+
   it('queues the save behind its scan as an attach and moves the units on a correction', async () => {
     state.lockOwner = true;
     state.lines = [{ ...lotLine, counted_qty: '1', expected_qty: '5', variance: '0', tracking_type: 'lot', tracking_entries: [] }] as never;
@@ -955,6 +1068,91 @@ describe('Last Scan card', () => {
       [{ identifier: 'LOT-1', quantity: '2', expiration_date: '2028-12-31' }]));
     expect(state.record).toHaveBeenCalledOnce();
     expect(state.scan).toHaveBeenCalledOnce();
+  });
+
+  describe('Lot ED conflict through the scan queue', () => {
+    const held = { identifier: 'LOT-1', quantity: '3', expiration_date: '2028-01-31' };
+
+    async function scanAndSave(lotValue: string, edDigits: string) {
+      const lot = screen.getByLabelText('localCount.lastScanLot');
+      const ed = screen.getByLabelText('localCount.lastScanExpiration');
+      fireEvent.input(lot, { target: { value: lotValue } }); flush();
+      fireEvent.input(ed, { target: { value: edDigits } }); flush();
+      fireEvent.keyDown(ed, { key: 'Enter' });
+    }
+
+    async function countOne(trackingEntries: unknown[]) {
+      state.lockOwner = true;
+      state.lines = [{ ...lotLine, counted_qty: '3', expected_qty: '5', variance: '0', tracking_entries: trackingEntries }] as never;
+      state.scan.mockImplementation(async () => ({ ok: true, data: { ...state.lines[0], counted_qty: '5' } }));
+      state.record.mockImplementation(async (_s: number, _l: number, _t: string, entry: { identifier: string; quantity: string; expiration_date: string | null }) => ({
+        ok: true, data: { ...state.lines[0], counted_qty: '5', tracking_entries: [...state.lines[0].tracking_entries, { identifier: entry.identifier, quantity: entry.quantity, expiration_date: entry.expiration_date }] },
+      }));
+      state.replaceTracking.mockImplementation(async (_s: number, _l: number, _t: string, entries: unknown[]) => ({ ok: true, data: { ...state.lines[0], counted_qty: '5', tracking_entries: entries } }));
+      await openSession();
+      const scanInput = await screen.findByPlaceholderText('localCount.scan');
+      fireEvent.input(screen.getByLabelText('common.qty'), { target: { value: '2' } }); flush();
+      fireEvent.input(scanInput, { target: { value: 'ITEM' } }); flush();
+      fireEvent.keyDown(scanInput, { key: 'Enter' });
+      await waitFor(() => expect(screen.getByTestId('last-scan-running')).toHaveTextContent('5 pcs'));
+      return scanInput;
+    }
+
+    it('Keep existing attaches the scan with the stored ED', async () => {
+      const scanInput = await countOne([held]);
+      await scanAndSave('LOT-1', '31122028');
+      const dialog = await screen.findByRole('alertdialog');
+      expect(within(dialog).getByTestId('lot-conflict-existing')).toHaveTextContent('31/01/2028');
+      expect(within(dialog).getByTestId('lot-conflict-new')).toHaveTextContent('31/12/2028');
+      expect(state.record).not.toHaveBeenCalled();
+      fireEvent.click(within(dialog).getByRole('button', { name: 'localCount.lotConflictKeep' }));
+      await waitFor(() => expect(state.record).toHaveBeenCalledWith(1, 1, expect.anything(), { identifier: 'LOT-1', quantity: '2', mode: 'attach', expiration_date: '2028-01-31' }));
+      expect(state.replaceTracking).not.toHaveBeenCalled();
+      expect(await screen.findByText('localCount.lastScanSaved')).toBeInTheDocument();
+      await waitFor(() => expect(document.activeElement).toBe(scanInput));
+      expect(state.scan).toHaveBeenCalledOnce();
+    });
+
+    it('Replace ED changes it for all units of the Lot plus this scan in one guarded replace', async () => {
+      await countOne([held]);
+      await scanAndSave('LOT-1', '31122028');
+      const dialog = await screen.findByRole('alertdialog');
+      fireEvent.click(within(dialog).getByRole('button', { name: 'localCount.lotConflictReplace' }));
+      await waitFor(() => expect(state.replaceTracking).toHaveBeenCalledWith(1, 1, expect.anything(),
+        [{ identifier: 'LOT-1', quantity: '5', expiration_date: '2028-12-31' }],
+        [held]));
+      expect(state.record).not.toHaveBeenCalled();
+      expect(await screen.findByText('localCount.lastScanSaved')).toBeInTheDocument();
+    });
+
+    it('shows the popup when a correction moves the units onto a Lot with a different ED', async () => {
+      await countOne([held]);
+      await scanAndSave('LOT-2', '');
+      await waitFor(() => expect(state.record).toHaveBeenCalledWith(1, 1, expect.anything(), { identifier: 'LOT-2', quantity: '2', mode: 'attach', expiration_date: null }));
+      expect(await screen.findByText('localCount.lastScanSaved')).toBeInTheDocument();
+      await scanAndSave('LOT-1', '31122028');
+      const dialog = await screen.findByRole('alertdialog');
+      expect(within(dialog).getByTestId('lot-conflict-lot')).toHaveTextContent('LOT-1');
+      fireEvent.click(within(dialog).getByRole('button', { name: 'localCount.lotConflictReplace' }));
+      await waitFor(() => expect(state.replaceTracking).toHaveBeenCalledWith(1, 1, expect.anything(),
+        [{ identifier: 'LOT-1', quantity: '5', expiration_date: '2028-12-31' }],
+        [held, { identifier: 'LOT-2', quantity: '2', expiration_date: null }]));
+    });
+
+    it('turns the server conflict on a stale line into the same popup after reloading', async () => {
+      await countOne([]);
+      state.record.mockImplementationOnce(async () => {
+        state.lines = [{ ...state.lines[0], counted_qty: '5', tracking_entries: [held] }] as never;
+        return { ok: false, status: 409, message: 'This Lot already has a different Expiration Date in this session' };
+      });
+      await scanAndSave('LOT-1', '31122028');
+      const dialog = await screen.findByRole('alertdialog');
+      expect(within(dialog).getByTestId('lot-conflict-existing')).toHaveTextContent('31/01/2028');
+      expect(within(dialog).getByTestId('lot-conflict-units')).toBeInTheDocument();
+      expect(state.record).toHaveBeenCalledOnce();
+      fireEvent.click(within(dialog).getByRole('button', { name: 'localCount.lotConflictKeep' }));
+      await waitFor(() => expect(state.record).toHaveBeenLastCalledWith(1, 1, expect.anything(), { identifier: 'LOT-1', quantity: '2', mode: 'attach', expiration_date: '2028-01-31' }));
+    });
   });
 
   it('rejects an ED without a Lot on a Lot item beside the card, keeping the typed values and the count', async () => {

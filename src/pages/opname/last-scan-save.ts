@@ -30,9 +30,29 @@ export type LastScanSaveError =
   /** A Serial Number already recorded for the item in this session. */
   | 'serialExists';
 
+/** A Lot that already holds a different ED in this session, shown in the conflict popup. */
+export interface LotExpirationConflict {
+  /** The Lot as stored on the line. */
+  identifier: string;
+  /** The Lot's stored ED (ISO date or null). */
+  existing_expiration_date: string | null;
+  /** Units already on that Lot, not counting this scan. */
+  existing_quantity: string;
+  /** The ED typed in the card (ISO date or null). */
+  expiration_date: string | null;
+}
+
+/**
+ * How to save onto a Lot whose stored ED differs from the typed one:
+ * `keep` attaches with the stored ED, `replace` changes the Lot's ED for all
+ * of its units in one replace guarded by the expected entries.
+ */
+export type LotExpirationChoice = 'keep' | 'replace';
+
 export type LastScanSavePlan =
   | { ok: true; target: LastScanTarget | null; ops: LastScanOp[] }
-  | { ok: false; error: LastScanSaveError };
+  | { ok: false; error: 'lotExpirationConflict'; conflict: LotExpirationConflict }
+  | { ok: false; error: Exclude<LastScanSaveError, 'lotExpirationConflict'> };
 
 export interface LastScanSaveInput {
   /** The scan's line as it is now, after the scan was counted. */
@@ -44,6 +64,8 @@ export interface LastScanSaveInput {
   lot: string;
   /** ISO date or null. */
   expirationDate: string | null;
+  /** The operator's answer to a {@link LotExpirationConflict}; without one a conflict is returned. */
+  expirationChoice?: LotExpirationChoice;
 }
 
 const trackingEntries = (line: StockCountLine): TrackingEntryInput[] =>
@@ -90,10 +112,14 @@ function addExpiration(entries: ExpirationEntryInput[], date: string, qty: bigin
  * - `none`: a Lot attaches and the line shows a tracking mismatch for review.
  * - `unknown`/`none`: an ED alone goes to the line's expiration list; the
  *   server then marks the line's Expiration Date as applying.
+ *
+ * A Lot that already holds a different ED (after this scan's previous units
+ * are released) returns `lotExpirationConflict` with the details for the
+ * popup, unless `expirationChoice` says to keep the stored ED or replace it.
  */
 export function planLastScanSave(input: LastScanSaveInput): LastScanSavePlan {
   const lot = input.lot.trim();
-  const target: LastScanTarget | null = lot
+  let target: LastScanTarget | null = lot
     ? { kind: 'lot', identifier: lot, expiration_date: input.expirationDate }
     : input.expirationDate
       ? { kind: 'expiration', expiration_date: input.expirationDate }
@@ -140,11 +166,29 @@ export function planLastScanSave(input: LastScanSaveInput): LastScanSavePlan {
         (issue.tracking_entries ?? []).some((entry) => stockCodeKey(entry.identifier) === key));
       if (dispatched || tracking.some((entry) => stockCodeKey(entry.identifier) === key)) return { ok: false, error: 'serialExists' };
     }
+    const key = stockCodeKey(target.identifier);
+    const index = tracking.findIndex((entry) => stockCodeKey(entry.identifier) === key);
+    if (index >= 0 && tracking[index].expiration_date !== target.expiration_date) {
+      const existing = tracking[index];
+      if (!input.expirationChoice) {
+        return {
+          ok: false,
+          error: 'lotExpirationConflict',
+          conflict: { identifier: existing.identifier, existing_expiration_date: existing.expiration_date, existing_quantity: existing.quantity, expiration_date: target.expiration_date },
+        };
+      }
+      if (input.expirationChoice === 'keep') {
+        target = { ...target, expiration_date: existing.expiration_date };
+        if (sameTarget(input.previous, target)) return { ok: true, target, ops: [] };
+      } else {
+        // Every unit of the Lot changes ED, so it must be one guarded replace.
+        const expirationDate = target.expiration_date;
+        tracking = tracking.map((entry, i) => (i === index ? { ...entry, expiration_date: expirationDate } : entry));
+        trackingChanged = true;
+      }
+    }
     if (trackingChanged) {
       // Moving within the Tracking Entries: one replace keeps it atomic.
-      const key = stockCodeKey(target.identifier);
-      const index = tracking.findIndex((entry) => stockCodeKey(entry.identifier) === key);
-      if (index >= 0 && tracking[index].expiration_date !== target.expiration_date) return { ok: false, error: 'lotExpirationConflict' };
       tracking = index < 0
         ? [...tracking, { identifier: target.identifier, quantity: formatStockQuantity(qty), expiration_date: target.expiration_date }]
         : tracking.map((entry, i) => (i === index ? { ...entry, quantity: formatStockQuantity(parseStockQuantity(entry.quantity) + qty) } : entry));
@@ -177,7 +221,9 @@ export interface LastScan {
   initialExpirationDate?: string | null;
 }
 
-export type LastScanSaveOutcome = { ok: true } | { ok: false; message: string };
+export type LastScanSaveOutcome =
+  | { ok: true }
+  | { ok: false; message: string; conflict?: LotExpirationConflict };
 
 /** The inverse of a replace op, to undo it when a later op of the same save fails. */
 export function undoLastScanOp(op: LastScanOp): LastScanOp | null {

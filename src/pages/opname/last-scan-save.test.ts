@@ -53,10 +53,85 @@ describe('planLastScanSave', () => {
     });
   });
 
-  it('rejects moving onto a Lot that has a different ED', () => {
+  it('returns the conflict details when a correction moves onto a Lot that has a different ED', () => {
     const current = line({ tracking_entries: [{ identifier: 'LOT-A', quantity: '3', expiration_date: '2028-01-31' }] });
     const previous = { kind: 'lot' as const, identifier: 'LOT-A', expiration_date: '2028-01-31' };
-    expect(planLastScanSave({ line: current, qty: '1', previous, lot: 'LOT-A', expirationDate: '2029-01-31' })).toEqual({ ok: false, error: 'lotExpirationConflict' });
+    expect(planLastScanSave({ line: current, qty: '1', previous, lot: 'LOT-A', expirationDate: '2029-01-31' })).toEqual({
+      ok: false,
+      error: 'lotExpirationConflict',
+      conflict: { identifier: 'LOT-A', existing_expiration_date: '2028-01-31', existing_quantity: '2', expiration_date: '2029-01-31' },
+    });
+  });
+
+  describe('Lot that already has a different ED', () => {
+    const held = [{ identifier: 'LOT-A', quantity: '3', expiration_date: '2028-01-31' }];
+
+    it('returns the conflict for a first save, with the units already on the Lot', () => {
+      expect(planLastScanSave({ line: line({ tracking_entries: held }), qty: '2', previous: null, lot: 'lot-a', expirationDate: '2029-01-31' })).toEqual({
+        ok: false,
+        error: 'lotExpirationConflict',
+        conflict: { identifier: 'LOT-A', existing_expiration_date: '2028-01-31', existing_quantity: '3', expiration_date: '2029-01-31' },
+      });
+      expect(planLastScanSave({ line: line({ tracking_entries: held }), qty: '2', previous: null, lot: 'LOT-A', expirationDate: null })).toMatchObject({
+        ok: false, conflict: { existing_expiration_date: '2028-01-31', expiration_date: null },
+      });
+    });
+
+    it('keeps the stored ED: attaches with it', () => {
+      expect(planLastScanSave({ line: line({ tracking_entries: held }), qty: '2', previous: null, lot: 'lot-a', expirationDate: '2029-01-31', expirationChoice: 'keep' })).toEqual({
+        ok: true,
+        target: { kind: 'lot', identifier: 'lot-a', expiration_date: '2028-01-31' },
+        ops: [{ kind: 'record', entry: { identifier: 'lot-a', quantity: '2', mode: 'attach', expiration_date: '2028-01-31' } }],
+      });
+    });
+
+    it('replaces the ED for all units of the Lot plus this scan in one guarded replace', () => {
+      const current = line({ tracking_entries: [...held, { identifier: 'LOT-B', quantity: '1', expiration_date: null }] });
+      expect(planLastScanSave({ line: current, qty: '2', previous: null, lot: 'LOT-A', expirationDate: '2029-01-31', expirationChoice: 'replace' })).toEqual({
+        ok: true,
+        target: { kind: 'lot', identifier: 'LOT-A', expiration_date: '2029-01-31' },
+        ops: [{
+          kind: 'tracking',
+          entries: [{ identifier: 'LOT-A', quantity: '5', expiration_date: '2029-01-31' }, { identifier: 'LOT-B', quantity: '1', expiration_date: null }],
+          expected: current.tracking_entries,
+        }],
+      });
+    });
+
+    it('on a correction, keep moves the units onto the Lot with its ED and replace changes it', () => {
+      const current = line({ tracking_entries: [...held, { identifier: 'LOT-B', quantity: '2', expiration_date: null }] });
+      const previous = { kind: 'lot' as const, identifier: 'LOT-B', expiration_date: null };
+      expect(planLastScanSave({ line: current, qty: '2', previous, lot: 'LOT-A', expirationDate: '2029-01-31', expirationChoice: 'keep' })).toEqual({
+        ok: true,
+        target: { kind: 'lot', identifier: 'LOT-A', expiration_date: '2028-01-31' },
+        ops: [{ kind: 'tracking', entries: [{ identifier: 'LOT-A', quantity: '5', expiration_date: '2028-01-31' }], expected: current.tracking_entries }],
+      });
+      expect(planLastScanSave({ line: current, qty: '2', previous, lot: 'LOT-A', expirationDate: '2029-01-31', expirationChoice: 'replace' })).toMatchObject({
+        ok: true,
+        target: { kind: 'lot', identifier: 'LOT-A', expiration_date: '2029-01-31' },
+        ops: [{ kind: 'tracking', entries: [{ identifier: 'LOT-A', quantity: '5', expiration_date: '2029-01-31' }] }],
+      });
+    });
+
+    it('does nothing when keeping brings a correction back to where it already is', () => {
+      const previous = { kind: 'lot' as const, identifier: 'LOT-A', expiration_date: '2028-01-31' };
+      expect(planLastScanSave({ line: line({ tracking_entries: held }), qty: '1', previous, lot: 'LOT-A', expirationDate: '2029-01-31', expirationChoice: 'keep' })).toEqual({
+        ok: true, target: previous, ops: [],
+      });
+    });
+
+    it('replaces from the expiration list: attaches with the new ED and releases the old date', () => {
+      const current = line({ tracking_type: 'none', tracking_entries: held, expiration_entries: [{ expiration_date: '2029-01-31', quantity: '2' }] });
+      const previous = { kind: 'expiration' as const, expiration_date: '2029-01-31' };
+      expect(planLastScanSave({ line: current, qty: '2', previous, lot: 'LOT-A', expirationDate: '2029-01-31', expirationChoice: 'replace' })).toEqual({
+        ok: true,
+        target: { kind: 'lot', identifier: 'LOT-A', expiration_date: '2029-01-31' },
+        ops: [
+          { kind: 'tracking', entries: [{ identifier: 'LOT-A', quantity: '5', expiration_date: '2029-01-31' }], expected: held },
+          { kind: 'expiration', entries: [], expected: [{ expiration_date: '2029-01-31', quantity: '2' }] },
+        ],
+      });
+    });
   });
 
   it('moves the scan between expiration dates', () => {

@@ -10,6 +10,7 @@ import {
 } from '../../lib/stock-quantity';
 import { acceptanceBasis } from '../../lib/stock-acceptance';
 import { calculateStockReconciliation } from '../../lib/stock-reconciliation';
+import { LOT_EXPIRATION_CONFLICT_MESSAGE } from '../../lib/readiness-messages';
 import { buildStokOpnameFormRows } from '../../lib/opname-form-rows';
 import type { StokOpnameFormRow } from '../../lib/opname-form';
 import { readPreviousResults } from './previous-results';
@@ -1447,8 +1448,10 @@ export async function recordLineTracking(
       if (micros !== STOCK_MICRO_SCALE) throw new DomainError(422, SERIAL_QUANTITY_MESSAGE);
       if (existing || dispatchSerialKeys(pending).has(key)) throw new DomainError(422, SERIAL_EXISTS_MESSAGE);
     }
+    // One ED per Lot: never overwrite or drop the stored one. The client
+    // reloads on this 409 and asks to keep or replace it.
     if (existing && existing.expiration_date !== expirationDate) {
-      throw new DomainError(422, 'conflicting expiration dates for tracking identifier');
+      throw new DomainError(409, LOT_EXPIRATION_CONFLICT_MESSAGE);
     }
     const identified = tracking.reduce((total, item) => total + BigInt(item.quantity_micros_text), 0n);
     const counted = line.counted_micros_text === null ? null : BigInt(line.counted_micros_text);
