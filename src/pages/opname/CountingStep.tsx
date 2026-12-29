@@ -37,6 +37,7 @@ import {
 } from '~/components/ui/table';
 import { useI18n } from '~/i18n';
 import { formatExpirationInput, parseExpirationInput } from '~/lib/expiration-date-input';
+import { isoToExpirationDigits, parseGs1 } from '~/lib/gs1';
 import { createScanBurstTracker, matchBurstItemCode } from '~/lib/scan-burst';
 import { stockCodeKey } from '~/lib/stock-quantity';
 import type {
@@ -178,12 +179,36 @@ export const CountingStep: Component<CountingStepProps> = (props) => {
     return true;
   };
 
-  /** All Lot field keys go through here (GS1 detection hooks in later). */
+  /**
+   * A GS1 code read into the scan bar or the Lot field fills the card's Lot
+   * (AI 10, else AI 21) and ED (AI 17) and focuses ED, so Enter there saves.
+   * Returns false when `text` is not GS1.
+   */
+  const fillCardFromGs1 = (text: string) => {
+    const gs1 = parseGs1(text);
+    if (!gs1) return false;
+    if (!props.lastScan) {
+      setCardStatus({ kind: 'error', text: t('localCount.gs1ScanItemFirst') });
+      return true;
+    }
+    if (!gs1.lot && !gs1.expirationDate) {
+      setCardStatus({ kind: 'error', text: t('localCount.gs1NoTrackingData') });
+      return true;
+    }
+    setLot(gs1.lot ?? '');
+    setExpiry(gs1.expirationDate ? formatExpirationInput(isoToExpirationDigits(gs1.expirationDate)) : '');
+    setCardStatus(null);
+    expiryInputRef?.focus();
+    return true;
+  };
+
+  /** All Lot field keys go through here: scanner bursts first, then GS1 on Enter. */
   const handleLotKeyDown = (e: KeyboardEvent & { currentTarget: HTMLInputElement }) => {
     if (handleScanBurst(e)) return;
     if (handleLoopTab(e)) return;
     if (e.key === 'Enter') {
       e.preventDefault();
+      if (fillCardFromGs1(e.currentTarget.value)) return;
       expiryInputRef?.focus();
     }
   };
@@ -282,6 +307,11 @@ export const CountingStep: Component<CountingStepProps> = (props) => {
   };
   const submitScanBar = () => {
     setLotNotSaved(false);
+    if (fillCardFromGs1(scan())) {
+      setScan('');
+      if (!props.lastScan) scanInputRef?.focus();
+      return;
+    }
     submitScanCode(scan());
   };
 

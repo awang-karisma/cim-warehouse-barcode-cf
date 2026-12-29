@@ -119,6 +119,8 @@ export const dict: RawDictionary = {
     lastScanLotExpirationConflict: 'Lot ini sudah memiliki ED yang berbeda.',
     lastScanSaveFailed: '{{code}}: Lot/ED tidak tersimpan: {{message}}',
     lastScanLotNotSaved: 'Lot tidak tersimpan: ada pindaian baru saat mengetik.',
+    gs1ScanItemFirst: 'Kode GS1 terbaca: pindai barang dulu, lalu kode GS1-nya mengisi Lot dan ED.',
+    gs1NoTrackingData: 'Kode GS1 ini tidak memuat Lot, nomor seri, atau tanggal kedaluwarsa.',
     expirationDate: 'Tanggal kedaluwarsa',
     saveAsCompleteTracking: 'Gunakan seluruh identitas sebagai jumlah fisik (mengganti hitungan)',
     expirationRequirement: 'Pelacakan kedaluwarsa',

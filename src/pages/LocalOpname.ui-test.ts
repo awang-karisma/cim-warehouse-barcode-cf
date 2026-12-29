@@ -756,6 +756,71 @@ describe('Last Scan card', () => {
     expect(card.ed).toHaveValue('');
   });
 
+  it('fills Lot and ED from a GS1 code in the scan input without counting it', async () => {
+    const card = await renderCard();
+    card.scan(3);
+    await waitFor(() => expect(card.lot).toBeEnabled());
+    card.scanInput.focus();
+    fireEvent.input(card.scanInput, { target: { value: ']C10109501101530003' + '17280300' + '10LOT-9' + '\x1d21SN1' } }); flush();
+    fireEvent.keyDown(card.scanInput, { key: 'Enter' }); flush();
+    expect(card.submit).not.toHaveBeenCalled();
+    expect(card.scanInput).toHaveValue('');
+    await waitFor(() => expect(card.lot).toHaveValue('LOT-9'));
+    expect(card.ed).toHaveValue('31/03/2028');
+    expect(document.activeElement).toBe(card.ed);
+    expect(card.save).not.toHaveBeenCalled();
+    fireEvent.keyDown(card.ed, { key: 'Enter' });
+    expect(card.save).toHaveBeenCalledWith(3, { lot: 'LOT-9', expiration_date: '2028-03-31' });
+  });
+
+  it('asks to scan an item first when a GS1 code arrives with no Last Scan', async () => {
+    const card = await renderCard();
+    fireEvent.input(card.scanInput, { target: { value: '(01)09501101530003(17)280315(10)LOT-9' } }); flush();
+    fireEvent.keyDown(card.scanInput, { key: 'Enter' }); flush();
+    expect(card.submit).not.toHaveBeenCalled();
+    expect(await screen.findByText('localCount.gs1ScanItemFirst')).toBeInTheDocument();
+    expect(card.scanInput).toHaveValue('');
+    expect(card.lot).toHaveValue('');
+  });
+
+  it('keeps the card values when a GS1 code carries no Lot, serial or expiry', async () => {
+    const card = await renderCard();
+    card.scan(3);
+    await waitFor(() => expect(card.lot).toBeEnabled());
+    fireEvent.input(card.lot, { target: { value: 'LOT-KEEP' } }); flush();
+    fireEvent.input(card.scanInput, { target: { value: '(01)09501101530003(11)280315' } }); flush();
+    fireEvent.keyDown(card.scanInput, { key: 'Enter' }); flush();
+    expect(card.submit).not.toHaveBeenCalled();
+    expect(await screen.findByText('localCount.gs1NoTrackingData')).toBeInTheDocument();
+    expect(card.lot).toHaveValue('LOT-KEEP');
+  });
+
+  it('replaces a GS1 code typed into Lot with its parsed Lot and ED', async () => {
+    const card = await renderCard();
+    card.scan(4);
+    await waitFor(() => expect(card.lot).toBeEnabled());
+    card.lot.focus();
+    fireEvent.input(card.lot, { target: { value: '010950110153000317280315' + '21SN-77' } }); flush();
+    fireEvent.keyDown(card.lot, { key: 'Enter' }); flush();
+    await waitFor(() => expect(card.lot).toHaveValue('SN-77'));
+    expect(card.ed).toHaveValue('15/03/2028');
+    expect(document.activeElement).toBe(card.ed);
+    expect(card.save).not.toHaveBeenCalled();
+    expect(card.submit).not.toHaveBeenCalled();
+  });
+
+  it('keeps a plain Lot typed into the Lot field', async () => {
+    const card = await renderCard();
+    card.scan(5);
+    await waitFor(() => expect(card.lot).toBeEnabled());
+    card.lot.focus();
+    fireEvent.input(card.lot, { target: { value: '8991234567895' } }); flush();
+    fireEvent.keyDown(card.lot, { key: 'Enter' }); flush();
+    expect(card.lot).toHaveValue('8991234567895');
+    expect(card.ed).toHaveValue('');
+    expect(document.activeElement).toBe(card.ed);
+  });
+
   it('keeps the running count in Blind Mode, like the line list', async () => {
     const card = await renderCard({ blind: true });
     card.scan(1);
