@@ -179,7 +179,7 @@ export const ExpirationEntriesSchema = v.array(ExpirationEntrySchema);
 export const PendingIssueSchema = v.strictObject({
   reference: text(240),
   quantity: PositiveStockQuantitySchema,
-  recipient: text(240),
+  recipient: optionalText(240),
   direction: v.optional(v.picklist(['receipt', 'dispatch'])),
   arrival_date: v.optional(NullableDateSchema),
   notes: v.optional(nullableText(2000)),
