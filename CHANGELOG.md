@@ -1,3 +1,19 @@
+## [0.5.0-dev.1](https://github.com/awang-karisma/cim-warehouse-barcode-cf/compare/v0.4.0...v0.5.0-dev.1) (2026-12-29)
+
+### Features
+
+* **opname:** add Last Scan card with Lot/ED entry ([6a1385a](https://github.com/awang-karisma/cim-warehouse-barcode-cf/commit/6a1385a921b7daa76f6966b9c1266a193fc542ac))
+* **opname:** ask to keep or replace a Lot's ED on conflict ([f88574a](https://github.com/awang-karisma/cim-warehouse-barcode-cf/commit/f88574a4ccfa62c9d721221e74100a56a23e5fe2))
+* **opname:** count a scanner burst in Lot/ED as a new scan ([87a27fd](https://github.com/awang-karisma/cim-warehouse-barcode-cf/commit/87a27fd5f05973eeb29a59694cc9f85b721455be))
+* **opname:** enforce Last Scan attach rules by Tracking Type ([567edb1](https://github.com/awang-karisma/cim-warehouse-barcode-cf/commit/567edb1f8ea5214e0d53ef88b69b17fe4ddc75ee))
+* **opname:** enter Lot/ED per captured code in the camera dialog ([f6e25cb](https://github.com/awang-karisma/cim-warehouse-barcode-cf/commit/f6e25cbcf19e8ea98653cfd3e0a596a57cde3ce7))
+* **opname:** fill Last Scan Lot/ED from GS1 codes ([8b241e0](https://github.com/awang-karisma/cim-warehouse-barcode-cf/commit/8b241e0fcd7656c7ebe655c5af71bcf55a651282))
+* **validation:** add shared input validation ([3c3a9d6](https://github.com/awang-karisma/cim-warehouse-barcode-cf/commit/3c3a9d656f03e5b0fc1be111f84ad52094f208e5))
+
+### Bug Fixes
+
+* **validation:** preserve legacy payloads ([590ab20](https://github.com/awang-karisma/cim-warehouse-barcode-cf/commit/590ab2034acdb1d010be431b2d81ddfff3b78c68))
+
 ## [0.4.0](https://github.com/awang-karisma/cim-warehouse-barcode-cf/compare/v0.3.0...v0.4.0) (2026-12-29)
 
 ### Features
