@@ -1,3 +1,9 @@
+## [0.4.0-dev.8](https://github.com/awang-karisma/cim-warehouse-barcode-cf/compare/v0.4.0-dev.7...v0.4.0-dev.8) (2026-12-29)
+
+### Bug Fixes
+
+* **opname:** exclude duplicate Lot dates from replacement changes ([14cae22](https://github.com/awang-karisma/cim-warehouse-barcode-cf/commit/14cae22525e7677fc831442e63db11db9d6cebd0))
+
 ## [0.4.0-dev.7](https://github.com/awang-karisma/cim-warehouse-barcode-cf/compare/v0.4.0-dev.6...v0.4.0-dev.7) (2026-12-28)
 
 ### Features
