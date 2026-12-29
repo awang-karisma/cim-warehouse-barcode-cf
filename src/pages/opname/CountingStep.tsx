@@ -58,7 +58,8 @@ export interface CountingStepProps {
   scanQueue: Array<{ code: string; qty: string }>;
   scanStopped: boolean;
   events: StockCountScanEvent[];
-  onSubmitScans: (scans: Array<{ code: string; qty: string }>) => boolean;
+  /** Counts the scans; a camera batch also carries each code's Lot/ED, attached once it is counted. */
+  onSubmitScans: (scans: Array<{ code: string; qty: string; lot?: string; expiration_date?: string | null }>) => boolean;
   onDiscardFailedScan: () => void;
   onSaveCount: (lineId: number, itemCode: string, qty: string) => Promise<boolean>;
   /** The most recent scan of this session, or null before the first one. */
@@ -111,15 +112,18 @@ export const CountingStep: Component<CountingStepProps> = (props) => {
   let lotInputRef: HTMLInputElement | undefined;
   let expiryInputRef: HTMLInputElement | undefined;
 
-  // Every new scan starts a fresh card: no Lot/ED carries over. The memo
-  // keeps the effect from re-running when the same scan only settles.
+  // Every new scan starts a fresh card: no Lot/ED carries over, except the
+  // Lot/ED a camera batch already queued for that scan. The memos keep the
+  // effect from re-running when the same scan only settles.
   const lastScanSeq = createMemo(() => props.lastScan?.seq ?? null);
+  const lastScanInitialLot = createMemo(() => props.lastScan?.initialLot ?? '');
+  const lastScanInitialExpiry = createMemo(() => props.lastScan?.initialExpirationDate ?? null);
   createEffect(
-    () => lastScanSeq(),
-    () => {
+    () => [lastScanSeq(), lastScanInitialLot(), lastScanInitialExpiry()] as const,
+    ([, initialLot, initialExpiry]) => {
       cardSaveToken += 1;
-      setLot('');
-      setExpiry('');
+      setLot(initialLot);
+      setExpiry(initialExpiry ? formatExpirationInput(isoToExpirationDigits(initialExpiry)) : '');
       setCardStatus(null);
     },
   );

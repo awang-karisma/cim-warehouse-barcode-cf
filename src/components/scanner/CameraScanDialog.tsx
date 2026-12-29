@@ -1,18 +1,38 @@
 import { BrowserMultiFormatReader } from '@zxing/browser';
-import { createSignal, For, onSettled, Show } from 'solid-js';
+import { createSignal, For, onSettled, Show, type Accessor, type Setter } from 'solid-js';
 import { IconScan, IconX } from '~/components/icons';
 import { Button } from '~/components/ui/button';
 import { useI18n } from '~/i18n';
+import { formatExpirationInput, parseExpirationInput } from '~/lib/expiration-date-input';
+import { isoToExpirationDigits, parseGs1 } from '~/lib/gs1';
 import { normalizeScanQuantity } from '~/lib/stock-quantity';
 
-interface Scan {
+/** One captured code as submitted on Finish; `lot` and `expiration_date` are attached after it is counted. */
+export interface CameraScan {
   code: string;
   qty: string;
+  lot: string;
+  /** ISO date or null. */
+  expiration_date: string | null;
+}
+
+/** A row of the batch list; its Lot/serial and ED stay editable until Finish. */
+interface CapturedRow {
+  id: number;
+  code: string;
+  qty: string;
+  lot: Accessor<string>;
+  setLot: Setter<string>;
+  /** The ED field as typed, masked as `dd/mm/yyyy`. */
+  expiry: Accessor<string>;
+  setExpiry: Setter<string>;
+  invalid: Accessor<boolean>;
+  setInvalid: Setter<boolean>;
 }
 
 export interface CameraScanDialogProps {
   onClose: () => void;
-  onFinish: (scans: Scan[]) => boolean;
+  onFinish: (scans: CameraScan[]) => boolean;
 }
 
 type Detector = {
@@ -48,8 +68,16 @@ function makeFrameCapture(video: HTMLVideoElement) {
   };
 }
 
+/**
+ * ZXing drops a GS1-128 FNC1 unless ASSUME_GS1 is set; with it, Code 128
+ * returns `]C1` and GS (`\x1d`) separators. Data Matrix always returns GS,
+ * including a leading one for FNC1 in first position. `8` is
+ * `DecodeHintType.ASSUME_GS1` in @zxing/library, which is not a direct dependency.
+ */
+const ZXING_HINTS = new Map([[8, true]]) as unknown as NonNullable<ConstructorParameters<typeof BrowserMultiFormatReader>[0]>;
+
 function makeSoftwareReader() {
-  const reader = new BrowserMultiFormatReader();
+  const reader = new BrowserMultiFormatReader(ZXING_HINTS);
   return (canvas: HTMLCanvasElement) => {
     try {
       return reader.decodeFromCanvas(canvas).getText();
@@ -62,12 +90,13 @@ function makeSoftwareReader() {
 
 export function CameraScanDialog(props: CameraScanDialogProps) {
   const { t } = useI18n();
-  const [scans, setScans] = createSignal<Scan[]>([]);
+  const [scans, setScans] = createSignal<CapturedRow[]>([]);
   const [qty, setQty] = createSignal('1');
   const [ready, setReady] = createSignal(false);
   const [error, setError] = createSignal('');
   const [notice, setNotice] = createSignal('');
-  const [state, setState] = createSignal<'idle' | 'scanning' | 'captured'>('idle');
+  const [state, setState] = createSignal<'idle' | 'scanning' | 'captured' | 'filled'>('idle');
+  let rowId = 0;
   let dialog!: HTMLDialogElement;
   let video!: HTMLVideoElement;
   let quantity!: HTMLInputElement;
@@ -155,8 +184,9 @@ export function CameraScanDialog(props: CameraScanDialogProps) {
       // A native result can arrive after release, dismissal, or the next hold.
       if (hold !== current) return;
       if (code) {
-        const entry = { code, qty: current.qty };
-        setScans((items) => [entry, ...items]);
+        // A GS1 code carries the Lot/ED of the code captured before it, not a new code.
+        if (fillFromGs1(code)) return;
+        setScans((items) => [makeRow(code, current.qty), ...items]);
         setQty('1');
         setState('captured');
         return;
@@ -166,6 +196,35 @@ export function CameraScanDialog(props: CameraScanDialogProps) {
     void scan();
   };
 
+  const makeRow = (code: string, amount: string): CapturedRow => {
+    const [lot, setLot] = createSignal('');
+    const [expiry, setExpiry] = createSignal('');
+    const [invalid, setInvalid] = createSignal(false);
+    return { id: ++rowId, code, qty: amount, lot, setLot, expiry, setExpiry, invalid, setInvalid };
+  };
+
+  /** Fills the newest row from a GS1 read (Lot = AI 10, else AI 21; ED = AI 17). False when `code` is not GS1. */
+  const fillFromGs1 = (code: string) => {
+    const gs1 = parseGs1(code);
+    if (!gs1) return false;
+    const row = scans()[0];
+    if (!row) {
+      setNotice(t('localCount.cameraGs1NoCapture'));
+      setState('idle');
+      return true;
+    }
+    if (!gs1.lot && !gs1.expirationDate) {
+      setNotice(t('localCount.gs1NoTrackingData'));
+      setState('idle');
+      return true;
+    }
+    row.setLot(gs1.lot ?? '');
+    row.setExpiry(gs1.expirationDate ? formatExpirationInput(isoToExpirationDigits(gs1.expirationDate)) : '');
+    row.setInvalid(false);
+    setState('filled');
+    return true;
+  };
+
   const cancel = () => {
     release();
     if (!scans().length || window.confirm(t('localCount.cameraDiscard'))) props.onClose();
@@ -173,7 +232,19 @@ export function CameraScanDialog(props: CameraScanDialogProps) {
 
   const finish = () => {
     release();
-    if (props.onFinish(scans().slice().reverse())) props.onClose();
+    const rows = scans().slice().reverse();
+    const batch: CameraScan[] = [];
+    for (const row of rows) {
+      const parsed = parseExpirationInput(row.expiry());
+      if (!parsed.ok) {
+        row.setInvalid(true);
+        setNotice(t('localCount.cameraInvalidDate', { code: row.code }));
+        document.getElementById(`camera-ed-${row.id}`)?.focus();
+        return;
+      }
+      batch.push({ code: row.code, qty: row.qty, lot: row.lot().trim(), expiration_date: parsed.date });
+    }
+    if (props.onFinish(batch)) props.onClose();
     else setNotice(t('localCount.cameraBlocked'));
   };
 
@@ -228,15 +299,56 @@ export function CameraScanDialog(props: CameraScanDialogProps) {
           </div>
           <Show when={notice()}><p role="alert" class="mt-2 text-sm text-destructive">{notice()}</p></Show>
           <h3 class="mt-3 text-sm font-semibold tabular-nums" aria-live="polite">{t('localCount.cameraBatch', { count: scans().length })}</h3>
-          <ul class="mt-1 h-[clamp(3rem,16dvh,9rem)] overflow-y-auto overscroll-contain border-t text-sm [@media(max-height:500px)]:h-[calc(100dvh-15rem)]">
+          <ul class="mt-1 h-[clamp(6rem,24dvh,13rem)] overflow-y-auto overscroll-contain border-t text-sm [@media(max-height:500px)]:h-[calc(100dvh-15rem)]">
             <Show when={scans().length} fallback={<li class="py-2 text-muted-foreground">{t('localCount.cameraEmpty')}</li>}>
               <For each={scans()}>{(item) => (
-                <li class="flex items-center gap-2 border-b font-mono tabular-nums">
-                  <span class="min-w-0 flex-1 wrap-anywhere">{item.code}</span>
-                  <span>{item.qty}</span>
-                  <Button type="button" variant="ghost" size="icon" class="size-11 shrink-0" aria-label={t('localCount.cameraRemove', { code: item.code })} onClick={() => setScans((items) => items.filter((row) => row !== item))}>
-                    <IconX class="size-4" />
-                  </Button>
+                <li data-testid="camera-row" class="border-b pb-1.5">
+                  <div class="flex items-center gap-2 font-mono tabular-nums">
+                    <span class="min-w-0 flex-1 wrap-anywhere">{item.code}</span>
+                    <span>{item.qty}</span>
+                    <Button type="button" variant="ghost" size="icon" class="size-11 shrink-0" aria-label={t('localCount.cameraRemove', { code: item.code })} onClick={() => setScans((items) => items.filter((row) => row !== item))}>
+                      <IconX class="size-4" />
+                    </Button>
+                  </div>
+                  <div class="flex gap-2">
+                    <input
+                      id={`camera-lot-${item.id}`}
+                      type="text"
+                      autocomplete="off"
+                      aria-label={t('localCount.cameraRowLot', { code: item.code })}
+                      placeholder={t('localCount.lastScanLot')}
+                      class="h-9 min-w-0 flex-1 rounded-md border border-input bg-background px-2 font-mono text-base focus-visible:ring-2 focus-visible:ring-ring md:text-sm"
+                      value={item.lot()}
+                      onInput={(event) => item.setLot(event.currentTarget.value)}
+                      onKeyDown={(event) => {
+                        if (event.key !== 'Enter') return;
+                        event.preventDefault();
+                        document.getElementById(`camera-ed-${item.id}`)?.focus();
+                      }}
+                    />
+                    <input
+                      id={`camera-ed-${item.id}`}
+                      type="text"
+                      inputmode="numeric"
+                      autocomplete="off"
+                      aria-label={t('localCount.cameraRowExpiration', { code: item.code })}
+                      aria-invalid={item.invalid() ? 'true' : undefined}
+                      placeholder="dd/mm/yyyy"
+                      class="h-9 w-32 shrink-0 rounded-md border border-input bg-background px-2 font-mono text-base tabular-nums focus-visible:ring-2 focus-visible:ring-ring aria-invalid:border-destructive md:text-sm"
+                      value={item.expiry()}
+                      onInput={(event) => {
+                        const masked = formatExpirationInput(event.currentTarget.value);
+                        event.currentTarget.value = masked;
+                        item.setExpiry(masked);
+                        item.setInvalid(false);
+                      }}
+                      onKeyDown={(event) => {
+                        if (event.key !== 'Enter') return;
+                        event.preventDefault();
+                        event.currentTarget.blur();
+                      }}
+                    />
+                  </div>
                 </li>
               )}</For>
             </Show>
@@ -269,7 +381,7 @@ export function CameraScanDialog(props: CameraScanDialogProps) {
               onBlur={release}
             >
               <IconScan class="size-5 shrink-0" />
-              <span aria-live="polite">{t(state() === 'captured' ? 'localCount.cameraCaptured' : state() === 'scanning' ? 'localCount.cameraScanning' : 'localCount.cameraHold')}</span>
+              <span aria-live="polite">{t(state() === 'captured' ? 'localCount.cameraCaptured' : state() === 'filled' ? 'localCount.cameraGs1Filled' : state() === 'scanning' ? 'localCount.cameraScanning' : 'localCount.cameraHold')}</span>
             </button>
         </div>
       </div>

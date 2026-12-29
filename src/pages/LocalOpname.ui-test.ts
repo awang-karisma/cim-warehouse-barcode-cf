@@ -979,3 +979,210 @@ describe('Last Scan card', () => {
     expect(screen.getByTestId('last-scan-running')).toHaveTextContent('2 pcs');
   });
 });
+
+describe('camera dialog Lot/ED per captured code', () => {
+  const lotLine = { id: 1, item_code: 'ITEM', item_name: 'Item name', unit: 'pcs', tracking_type: 'lot', expiration_required: true, counted_qty: '0', expected_qty: '5', variance: '0', tracking_entries: [], expiration_entries: [], pending_issues: [] };
+  const serialLine = { ...lotLine, id: 2, item_code: 'SER', item_name: 'Serial item', tracking_type: 'serial' };
+  /** GS1 DataMatrix as ZXing returns it: FNC1 in first position becomes a leading GS. GTIN 09501101530003, ED 31/12/2028, Lot ABC. */
+  const gs1 = '\x1d01095011015300031728123110ABC';
+  let codes: string[] = [];
+  const detect = vi.fn(async () => {
+    const code = codes.shift();
+    return code === undefined ? [] : [{ rawValue: code }];
+  });
+  const restore: Array<() => void> = [];
+  const stub = (target: object, key: string, value: unknown) => {
+    const previous = Object.getOwnPropertyDescriptor(target, key);
+    Object.defineProperty(target, key, { configurable: true, writable: true, value });
+    restore.push(() => (previous ? Object.defineProperty(target, key, previous) : delete (target as Record<string, unknown>)[key]));
+  };
+
+  beforeEach(() => {
+    codes = [];
+    detect.mockClear();
+    stub(window, 'isSecureContext', true);
+    stub(navigator, 'mediaDevices', { getUserMedia: async () => ({ getTracks: () => [] }) });
+    stub(HTMLMediaElement.prototype, 'play', async () => {});
+    const readyState = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'readyState');
+    Object.defineProperty(HTMLMediaElement.prototype, 'readyState', { configurable: true, get: () => 4 });
+    restore.push(() => readyState && Object.defineProperty(HTMLMediaElement.prototype, 'readyState', readyState));
+    stub(HTMLCanvasElement.prototype, 'getContext', () => ({ drawImage: () => {} }));
+    stub(HTMLDialogElement.prototype, 'showModal', function (this: HTMLDialogElement) { this.setAttribute('open', ''); });
+    stub(HTMLDialogElement.prototype, 'close', function (this: HTMLDialogElement) { this.removeAttribute('open'); });
+    stub(window, 'BarcodeDetector', class { detect = detect; });
+  });
+  afterEach(() => { cleanup(); while (restore.length) restore.pop()!(); });
+
+  async function openCamera() {
+    fireEvent.click(screen.getAllByLabelText('localCount.cameraScan').find((el) => el.tagName === 'BUTTON' && !(el as HTMLButtonElement).disabled)!);
+    flush();
+    const dialog = await waitFor(() => document.getElementById('opname-camera')!);
+    const button = dialog.querySelector('[data-scan]') as HTMLButtonElement;
+    await waitFor(() => expect(button).toBeEnabled());
+    const view = within(dialog);
+    /** One hold of the scan button that reads `code`. */
+    const hold = async (code: string) => {
+      codes.push(code);
+      const calls = detect.mock.calls.length;
+      fireEvent.keyDown(button, { key: 'Enter' });
+      await waitFor(() => expect(detect.mock.calls.length).toBeGreaterThan(calls));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      flush();
+      fireEvent.keyUp(button, { key: 'Enter' });
+      flush();
+    };
+    const rows = () => view.queryAllByTestId('camera-row');
+    const field = (row: HTMLElement, key: 'cameraRowLot' | 'cameraRowExpiration') => within(row).getByLabelText(`localCount.${key}`) as HTMLInputElement;
+    return { dialog, view, hold, rows, field };
+  }
+
+  async function renderCounting() {
+    const { CountingStep } = await vi.importActual<{ CountingStep: typeof CountingStepComponent }>('./opname/CountingStep');
+    const submit = vi.fn().mockReturnValue(true);
+    const props = {
+      session: { id: 1, status: 'active', is_lock_owner: true, blind_mode: false },
+      lines: [lotLine], canWrite: true, canReview: false, canTakeOver: false, canPrint: false, lastScan: null,
+      scanQueue: [], scanStopped: false, events: [], onSubmitScans: submit, onSaveLastScan: vi.fn(), onValidationError: vi.fn(), onGoToTracking: vi.fn(),
+    };
+    render(() => createComponent(CountingStep as never, props as never));
+    return { submit };
+  }
+
+  it('gives each captured code its own Lot and masked ED fields and submits them on Finish', async () => {
+    const { submit } = await renderCounting();
+    const camera = await openCamera();
+    await camera.hold('ITEM');
+    await camera.hold('SER');
+    expect(camera.rows()).toHaveLength(2);
+    const [ser, item] = camera.rows();
+    expect(ser).toHaveTextContent('SER');
+    fireEvent.input(camera.field(item, 'cameraRowLot'), { target: { value: 'LOT-1' } }); flush();
+    fireEvent.input(camera.field(item, 'cameraRowExpiration'), { target: { value: '311228' } }); flush();
+    expect(camera.field(item, 'cameraRowExpiration')).toHaveValue('31/12/28');
+    fireEvent.input(camera.field(ser, 'cameraRowLot'), { target: { value: ' S-1 ' } }); flush();
+    expect(camera.field(ser, 'cameraRowExpiration')).toHaveValue('');
+    fireEvent.click(camera.view.getByText('localCount.cameraFinish'));
+    expect(submit).toHaveBeenCalledWith([
+      { code: 'ITEM', qty: '1', lot: 'LOT-1', expiration_date: '2028-12-31' },
+      { code: 'SER', qty: '1', lot: 'S-1', expiration_date: null },
+    ]);
+  });
+
+  it('blocks Finish on an impossible ED and names the code', async () => {
+    const { submit } = await renderCounting();
+    const camera = await openCamera();
+    await camera.hold('ITEM');
+    const [item] = camera.rows();
+    fireEvent.input(camera.field(item, 'cameraRowExpiration'), { target: { value: '31022028' } }); flush();
+    fireEvent.click(camera.view.getByText('localCount.cameraFinish')); flush();
+    expect(submit).not.toHaveBeenCalled();
+    expect(camera.view.getByRole('alert')).toHaveTextContent('localCount.cameraInvalidDate');
+    expect(camera.field(item, 'cameraRowExpiration')).toHaveAttribute('aria-invalid', 'true');
+  });
+
+  it('fills the previous capture from a GS1 read without adding a code', async () => {
+    const { submit } = await renderCounting();
+    const camera = await openCamera();
+    await camera.hold('ITEM');
+    await camera.hold('SER');
+    await camera.hold(gs1);
+    expect(camera.rows()).toHaveLength(2);
+    const [ser, item] = camera.rows();
+    expect(camera.field(ser, 'cameraRowLot')).toHaveValue('ABC');
+    expect(camera.field(ser, 'cameraRowExpiration')).toHaveValue('31/12/2028');
+    expect(camera.field(item, 'cameraRowLot')).toHaveValue('');
+    expect(camera.field(item, 'cameraRowExpiration')).toHaveValue('');
+    // GS1-128 from ZXing with ASSUME_GS1: `]C1` prefix and GS separators.
+    await camera.hold(']C101095011015300031729063010LOT-9\x1d21S-9');
+    expect(camera.field(ser, 'cameraRowLot')).toHaveValue('LOT-9');
+    expect(camera.field(ser, 'cameraRowExpiration')).toHaveValue('30/06/2029');
+    fireEvent.click(camera.view.getByText('localCount.cameraFinish'));
+    expect(submit).toHaveBeenCalledWith([
+      { code: 'ITEM', qty: '1', lot: '', expiration_date: null },
+      { code: 'SER', qty: '1', lot: 'LOT-9', expiration_date: '2029-06-30' },
+    ]);
+  });
+
+  it('shows an error for a GS1 read with no previous capture', async () => {
+    await renderCounting();
+    const camera = await openCamera();
+    await camera.hold(gs1);
+    expect(camera.rows()).toHaveLength(0);
+    expect(camera.view.getByRole('alert')).toHaveTextContent('localCount.cameraGs1NoCapture');
+    expect(camera.view.getByText('localCount.cameraFinish')).toBeDisabled();
+  });
+
+  it('counts every code first, then queues each attach and lists the codes that failed', async () => {
+    state.lockOwner = true;
+    state.lines = [{ ...lotLine }, { ...serialLine }] as never;
+    const lines = state.lines as unknown as Array<typeof lotLine>;
+    state.scan.mockImplementation(async (_s: number, _t: string, code: string, qty: string) => {
+      const line = lines.find((row) => row.item_code === code)!;
+      line.counted_qty = String(Number(line.counted_qty) + Number(qty));
+      return { ok: true, data: { ...line } };
+    });
+    state.record.mockImplementation(async (_s: number, lineId: number, _t: string, entry: { identifier: string; quantity: string; expiration_date: string | null }) => {
+      if (entry.identifier === 'LOT-BAD') return { ok: false, status: 422, message: 'Server refused' };
+      const line = lines.find((row) => row.id === lineId)!;
+      return { ok: true, data: { ...line, tracking_entries: [{ identifier: entry.identifier, quantity: entry.quantity, expiration_date: entry.expiration_date }] } };
+    });
+    await openSession();
+    await screen.findByPlaceholderText('localCount.scan');
+    const camera = await openCamera();
+    await camera.hold('ITEM');
+    await camera.hold('ITEM');
+    fireEvent.input(camera.view.getByLabelText('common.qty'), { target: { value: '2' } }); flush();
+    await camera.hold('SER');
+    await camera.hold('ITEM');
+    await camera.hold('ITEM');
+    const [plain, bad, ser, edOnly, good] = camera.rows();
+    fireEvent.input(camera.field(good, 'cameraRowLot'), { target: { value: 'LOT-1' } });
+    fireEvent.input(camera.field(good, 'cameraRowExpiration'), { target: { value: '31122028' } });
+    fireEvent.input(camera.field(edOnly, 'cameraRowExpiration'), { target: { value: '01012029' } });
+    fireEvent.input(camera.field(ser, 'cameraRowLot'), { target: { value: 'S-1' } });
+    fireEvent.input(camera.field(bad, 'cameraRowLot'), { target: { value: 'LOT-BAD' } });
+    flush();
+    expect(camera.field(plain, 'cameraRowLot')).toHaveValue('');
+    fireEvent.click(camera.view.getByText('localCount.cameraFinish'));
+    await waitFor(() => expect(state.toastError).toHaveBeenCalled());
+    expect(document.getElementById('opname-camera')).toBeNull();
+    expect(state.scan).toHaveBeenCalledTimes(5);
+    expect(state.scan.mock.calls.map((call) => [call[2], call[3]])).toEqual([['ITEM', '1'], ['ITEM', '1'], ['SER', '2'], ['ITEM', '1'], ['ITEM', '1']]);
+    expect(state.record).toHaveBeenCalledTimes(2);
+    expect(state.record).toHaveBeenNthCalledWith(1, 1, 1, expect.anything(), { identifier: 'LOT-1', quantity: '1', mode: 'attach', expiration_date: '2028-12-31' });
+    expect(state.record).toHaveBeenNthCalledWith(2, 1, 1, expect.anything(), { identifier: 'LOT-BAD', quantity: '1', mode: 'attach', expiration_date: null });
+    expect(Math.max(...state.scan.mock.invocationCallOrder)).toBeLessThan(Math.min(...state.record.mock.invocationCallOrder));
+    expect(state.toastError).toHaveBeenCalledOnce();
+    const [message, title] = state.toastError.mock.calls[0];
+    expect(title).toBe('localCount.cameraAttachFailed');
+    expect(message.split('\n')).toEqual([
+      'ITEM: localCount.lastScanLotRequired',
+      'SER: localCount.lastScanSerialQuantity',
+      'ITEM: Server refused',
+    ]);
+    expect(lines[0].counted_qty).toBe('4');
+    expect(lines[1].counted_qty).toBe('2');
+  });
+
+  it('shows the last camera code\'s Lot/ED in the Last Scan card, so a re-save corrects rather than clears them', async () => {
+    state.lockOwner = true;
+    state.lines = [{ ...lotLine }] as never;
+    const lines = state.lines as unknown as Array<typeof lotLine>;
+    state.scan.mockImplementation(async () => ({ ok: true, data: { ...lines[0], counted_qty: String(Number(lines[0].counted_qty) + 1) } }));
+    state.record.mockImplementation(async (_s: number, _l: number, _t: string, entry: { identifier: string; quantity: string; expiration_date: string | null }) => ({
+      ok: true, data: { ...lines[0], tracking_entries: [{ identifier: entry.identifier, quantity: entry.quantity, expiration_date: entry.expiration_date }] },
+    }));
+    await openSession();
+    await screen.findByPlaceholderText('localCount.scan');
+    const camera = await openCamera();
+    await camera.hold('ITEM');
+    const [row] = camera.rows();
+    fireEvent.input(camera.field(row, 'cameraRowLot'), { target: { value: 'LOT-1' } });
+    fireEvent.input(camera.field(row, 'cameraRowExpiration'), { target: { value: '31122028' } });
+    flush();
+    fireEvent.click(camera.view.getByText('localCount.cameraFinish'));
+    await waitFor(() => expect(state.record).toHaveBeenCalledOnce());
+    expect(screen.getByLabelText('localCount.lastScanLot')).toHaveValue('LOT-1');
+    expect(screen.getByLabelText('localCount.lastScanExpiration')).toHaveValue('31/12/2028');
+  });
+});

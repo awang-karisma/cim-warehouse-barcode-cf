@@ -111,7 +111,7 @@ export function showToast(options: ToastOptions): number {
               {options.title}
             </ToastPrimitive.Title>
           </Show>
-          <ToastPrimitive.Description class="text-xs leading-snug break-words opacity-95">
+          <ToastPrimitive.Description class="text-xs leading-snug whitespace-pre-line break-words opacity-95">
             {options.description}
           </ToastPrimitive.Description>
         </div>

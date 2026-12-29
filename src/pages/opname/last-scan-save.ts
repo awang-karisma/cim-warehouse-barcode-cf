@@ -172,6 +172,9 @@ export interface LastScan {
   /** Known once the scan has been counted. */
   lineId: number | null;
   status: 'queued' | 'counted' | 'failed';
+  /** Lot/ED already queued for this scan (a camera batch code), shown in the card so a re-save corrects them. */
+  initialLot?: string;
+  initialExpirationDate?: string | null;
 }
 
 export type LastScanSaveOutcome = { ok: true } | { ok: false; message: string };

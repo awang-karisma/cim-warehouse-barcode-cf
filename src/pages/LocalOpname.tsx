@@ -667,7 +667,7 @@ const LocalOpnameWorkspace: Component = () => {
     }
   };
 
-  const handleSubmitScans = (scans: Array<{ code: string; qty: string }>): boolean => {
+  const handleSubmitScans = (scans: Array<{ code: string; qty: string; lot?: string; expiration_date?: string | null }>): boolean => {
     const session = active();
     if (!session || !session.is_lock_owner || session.status !== 'active' || !scans.length ||
         scanStopped() || deleteInFlight || trackingInFlight() || lifecycleInFlight) return false;
@@ -683,12 +683,39 @@ const LocalOpnameWorkspace: Component = () => {
     }
     const last = batch[batch.length - 1];
     for (const [seq, record] of scanRecords) if (record.pendingSaves === 0) scanRecords.delete(seq);
-    scanRecords.set(last.seq, { sessionId: session.id, qty: last.qty, lineId: null, status: 'queued', target: null, pendingSaves: 0 });
-    setLastScan({ sessionId: session.id, seq: last.seq, code: last.code, qty: last.qty, lineId: null, status: 'queued' });
+    const newRecord = (scan: QueuedScan): ScanRecord => ({ sessionId: session.id, qty: scan.qty, lineId: null, status: 'queued', target: null, pendingSaves: 0 });
+    // A camera batch carries a Lot/ED per code: each such code gets a record so its attach can be queued.
+    const attaches: Array<{ seq: number; code: string; input: { lot: string; expiration_date: string | null } }> = [];
+    batch.forEach((scan, index) => {
+      const lot = scans[index].lot?.trim() ?? '';
+      const expirationDate = scans[index].expiration_date ?? null;
+      if (!lot && !expirationDate) return;
+      scanRecords.set(scan.seq, newRecord(scan));
+      attaches.push({ seq: scan.seq, code: scan.code, input: { lot, expiration_date: expirationDate } });
+    });
+    if (!scanRecords.has(last.seq)) scanRecords.set(last.seq, newRecord(last));
+    const lastAttach = attaches.find((attach) => attach.seq === last.seq);
+    setLastScan({
+      sessionId: session.id, seq: last.seq, code: last.code, qty: last.qty, lineId: null, status: 'queued',
+      ...(lastAttach ? { initialLot: lastAttach.input.lot, initialExpirationDate: lastAttach.input.expiration_date } : {}),
+    });
     setScanQueue((queue) => [...queue, ...batch]);
     flush();
+    // Queued after the whole batch, so every code is counted before any Lot/ED is attached.
+    const outcomes = attaches.map((attach) => handleSaveLastScan(attach.seq, attach.input).then((outcome) => ({ code: attach.code, outcome })));
     void processScans(session.id);
+    if (outcomes.length) void Promise.all(outcomes).then(reportCameraAttaches);
     return true;
+  };
+
+  /** Lists each camera code whose Lot/ED was not attached; the codes stay counted either way. */
+  const reportCameraAttaches = (results: Array<{ code: string; outcome: LastScanSaveOutcome }>) => {
+    const failed = results.flatMap((result) => (result.outcome.ok ? [] : [`${result.code}: ${result.outcome.message}`]));
+    if (!failed.length) {
+      toast.success(t('localCount.cameraAttachSaved', { count: results.length }), t('localCount.toastSuccessTitle'));
+      return;
+    }
+    toast.error(failed.join('\n'), t('localCount.cameraAttachFailed', { count: failed.length }), 20000);
   };
 
   const handleDiscardFailedScan = () => {
