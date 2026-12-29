@@ -4,30 +4,71 @@
 // Dispatches, submission and verification through the app's own server
 // functions. Nothing writes the database directly.
 import type { Browser, BrowserContext, Page } from 'playwright';
+import type * as OpnameForm from '../../src/lib/opname-form.ts';
 import writeXlsxFile from 'write-excel-file/universal-single-thread';
 import { snapshotReport, trackingReferenceReport } from './mock-data/accurate-reports.ts';
 import { loadFixture, type MockFixture, type MockSession } from './mock-data/fixture.ts';
 import { VIEWPORT, xlsxFile } from './shared.ts';
 
 type StockFunctions = typeof import('../../src/lib/stock-functions.ts');
-export type StorageState = Awaited<ReturnType<BrowserContext['storageState']>>;
+export interface SeededApp {
+  storageState: Awaited<ReturnType<BrowserContext['storageState']>>;
+  forms?: Awaited<ReturnType<typeof replacementForms>>;
+}
 
 const SNAPSHOT_FILE = 'kuantitas-barang-per-gudang.xlsx';
 const TIMEOUT_MS = 30_000;
 
-/** Seeds the app at `baseUrl`; returns the browser storage (print queue) for capture contexts. */
-export async function seedApp(browser: Browser, baseUrl: string, fixture: MockFixture = loadFixture()): Promise<StorageState> {
+/** Issue once during seeding; capture steps only preview the edited files. */
+async function replacementForms(page: Page, id: number, fixture: MockFixture, session: MockSession) {
+  const item = fixture.items.find(item => item.code === 'LFN485')!;
+  const lot = item.stock[session.warehouse].numbers![0];
+  const files = await page.evaluate(async ({ id, apiPath, formPath, code, lot, dispatches }) => {
+    const api = await import(/* @vite-ignore */ apiPath) as StockFunctions;
+    const { buildStokOpnameFormWorkbookBlob } = await import(/* @vite-ignore */ formPath) as typeof OpnameForm;
+    const ready = await api.getStockExportReadiness(id);
+    if (!ready.ok) throw new Error(ready.message);
+    const issued = await api.issueStockOpnameForm(id, ready.data.revision, ready.data.snapshot_nonce);
+    if (!issued.ok) throw new Error(issued.message);
+    const form = issued.data;
+    for (const row of form.rows) {
+      row.status = 'SESUAI';
+      // Use short document references so all before/after rows fit in the dialog.
+      const dispatch = dispatches.find(dispatch => dispatch.code === row.itemCode);
+      row.keterangan = dispatch && row.itemCode !== code ? `SJ ${dispatch.reference.split('/').at(-1)}` : '';
+    }
+    const row = form.rows.find(row => row.itemCode === code)!;
+    row.physicalQty = String(lot.quantity + 1);
+    row.lot = `${lot.identifier} (${row.physicalQty})`;
+    row.catatan = 'Hitung ulang';
+    const files: number[][] = [];
+    for (const count of [lot.quantity, lot.quantity + 1]) {
+      row.expiredDate = `${lot.expirationDate} (${count})`;
+      const blob = await buildStokOpnameFormWorkbookBlob(form);
+      files.push(Array.from(new Uint8Array(await blob.arrayBuffer())));
+    }
+    return files;
+  }, { id, code: item.code, lot, dispatches: session.pendingDispatches, apiPath: '/src/lib/stock-functions.ts', formPath: '/src/lib/opname-form.ts' });
+  return {
+    invalid: xlsxFile('replacement-invalid.xlsx', Uint8Array.from(files[0])),
+    preview: xlsxFile('replacement-preview.xlsx', Uint8Array.from(files[1])),
+  };
+}
+
+export async function seedApp(browser: Browser, baseUrl: string, fixture: MockFixture = loadFixture(), issueForms = false): Promise<SeededApp> {
   const context = await browser.newContext({ viewport: VIEWPORT, locale: 'en-US' });
   context.setDefaultTimeout(TIMEOUT_MS);
   try {
     const page = await context.newPage();
     const snapshot = await snapshotReport(fixture);
+    let forms: SeededApp['forms'];
     for (const session of fixture.app.sessions) {
       const created = await importSnapshot(page, baseUrl, fixture, session, snapshot);
       await recordSession(page, fixture, session, created);
+      if (issueForms && session.state === 'verified') forms = await replacementForms(page, created.id, fixture, session);
     }
     await importPrintQueue(page, baseUrl, fixture);
-    return await context.storageState({ indexedDB: true });
+    return { storageState: await context.storageState({ indexedDB: true }), forms };
   } finally {
     await context.close();
   }

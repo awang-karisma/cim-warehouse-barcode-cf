@@ -27,7 +27,7 @@ import { captureAccurateScreenshots } from './accurate.ts';
 import { startLocalApp, type LocalApp } from './local-app.ts';
 import { snapshotReport, trackingReferenceReport } from './mock-data/accurate-reports.ts';
 import { loadFixture, type MockFixture } from './mock-data/fixture.ts';
-import { printQueueWorkbook, seedApp, type StorageState } from './seed-app.ts';
+import { printQueueWorkbook, seedApp, type SeededApp } from './seed-app.ts';
 import { expectedFiles, parseOnly, publishScreenshots, selectEntries, type PublishResult } from './publish.ts';
 import { firstLine, inGitHubActions, VIEWPORT, warn, xlsxFile } from './shared.ts';
 import { uiTextPattern } from './ui-text.ts';
@@ -41,7 +41,9 @@ const HIDE_OVERLAYS = [
   '[data-solid-dev-toolbar] { display: none !important; }',
   '[role="region"][aria-label^="Notifications"] { display: none !important; }',
 ].join('\n');
-const MOCK_UPLOADS: Record<MockUpload, (fixture: MockFixture) => Promise<Parameters<Page['setInputFiles']>[1]>> = {
+const MOCK_UPLOADS: Record<MockUpload, (fixture: MockFixture, seed: SeededApp) => Promise<Parameters<Page['setInputFiles']>[1]>> = {
+  'replacement-invalid.xlsx': async (_, seed) => seed.forms!.invalid,
+  'replacement-preview.xlsx': async (_, seed) => seed.forms!.preview,
   'print-queue.xlsx': async (fixture) => (await printQueueWorkbook(fixture)).file,
   'kuantitas-barang-per-gudang.xlsx': async (fixture) => xlsxFile('kuantitas-barang-per-gudang.xlsx', await snapshotReport(fixture)),
   'stok-nomor-seri-gudang-pusat.xlsx': async (fixture) =>
@@ -114,9 +116,10 @@ async function captureAppScreenshots(fixture: MockFixture, apps: AppScreenshot[]
   let app: LocalApp | undefined;
   try {
     app = await startLocalApp(REPO_ROOT);
-    let storageState: StorageState;
+    let seed: SeededApp;
     try {
-      storageState = await seedApp(browser, app.url, fixture);
+      const issueForms = apps.some(entry => entry.screen.steps?.some(step => 'upload' in step && step.file.startsWith('replacement-')));
+      seed = await seedApp(browser, app.url, fixture, issueForms);
       await app.pinTimestamps();
     } catch (error) {
       return skipAll(`the mock data could not be loaded (${firstLine(error)})`);
@@ -124,7 +127,7 @@ async function captureAppScreenshots(fixture: MockFixture, apps: AppScreenshot[]
     const results: Result[] = [];
     for (const { entry, lang, file } of shots) {
       try {
-        await captureApp(browser, app.url, storageState, fixture, entry, lang, join(outputDir, file));
+        await captureApp(browser, app.url, seed, fixture, entry, lang, join(outputDir, file));
         results.push({ file });
       } catch (error) {
         results.push({ file, skipped: `capture failed (${firstLine(error)})` });
@@ -142,20 +145,20 @@ async function captureAppScreenshots(fixture: MockFixture, apps: AppScreenshot[]
 async function captureApp(
   browser: Browser,
   baseUrl: string,
-  storageState: StorageState,
+  seed: SeededApp,
   fixture: MockFixture,
   entry: AppScreenshot,
   lang: DocsLanguage,
   path: string,
 ) {
-  const context = await browser.newContext({ viewport: VIEWPORT, colorScheme: 'light', locale: lang === 'id' ? 'id-ID' : 'en-US', storageState });
+  const context = await browser.newContext({ viewport: VIEWPORT, colorScheme: 'light', locale: lang === 'id' ? 'id-ID' : 'en-US', storageState: seed.storageState });
   try {
     const page = await context.newPage();
     await page.goto(new URL(entry.screen.path, baseUrl).href, { waitUntil: 'networkidle' });
     await useLanguage(page, lang);
     await page.addStyleTag({ content: HIDE_OVERLAYS });
     if (entry.screen.session) await openSession(page, fixture, entry.screen.session, lang);
-    for (const step of entry.screen.steps ?? []) await runStep(page, fixture, step, lang);
+    for (const step of entry.screen.steps ?? []) await runStep(page, fixture, seed, step, lang);
     // No focus ring or hover state left over from the steps.
     await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
     await page.mouse.move(0, VIEWPORT.height - 1);
@@ -182,11 +185,11 @@ async function openSession(page: Page, fixture: MockFixture, state: MockSessionS
   await page.waitForLoadState('networkidle');
 }
 
-async function runStep(page: Page, fixture: MockFixture, step: ScreenStep, lang: DocsLanguage) {
+async function runStep(page: Page, fixture: MockFixture, seed: SeededApp, step: ScreenStep, lang: DocsLanguage) {
   if ('click' in step) await locate(page, step.click, lang).click();
   else if ('fill' in step) await locate(page, step.fill, lang).fill(step.text);
   else if ('select' in step) await locate(page, step.select, lang).selectOption(step.value);
-  else if ('upload' in step) await locate(page, step.upload, lang).setInputFiles(await MOCK_UPLOADS[step.file](fixture));
+  else if ('upload' in step) await locate(page, step.upload, lang).setInputFiles(await MOCK_UPLOADS[step.file](fixture, seed));
   else await locate(page, step.waitFor, lang).first().waitFor();
   await page.waitForLoadState('networkidle');
 }

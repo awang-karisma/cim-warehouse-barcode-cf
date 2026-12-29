@@ -132,11 +132,36 @@ Impor opsional **Hasil Sebelumnya** di Pelacakan & Distribusi membaca Formulir S
 Jika staf memperbaiki hasil terverifikasi di Excel, operator dengan izin **Ganti Hasil Sesi** dapat menjadikan formulir yang diedit sebagai hasil akhir tanpa mengembalikan sesi ke penghitungan. Izin ini terpisah dari **Ekspor** dan tidak diberikan otomatis ke peran mana pun.
 
 1. Unduh Formulir Stok Opname untuk revisi terverifikasi saat ini dan edit di Excel. Hanya `Fisik`, `Sesuai/Tidak Sesuai`, `Expired Date`, `No. Lot`, `Keterangan`, dan `Catatan` yang dapat diubah. Tandai setiap baris `SESUAI`: itulah persetujuan Anda atas baris tersebut, meskipun `Fisik` berbeda dari `Kuantitas`. Nama berkas boleh diganti dan baris boleh diurutkan ulang.
+
+   **Mengoreksi Lot:** Total kuantitas di `No. Lot` harus sama dengan `Fisik`. Urutkan tanggal sesuai urutan Lot. Misalnya, jika Anda menemukan satu unit tambahan dari Lot A, ubah jumlah di ketiga sel berikut:
+
+   | Sel | Sebelum | Sesudah |
+   | --- | --- | --- |
+   | `Fisik` | 49 | 50 |
+   | `No. Lot` | `A (31);B (18)` | `A (32);B (18)` |
+   | `Expired Date` | `2027-08-14 (31);2029-04-08 (18)` | `2027-08-14 (32);2029-04-08 (18)` |
+
+   Anda juga boleh menulis tanggal tanpa jumlah (`2027-08-14;2029-04-08`). Gunakan `-` untuk tanggal yang tidak diketahui, bukan untuk nomor Lot. Jika semua tanggal tidak diketahui, kosongkan `Expired Date`.
+
 2. Pilih **Ganti dari Formulir** lalu pilih berkas yang diedit. Aplikasi memeriksa identitas formulir yang ditandatangani, data stok asal, setiap baris, dan apakah hasilnya dapat ditulis ke Impor Accurate. Jika ada yang salah, aplikasi menampilkan setiap masalah beserta baris Excel dan `Kode Barang`-nya, dan tidak mengubah apa pun. Perbaiki formulir lalu unggah lagi.
+
+   <Screenshot
+     id="opname-replacement-invalid"
+     alt="Formulir ditolak karena jumlah di samping tanggal kedaluwarsa LFN485 tidak sesuai dengan jumlah Lot."
+     caption="Cari baris berdasarkan kode barang. Perbaiki jumlah di samping tanggal atau hapus jumlahnya saja dan pertahankan tanggalnya."
+   />
+
 3. Tinjau dialognya: dialog menampilkan kuantitas akhir, status, nomor Lot atau Seri, dan catatan sebelum dan sesudah untuk setiap barang yang berubah, memperingatkan bahwa seluruh hasil diganti dan tidak dapat membatalkan impor yang sudah diproses di Accurate, serta menyebutkan apakah **Impor Accurate** pernah diunduh untuk sesi ini. Penerimaan Tertunda dan Pengeluaran Tertunda tetap disimpan sebagai riwayat baca-saja dan tidak pernah diterapkan lagi.
+
+   <Screenshot
+     id="opname-replacement-preview"
+     alt="Pratinjau penggantian dengan baris sebelum dan sesudah, peringatan bahwa penggantian tidak dapat dibatalkan, serta kolom ID sesi."
+     caption="Periksa barang yang berubah sebelum mengetik ID sesi. Seluruh isi formulir menjadi hasil terverifikasi, termasuk baris yang tidak berubah."
+   />
+
 4. Ketik ID sesi lalu pilih **Ganti hasil**. Sesi mendapat revisi terverifikasi baru, semua formulir sebelumnya tidak berlaku lagi, dan `Fisik` yang diterima masuk ke **Impor Accurate** apa adanya. Misalnya, dengan Snapshot 10, hitungan fisik 13, dan Penerimaan Tertunda 2, menerima `13` sebagai `SESUAI` akan mengekspor 13, bukan 10 atau 11.
 
-Laporan Rekonsiliasi menandai barang yang diganti sebagai hasil penggantian, bukan sebagai hitungan fisik baru, dan **Riwayat Penggantian Sesi** menampilkan siapa yang mengganti revisi mana dan apa yang berubah. Formulir berikutnya mempertahankan `SESUAI` dan `Keterangan` yang diterima. Setiap pengeditan biasa pada barang setelah sesi dikembalikan ke penghitungan mengakhiri hasil yang diterima, dan barang tersebut direkonsiliasi lagi dari hitungan dan pergerakannya.
+Laporan Rekonsiliasi menandai barang yang diganti sebagai hasil penggantian, bukan sebagai hitungan fisik baru, dan **Riwayat Penggantian Sesi** menampilkan siapa yang mengganti revisi mana dan apa yang berubah. Formulir berikutnya mempertahankan `Fisik`, `SESUAI`, `Keterangan`, dan `Catatan` yang diterima. Setiap pengeditan biasa pada barang setelah sesi dikembalikan ke penghitungan mengakhiri hasil yang diterima, dan barang tersebut direkonsiliasi lagi dari hitungan dan pergerakannya.
 
 ## Cetak label untuk barang yang dihitung
 

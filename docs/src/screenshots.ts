@@ -15,6 +15,8 @@ export type MockSessionState = 'counting' | 'submitted' | 'verified';
 
 /** Mock file a screen can be given through a file input; built from the mock dataset at capture time. */
 export type MockUpload =
+  | 'replacement-invalid.xlsx'
+  | 'replacement-preview.xlsx'
   | 'print-queue.xlsx'
   /** Snapshot in Accurate's Kuantitas Barang per Gudang report format, every warehouse. */
   | 'kuantitas-barang-per-gudang.xlsx'
@@ -384,6 +386,26 @@ export const SCREENSHOTS: readonly Screenshot[] = [
     perLanguage: true,
     screen: { path: '/opname', session: 'verified' },
     crop: { selector: '#opname-export-actions' },
+  },
+  {
+    id: 'opname-replacement-invalid',
+    source: 'app',
+    perLanguage: true,
+    screen: { path: '/opname', session: 'verified', steps: [
+      { upload: '#opname-export-actions input[type=file]', file: 'replacement-invalid.xlsx' },
+      { waitFor: '[role="alertdialog"] li' },
+    ] },
+    crop: { selector: '[role="alertdialog"]' },
+  },
+  {
+    id: 'opname-replacement-preview',
+    source: 'app',
+    perLanguage: true,
+    screen: { path: '/opname', session: 'verified', steps: [
+      { upload: '#opname-export-actions input[type=file]', file: 'replacement-preview.xlsx' },
+      { waitFor: '[role="alertdialog"] input' },
+    ] },
+    crop: { selector: '[role="alertdialog"]' },
   },
   {
     id: 'opname-print-review',

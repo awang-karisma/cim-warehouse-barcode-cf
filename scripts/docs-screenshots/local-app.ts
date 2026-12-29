@@ -76,6 +76,8 @@ function throwawayConfig(repoRoot: string) {
   const { env: _env, $schema: _schema, ...config } = JSON.parse(source);
   return {
     ...config,
+    // Sign forms only for this disposable database, without loading developer secrets.
+    vars: { JWT_SECRET: crypto.randomUUID() },
     assets: { ...config.assets, directory: join(repoRoot, 'dist/client') },
     d1_databases: config.d1_databases.map((db: Record<string, unknown>) => ({
       ...db,

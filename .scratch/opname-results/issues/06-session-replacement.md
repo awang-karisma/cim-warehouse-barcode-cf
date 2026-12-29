@@ -13,7 +13,7 @@ Implement [Session Replacement](../spec.md#session-replacement) and the [authori
 - [x] Show before/after values and the irreversible-effect warning, including previous Accurate downloads. Require typed session ID. Recheck the reviewed data, permission and revision at commit. Test concurrent replacement, revoked access and revision races.
 - [x] Replace the complete result atomically, retain read-only history and audit actor/time/form, invalidate old forms, and never reapply old movements. Check the replacement survives reload and is immediately exportable with the proper permission.
 - [ ] Download a real form, edit it in Excel, reupload, and inspect the resulting Accurate workbook. With Snapshot 10, physical 13 and receipt 2, accepting `SESUAI` at 13 must export 13, not 10 or 11. Confirm subsequent forms retain the decision and notes. Verify the native eight-column schema, no ED and no dash identifiers.
-- [ ] Update bilingual workflow docs and affected screenshots per repository guidance. Check the complete path in the UI and with isolated workbook fixtures.
+- [x] Update bilingual workflow docs and affected screenshots per repository guidance. Check the complete path in the UI and with isolated workbook fixtures.
 
 ## Comments
 
@@ -37,7 +37,7 @@ Updated 2026-12-29 after commit 46deb20 (server rule, tests, UI and docs).
 - [x] Docs: the Stok Opname Form section no longer splits the numbered procedure (en and `id/`); a numbered Session Replacement procedure and the permission rows were added; `opname-export-actions` was refreshed.
 - [ ] Manual check: edit an issued form in Microsoft Excel and repeat the upload and download. The browser run used openpyxl to edit the downloaded file.
 - [x] Check the complete replacement path in the running app UI, including reload and both downloads.
-- [ ] Screenshots of the replacement dialog. A capture cannot upload a signed form without a save (issuing a form records an issuance), so the seed (`scripts/docs-screenshots/seed-app.ts`) would need an issued form and a matching mock upload.
+- [x] The local seed issues a signed form for the verified session. Both languages show the Lot date conflict and corrected replacement preview without committing a replacement.
 - [ ] The resulting eight-column workbook is not built during validation; encodability is checked per row in `normalizeRows`, and `assertNativeExportSnapshot` rechecks on export.
 - [x] Form rows for the download are still built in `ExportReadiness.downloadForm` (issue 05 owns this). Done in commit ca4ea81: the server builds them in `issueStockOpnameForm`.
 
@@ -57,3 +57,5 @@ Focused Vitest: 39 passed across `session-replacement`, `session-replacement-flo
 - Saved Accurate reports, 20 items: corrected `LFN485` from 49 to 50 BOX with Lot and date counts 32 and 18. The preview warned about one previous Accurate download. It initially counted eight changes because uploaded Lot dates were also copied to the standalone expiration list. With dates kept on the Lots, only `LFN485` appeared and 19 items were unchanged. History ignores redundant totals in older records without rewriting them.
 - Both Accurate workbooks had the exact eight headers, one row per item, no ED column and no dash identifiers. Fresh forms preserved `SESUAI`, `Diterima` and `Dihitung ulang`.
 - 41 focused tests passed across five files, including unchanged dated Lots, genuine date edits and older audit records. Both browser scenarios passed. Desktop Excel, dialog screenshots and pre-commit workbook construction remain open.
+
+The English and Indonesian results guides now show how to correct Lot and expiration quantities, with `opname-replacement-invalid` and `opname-replacement-preview` captures. The remaining checks are desktop Excel and constructing the native workbook before replacement.

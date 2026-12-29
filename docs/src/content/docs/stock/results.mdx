@@ -132,11 +132,36 @@ The optional **Previous Results** import in Track & Dispatch reads an earlier St
 When staff correct a verified result in Excel, an operator with **Replace Session Result** can make the edited form the final result without returning the session to counting. This permission is separate from **Export** and no role has it automatically.
 
 1. Download the Stok Opname Form for the current verified revision and edit it in Excel. Only `Fisik`, `Sesuai/Tidak Sesuai`, `Expired Date`, `No. Lot`, `Keterangan` and `Catatan` can be changed. Mark every row `SESUAI`: that is your acceptance of the row, even when `Fisik` differs from `Kuantitas`. You may rename the file or sort the rows.
+
+   **Correcting Lots:** The quantities in `No. Lot` must add up to `Fisik`. Keep the dates in the same order as the Lots. For example, if you find one more unit of Lot A, change the counts in all three cells:
+
+   | Cell | Before | After |
+   | --- | --- | --- |
+   | `Fisik` | 49 | 50 |
+   | `No. Lot` | `A (31);B (18)` | `A (32);B (18)` |
+   | `Expired Date` | `2027-08-14 (31);2029-04-08 (18)` | `2027-08-14 (32);2029-04-08 (18)` |
+
+   You can also enter dates without counts (`2027-08-14;2029-04-08`). Use `-` for an unknown date, never for a Lot number. If all dates are unknown, leave `Expired Date` blank.
+
 2. Choose **Replace from Form** and select the edited file. The app checks the form's signed identity, the original stock fields, every row and whether the result can be written to Accurate Import. If anything is wrong, it lists each problem with its Excel row and `Kode Barang`, and changes nothing. Correct the form and upload it again.
+
+   <Screenshot
+     id="opname-replacement-invalid"
+     alt="The form is rejected because the expiration quantity for LFN485 does not match its Lot quantity."
+     caption="Find the row by its item code. Correct the count beside the date or remove that count and keep the date."
+   />
+
 3. Review the dialog: it shows the final quantity, status, Lot or Serial numbers and notes before and after for every changed item, warns that the whole result is replaced and cannot undo an import already processed in Accurate, and says whether an **Accurate Import** was downloaded for the session before. Pending Receipts and Pending Dispatches stay as read-only history and are never applied again.
+
+   <Screenshot
+     id="opname-replacement-preview"
+     alt="Replacement preview with before and after rows, an irreversible replacement warning and the session ID field."
+     caption="Check the changed items before entering the session ID. The entire form becomes the verified result, including unchanged rows."
+   />
+
 4. Type the session ID and choose **Replace result**. The session gets a new verified revision, every earlier form stops working, and the accepted `Fisik` goes to **Accurate Import** unchanged. For example, with a Snapshot of 10, a physical count of 13 and a Pending Receipt of 2, accepting `13` as `SESUAI` exports 13, not 10 or 11.
 
-The Reconciliation Report marks replaced items as replaced rather than as new physical counts, and **Session Replacement history** lists who replaced which revision and what changed. Later forms keep the accepted `SESUAI` and `Keterangan`. Any ordinary edit to an item after returning the session to counting ends its accepted result, and the item is reconciled from its count and movements again.
+The Reconciliation Report marks replaced items as replaced rather than as new physical counts, and **Session Replacement history** lists who replaced which revision and what changed. Later forms keep the accepted `Fisik`, `SESUAI`, `Keterangan` and `Catatan`. Any ordinary edit to an item after returning the session to counting ends its accepted result, and the item is reconciled from its count and movements again.
 
 ## Print labels for counted items
 
