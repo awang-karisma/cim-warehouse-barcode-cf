@@ -64,6 +64,10 @@ _Avoid_: Count line, row
 A single scan that adds to an Opname Line's counted quantity.
 _Avoid_: Count, tap
 
+**Last Scan**:
+The most recent **Scan Event** in the Counting step, shown as a card under the scan input; a Lot Number, Serial Number or Expiration Date saved there attaches to that scan's already counted quantity instead of counting again.
+_Avoid_: Current item, active item
+
 **Blind Mode**:
 An **Opname Session** setting that hides each **Opname Line**'s expected quantity and **Tracking Reference** from the people counting, so the physical count is not influenced by what the books say.
 _Avoid_: Hidden mode
