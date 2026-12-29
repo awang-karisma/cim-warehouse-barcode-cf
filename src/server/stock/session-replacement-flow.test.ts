@@ -10,6 +10,7 @@ import {
   getStockExportRows,
   getStockReconciliationReport,
   getStockReconciliationSession,
+  getStockSessionReplacementHistory,
   issueStockOpnameForm,
   previewStockSessionReplacement,
   replaceStockSessionFromForm,
@@ -165,6 +166,34 @@ describe('accepted Session Replacement result', () => {
     if (!session.ok) throw new Error(session.message);
     expect(session.data.lines[0]).toMatchObject({ proposed_reconciled_qty: '12', quantity_status: 'surplus', accepted_result: null });
     expect(session.data.lines[1]).toMatchObject({ quantity_status: 'accepted' });
+  });
+
+  it('counts only the corrected row when another item has a dated Lot', async () => {
+    sqlite.exec(`UPDATE stock_count_tracking_entries SET expiration_date = '2027-06-30' WHERE line_id = 11`);
+    const issued = await issueStockOpnameForm(1, 1, 'nonce-1');
+    if (!issued.ok) throw new Error(issued.message);
+    const form = await parseStokOpnameFormWorkbook(await buildStokOpnameFormWorkbookBlob(issued.data));
+    form.rows[0].status = 'SESUAI';
+    const preview = await previewStockSessionReplacement(1, form);
+    if (!preview.ok) throw new Error(preview.message);
+    expect(preview.data.changedCount).toBe(1);
+    expect(preview.data.after[1]).toMatchObject({ tracking: [{ expirationDate: '2027-06-30' }], expiration: [] });
+
+    form.rows[1].expiredDate = '2027-07-01';
+    expect(await previewStockSessionReplacement(1, form)).toMatchObject({ ok: true, data: { changedCount: 2 } });
+  });
+
+  it('ignores redundant Lot expiration totals in older replacement history', async () => {
+    sqlite.exec(`UPDATE stock_count_tracking_entries SET expiration_date = '2027-06-30' WHERE line_id = 11`);
+    const rows = formRows();
+    rows[0].status = 'SESUAI';
+    rows[1].expiredDate = '2027-06-30 (4)';
+    await replace(rows);
+    sqlite.exec(`UPDATE stock_count_session_replacements SET after_json = json_set(after_json,
+      '$[1].expiration', json('[{"expirationDate":"2027-06-30","quantity":"4"}]'))`);
+    expect(await getStockSessionReplacementHistory(1)).toMatchObject({
+      ok: true, data: [{ changedCount: 1, changes: [{ itemCode: '001' }] }],
+    });
   });
 
   it('round-trips a downloaded form through Excel helpers into the Accurate workbook', async () => {

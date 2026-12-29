@@ -285,7 +285,7 @@ function normalizeRows(rows: SessionReplacementFormRow[], lines: LineRow[]): Nor
       const parts = parseParts(asText(row.lot), line.tracking_type === 'lot', excelRow(row, index), itemCode);
       const dates = parseDates(asText(row.expiredDate ?? row.expirationDate), excelRow(row, index), itemCode);
       let tracking: NormalizedEntry[] = [];
-      let expiration: Array<{ expirationDate: string; quantity: bigint }> = [];
+      const expiration: Array<{ expirationDate: string; quantity: bigint }> = [];
       if (line.tracking_type === 'none') {
         if (parts.length) fail('An untracked item cannot have tracking identifiers');
         if (dates.length) {
@@ -324,7 +324,6 @@ function normalizeRows(rows: SessionReplacementFormRow[], lines: LineRow[]): Nor
         dates.forEach((date, dateIndex) => {
           const quantity = date.quantity;
           if (quantity !== null && quantity !== tracking[dateIndex]?.quantity) fail('Expiration quantity conflicts with its Lot');
-          if (date.date !== null) expiration.push({ expirationDate: date.date, quantity: quantity ?? tracking[dateIndex].quantity });
         });
       }
       normalized.push({
@@ -379,6 +378,8 @@ function previousValue(item: NormalizedLine, data: LineData, current: Map<number
 /** Fields that make up the result; movements are history and do not count as a change. */
 function resultKey(value: SessionReplacementValue): string {
   const { movements: _movements, ...result } = value;
+  // Older audit rows also copied Lot dates into the standalone expiration list.
+  if (result.trackingType === 'lot' && result.expiration.length) result.expiration = [];
   return JSON.stringify(result);
 }
 function basisOf(item: NormalizedLine, data: LineData): string {
