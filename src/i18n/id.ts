@@ -118,6 +118,7 @@ export const dict: RawDictionary = {
     lastScanTrackingChanged: 'Pelacakan pindaian ini berubah di tempat lain; perbaiki di Pelacakan & Pengeluaran.',
     lastScanLotExpirationConflict: 'Lot ini sudah memiliki ED yang berbeda.',
     lastScanSaveFailed: '{{code}}: Lot/ED tidak tersimpan: {{message}}',
+    lastScanLotNotSaved: 'Lot tidak tersimpan: ada pindaian baru saat mengetik.',
     expirationDate: 'Tanggal kedaluwarsa',
     saveAsCompleteTracking: 'Gunakan seluruh identitas sebagai jumlah fisik (mengganti hitungan)',
     expirationRequirement: 'Pelacakan kedaluwarsa',

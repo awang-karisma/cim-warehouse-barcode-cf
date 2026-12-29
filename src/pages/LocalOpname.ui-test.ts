@@ -763,6 +763,83 @@ describe('Last Scan card', () => {
     expect(screen.getByTestId('last-scan-running')).toBeInTheDocument();
   });
 
+  describe('scanner bursts in Lot and ED', () => {
+    beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'] }); });
+    afterEach(() => { vi.useRealTimers(); });
+
+    /** Types `text` (then Enter unless told not to), one key every `gapMs`; jsdom stamps events with the faked Date.now. */
+    function typeKeys(el: HTMLInputElement, text: string, gapMs: number, enter = true) {
+      for (const ch of text) {
+        vi.advanceTimersByTime(gapMs);
+        fireEvent.keyDown(el, { key: ch });
+        fireEvent.input(el, { target: { value: el.value + ch } }); flush();
+      }
+      if (!enter) return;
+      vi.advanceTimersByTime(gapMs);
+      fireEvent.keyDown(el, { key: 'Enter' }); flush();
+    }
+
+    it('counts a burst typed into Lot as a new scan, discarding the unsaved Lot with a warning', async () => {
+      const card = await renderCard();
+      card.scan(1);
+      await waitFor(() => expect(card.lot).toBeEnabled());
+      fireEvent.input(card.qty, { target: { value: '3' } }); flush();
+      card.lot.focus();
+      typeKeys(card.lot, 'LOT', 150, false);
+      vi.advanceTimersByTime(1000);
+      typeKeys(card.lot, 'item', 8);
+      expect(card.submit).toHaveBeenCalledWith([{ code: 'item', qty: '3' }]);
+      expect(card.save).not.toHaveBeenCalled();
+      expect(document.activeElement).toBe(card.scanInput);
+      expect(card.lot).toHaveValue('');
+      expect(card.qty).toHaveValue('1');
+      expect(screen.getByText('localCount.lastScanLotNotSaved')).toBeInTheDocument();
+      card.scan(2);
+      expect(card.lot).toHaveValue('');
+      expect(screen.getByText('localCount.lastScanLotNotSaved')).toBeInTheDocument();
+    });
+
+    it('keeps slow typing of an item code as the Lot and moves to ED', async () => {
+      const card = await renderCard();
+      card.scan(1);
+      await waitFor(() => expect(card.lot).toBeEnabled());
+      card.lot.focus();
+      typeKeys(card.lot, 'ITEM', 120);
+      expect(card.submit).not.toHaveBeenCalled();
+      expect(card.lot).toHaveValue('ITEM');
+      expect(document.activeElement).toBe(card.ed);
+      expect(screen.queryByText('localCount.lastScanLotNotSaved')).not.toBeInTheDocument();
+    });
+
+    it('leaves a fast burst that matches no item code as ordinary Lot input', async () => {
+      const card = await renderCard();
+      card.scan(1);
+      await waitFor(() => expect(card.lot).toBeEnabled());
+      card.lot.focus();
+      typeKeys(card.lot, 'LOT-123', 8);
+      expect(card.submit).not.toHaveBeenCalled();
+      expect(card.lot).toHaveValue('LOT-123');
+      expect(document.activeElement).toBe(card.ed);
+    });
+
+    it('counts a burst typed into ED the same way, from raw keys despite the digit mask', async () => {
+      const card = await renderCard();
+      card.scan(1);
+      await waitFor(() => expect(card.lot).toBeEnabled());
+      fireEvent.input(card.lot, { target: { value: 'LOT-1' } }); flush();
+      card.ed.focus();
+      typeKeys(card.ed, '31', 150, false);
+      vi.advanceTimersByTime(1000);
+      typeKeys(card.ed, 'ITEM', 8);
+      expect(card.submit).toHaveBeenCalledWith([{ code: 'ITEM', qty: '1' }]);
+      expect(card.save).not.toHaveBeenCalled();
+      expect(document.activeElement).toBe(card.scanInput);
+      expect(card.lot).toHaveValue('');
+      expect(card.ed).toHaveValue('');
+      expect(screen.getByText('localCount.lastScanLotNotSaved')).toBeInTheDocument();
+    });
+  });
+
   it('queues the save behind its scan as an attach and moves the units on a correction', async () => {
     state.lockOwner = true;
     state.lines = [{ ...lotLine, counted_qty: '1', expected_qty: '5', variance: '0', tracking_type: 'lot', tracking_entries: [] }] as never;

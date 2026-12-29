@@ -119,6 +119,7 @@ export const dict = {
     lastScanTrackingChanged: "This scan's tracking changed elsewhere; correct it in Track & Dispatch.",
     lastScanLotExpirationConflict: 'This Lot already has a different ED.',
     lastScanSaveFailed: '{{code}}: Lot/ED not saved: {{message}}',
+    lastScanLotNotSaved: 'Lot not saved: a new scan arrived while typing.',
     expirationDate: 'Expiration date',
     saveAsCompleteTracking: 'Use all identifiers as physical count (replaces count)',
     expirationRequirement: 'Expiration tracking',

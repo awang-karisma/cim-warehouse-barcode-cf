@@ -37,6 +37,7 @@ import {
 } from '~/components/ui/table';
 import { useI18n } from '~/i18n';
 import { formatExpirationInput, parseExpirationInput } from '~/lib/expiration-date-input';
+import { createScanBurstTracker, matchBurstItemCode } from '~/lib/scan-burst';
 import { stockCodeKey } from '~/lib/stock-quantity';
 import type {
   StockCountLine,
@@ -101,6 +102,9 @@ export const CountingStep: Component<CountingStepProps> = (props) => {
     { kind: 'saving' | 'saved' } | { kind: 'error'; text: string } | null
   >(null);
   let cardSaveToken = 0;
+  /** Set when a scanner burst in Lot/ED discarded unsaved text; cleared by the next edit, save or scan-bar scan. */
+  const [lotNotSaved, setLotNotSaved] = createSignal(false);
+  const scanBurst = createScanBurstTracker();
   let qtyInputRef: HTMLInputElement | undefined;
   let scanInputRef: HTMLInputElement | undefined;
   let lotInputRef: HTMLInputElement | undefined;
@@ -150,6 +154,7 @@ export const CountingStep: Component<CountingStepProps> = (props) => {
       return;
     }
     scanInputRef?.focus();
+    setLotNotSaved(false);
     const token = ++cardSaveToken;
     setCardStatus({ kind: 'saving' });
     const outcome = await props.onSaveLastScan(last.seq, { lot: lot().trim(), expiration_date: parsed.date });
@@ -161,8 +166,21 @@ export const CountingStep: Component<CountingStepProps> = (props) => {
     setCardStatus(outcome.ok ? { kind: 'saved' } : { kind: 'error', text: outcome.message });
   };
 
-  /** All Lot field keys go through here (scanner-burst and GS1 detection hook in later). */
+  /** A scanner-speed burst of an item code typed into Lot/ED is a new scan; the unsaved Lot/ED is dropped. */
+  const handleScanBurst = (e: KeyboardEvent) => {
+    const text = scanBurst.key(e.key, e.timeStamp);
+    if (text === null || matchBurstItemCode(text, props.lines.map((line) => line.item_code)) === null) return false;
+    e.preventDefault();
+    setLot('');
+    setExpiry('');
+    submitScanCode(text);
+    setLotNotSaved(true);
+    return true;
+  };
+
+  /** All Lot field keys go through here (GS1 detection hooks in later). */
   const handleLotKeyDown = (e: KeyboardEvent & { currentTarget: HTMLInputElement }) => {
+    if (handleScanBurst(e)) return;
     if (handleLoopTab(e)) return;
     if (e.key === 'Enter') {
       e.preventDefault();
@@ -171,6 +189,7 @@ export const CountingStep: Component<CountingStepProps> = (props) => {
   };
 
   const handleExpiryKeyDown = (e: KeyboardEvent & { currentTarget: HTMLInputElement }) => {
+    if (handleScanBurst(e)) return;
     if (handleLoopTab(e)) return;
     if (e.key === 'Enter') {
       e.preventDefault();
@@ -250,8 +269,8 @@ export const CountingStep: Component<CountingStepProps> = (props) => {
     });
   };
 
-  const submitScanBar = () => {
-    const ok = props.onSubmitScans([{ code: scan(), qty: scanQty() }]);
+  const submitScanCode = (code: string) => {
+    const ok = props.onSubmitScans([{ code, qty: scanQty() }]);
     if (ok) {
       setScan('');
       setScanQty('1');
@@ -260,6 +279,10 @@ export const CountingStep: Component<CountingStepProps> = (props) => {
       qtyInputRef?.focus();
       qtyInputRef?.select();
     }
+  };
+  const submitScanBar = () => {
+    setLotNotSaved(false);
+    submitScanCode(scan());
   };
 
   const startEditingLine = (line: StockCountLine) => {
@@ -538,7 +561,11 @@ export const CountingStep: Component<CountingStepProps> = (props) => {
                       autocomplete="off"
                       disabled={!cardEnabled()}
                       value={lot()}
-                      onInput={(e) => setLot(e.currentTarget.value)}
+                      onFocus={() => scanBurst.reset()}
+                      onInput={(e) => {
+                        setLotNotSaved(false);
+                        setLot(e.currentTarget.value);
+                      }}
                       onKeyDown={handleLotKeyDown}
                     />
                   </label>
@@ -554,7 +581,9 @@ export const CountingStep: Component<CountingStepProps> = (props) => {
                       class="h-9 w-full rounded-md border border-input bg-background px-2 font-mono text-sm tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
                       disabled={!cardEnabled()}
                       value={expiry()}
+                      onFocus={() => scanBurst.reset()}
                       onInput={(e) => {
+                        setLotNotSaved(false);
                         const masked = formatExpirationInput(e.currentTarget.value);
                         e.currentTarget.value = masked;
                         setExpiry(masked);
@@ -569,6 +598,7 @@ export const CountingStep: Component<CountingStepProps> = (props) => {
                 >
                   {(() => {
                     const status = cardStatus();
+                    if (!status && lotNotSaved()) return t('localCount.lastScanLotNotSaved');
                     if (!status) return cardEnabled() ? t('localCount.lastScanHelp') : '';
                     if (status.kind === 'error') return status.text;
                     return status.kind === 'saving' ? t('localCount.lastScanSaving') : t('localCount.lastScanSaved');
