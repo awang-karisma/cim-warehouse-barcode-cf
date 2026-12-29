@@ -1,0 +1,87 @@
+---
+title: "Pratinjau dan cetak"
+description: "Atur jumlah label, lewati stiker yang sudah terpakai, dan cetak pekerjaan besar per batch dengan ukuran sebenarnya."
+---
+
+import Screenshot from '../../../../components/Screenshot.astro';
+
+Sebelum mulai, centang baris yang ingin dicetak di [antrean cetak](../queue/), dan pastikan [preset](../design/) sesuai dengan label yang terpasang di printer.
+
+## Periksa preset dengan Cetak Uji
+
+**Cetak Uji** memeriksa preset dengan label yang terpasang di printer sebelum Anda mencetak label sungguhan. Cetak Uji tidak memakai antrean cetak: barang di antrean dan pengaturan pekerjaan cetak tidak berubah.
+
+Pilih **Cetak Uji** pada preset di **Preset** (termasuk preset bawaan), atau di **Desainer Label** untuk menguji desain yang sedang diubah, bahkan sebelum disimpan. Anda memerlukan izin **Buat** atau **Ubah** pada **Page Designs**, di bawah **Cetak Barcode** di Manajemen Peran. Jika desain tidak muat di kertasnya, **Cetak Uji** tidak bisa dipakai sampai ukuran kertas, ukuran label, kolom, jarak, atau margin diperbaiki.
+
+1. Pilih jenis uji:
+   - **Uji Tata Letak** mengisi setiap label dengan tata letak Anda, memakai teks dan barcode contoh. Gunakan untuk memastikan teks terbaca dan barcode bisa dipindai.
+   - **Uji Posisi** hanya mencetak tanda kecil di keempat sudut setiap label. Gunakan untuk memastikan label jatuh tepat di stikernya.
+2. Isi jumlah **Lembar** yang akan dicetak, atau **Baris** untuk rol label, dari 1 sampai 10.
+3. Pilih **Cetak di browser**. Di jendela cetak browser, atur skala ke **ukuran sebenarnya (100%)**, matikan header dan footer, dan atur margin ke tidak ada. Untuk rol label, Anda juga bisa memilih **Cetak dengan Helper lokal**.
+4. Bandingkan hasil cetak dengan label Anda. Jika tanda atau label bergeser, ubah margin, jarak, atau ukuran label di **Desainer Label**, lalu uji lagi.
+
+Cetak Uji selalu dimulai dari label pertama di lembar atau baris baru: **Lewati Slot Terpakai pada Lembar** tidak berlaku.
+
+**Tips:** cetak dulu di kertas biasa, lalu tempelkan ke lembar stiker dan terawang ke arah cahaya. Lembar stiker tidak terbuang.
+
+<Screenshot
+  id="barcode-test-print-dialog"
+  alt="Dialog Cetak Uji untuk Tom & Jerry No. 108: Uji Tata Letak dan Uji Posisi dengan Uji Posisi dipilih, Lembar diisi 1, dan Cetak di browser."
+  caption="Pilih jenis uji dan jumlah lembar yang akan dicetak."
+/>
+
+## Atur jumlah label dan posisi awal
+
+Di **Desainer Label**, buka **Pengaturan cetak**:
+
+- **Label per barang:** pilih **Sesuai Qty (N)** untuk mencetak sesuai jumlah di setiap baris, atau **Tunggal (1x)** untuk mencetak satu label per baris yang dicentang.
+- **Lewati Slot Terpakai pada Lembar:** jika lembar stiker sudah terpakai sebagian, isi jumlah stiker yang sudah terpakai (maksimal 50). Pencetakan dimulai setelahnya. Isi 0 untuk lembar baru.
+
+<Screenshot
+  id="barcode-print-setup"
+  alt="Pengaturan cetak terbuka di Desainer Label: Label per barang diatur ke Sesuai Qty (N), dan Lewati Slot Terpakai pada Lembar diisi 0."
+  caption="Pengaturan cetak di Desainer Label."
+/>
+
+Lalu pilih **Gunakan untuk pekerjaan ini** agar pengaturan tersebut dipakai.
+
+Di tab **Antrean Cetak**, **Rencana Cetak** menampilkan total label dan peta lembar pertama. Buka **Pratinjau Cetak** untuk memeriksa kode dan teks yang akan dicetak.
+
+<Screenshot
+  id="barcode-print-plan"
+  alt="Rencana Cetak: preset Tom & Jerry No. 108, 38 × 19 mm, 5 baris dipilih, 37 total label, peta lembar pertama dengan slot dilewati, dalam antrean, dan kosong, serta Buka Pratinjau Cetak."
+  caption="Rencana Cetak menghitung label dan memetakan lembar pertama."
+/>
+
+## Uji gulungan dengan Helper lokal
+
+1. Di **Desainer Label → Media**, pilih **Gulungan** untuk kertas. Sesuaikan lebar media, tinggi satu baris, ukuran label, jumlah kolom, dan margin dengan gulungan yang terpasang. Jalur Helper menggunakan 203 dpi. Periksa resolusi printer sebelum mencetak.
+2. Pilih **Pelacakan media**: **Kontinu** untuk media tanpa jeda, **Celah web** untuk label yang terpisah pada kertas alas, atau **Tanda hitam** untuk gulungan dengan tanda registrasi. Ukuran celah pada tata letak tidak menentukan sensor. Jika printer melewati label, kalibrasi sensor sesuai panduan printer. Helper tidak melakukan kalibrasi.
+3. Pilih **Cetak Uji**, lalu **Uji Tata Letak**, dan isi **Baris** dengan 3. Pilih **Cetak dengan Helper lokal**, periksa nama printer, lalu cetak satu kali.
+4. Periksa apakah ketiga baris terpotong, ada label yang terlewati, atau posisi cetak makin bergeser, lalu pindai barcode contoh di setiap baris. Hentikan pencetakan jika posisi bergeser. Periksa mode media dan tinggi baris sebelum mengubah margin. Jika pengiriman terputus, periksa gulungan sebelum mencoba lagi.
+
+<Screenshot
+  id="barcode-test-print-roll"
+  alt="Dialog Cetak Uji untuk Continuous Thermal 50x30mm: Uji Tata Letak dipilih, Baris diisi 3, dengan Cetak di browser dan Cetak dengan Helper lokal."
+  caption="Untuk rol label, Cetak Uji bisa dikirim lewat Helper lokal."
+/>
+
+## Cetak pekerjaan besar per batch
+
+Setiap batch memuat paling banyak **500 posisi label**, termasuk posisi kosong dan yang dilewati. Misalnya, lembar dengan 4 kolom dan 10 baris punya 40 posisi, jadi satu batch memuat paling banyak 12 lembar (480 posisi).
+
+Atur **Lembar pertama** dan **Lembar terakhir** untuk memilih lembar yang akan dicetak. Setelah satu batch tercetak, pilih **Batch berikutnya** untuk lanjut.
+
+<Screenshot
+  id="barcode-print-batches"
+  alt="Bilah Pratinjau Cetak: Lembar pertama dan Lembar terakhir sama-sama 1, tombol Batch sebelumnya dan Batch berikutnya, 37 label pada 1 lembar dalam rentang ini, serta Cetak Label (37)."
+  caption="Pilih lembar untuk batch ini. Setelah tercetak, pilih Batch berikutnya."
+/>
+
+## Periksa lembar pertama pekerjaan sungguhan
+
+Setelah preset lolos Cetak Uji, periksa lembar pertama dengan barang sungguhan sebelum mencetak sisanya.
+
+1. Atur rentang hanya untuk lembar pertama, lalu pilih **Cetak Label**.
+2. Di jendela cetak browser, pilih printer dan ukuran kertas yang sesuai. Atur skala ke **ukuran sebenarnya (100%)**, matikan header dan footer, dan atur margin ke tidak ada.
+3. Pastikan label pertama dan terakhir pas dengan stikernya, lalu pindai satu barcode hasil cetak. Jika keduanya sesuai, cetak sisanya. Mulai dari lembar berikutnya agar lembar pertama tidak tercetak dua kali.

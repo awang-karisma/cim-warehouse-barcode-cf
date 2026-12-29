@@ -48,6 +48,7 @@ import {
 } from '~/lib/stock-functions';
 import {
   formatStockQuantity,
+  normalizeScanQuantity,
   parseStockQuantity,
 } from '~/lib/stock-quantity';
 import { calculateStockReconciliation } from '~/lib/stock-reconciliation';
@@ -73,6 +74,10 @@ import { SessionStep } from './opname/SessionStep';
 import { TrackingStep } from './opname/TrackingStep';
 import { ReferenceReview } from './opname/ReferenceReview';
 import { ExportReadiness } from './opname/ExportReadiness';
+import { PreviousResultsImport } from './opname/PreviousResultsImport';
+import type { AllocationSuggestion, StockExportReadiness } from '~/lib/stock-export-readiness';
+import { saveStockItemNotes } from '~/lib/stock-functions';
+import { localizeStockMessage } from '~/lib/readiness-messages';
 
 type OpnameStep = 'sessions' | 'count' | 'tracking';
 
@@ -98,7 +103,7 @@ export const LocalOpname: Component = () => {
 
 const LocalOpnameWorkspace: Component = () => {
   const auth = useAuth();
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const navigate = useNavigate();
   const canTakeOver = createMemo(() =>
     auth.hasPermission('opname:write') && auth.hasPermission('opname:override-lock'),
@@ -125,6 +130,8 @@ const LocalOpnameWorkspace: Component = () => {
 
   const [showImport, setShowImport] = createSignal(false);
   const [referenceIssues, setReferenceIssues] = createSignal<{ sessionId: number; codes: ReadonlySet<string> }>();
+  const [readiness, setReadiness] = createSignal<StockExportReadiness>();
+  const [itemTarget, setItemTarget] = createSignal<HTMLElement>();
   const [lifecycleBusy, setLifecycleBusy] = createSignal(false);
   let lifecycleInFlight = false;
   let navigationRequest = 0;
@@ -261,7 +268,7 @@ const LocalOpnameWorkspace: Component = () => {
 
   const notifyError = (error: unknown, title?: string) => {
     const msg =
-      error instanceof Error ? error.message : t('localCount.requestFailed');
+      error instanceof Error ? localizeStockMessage(error.message, locale()) : t('localCount.requestFailed');
     toast.error(msg, title ?? t('localCount.toastErrorTitle'));
   };
 
@@ -352,8 +359,9 @@ const LocalOpnameWorkspace: Component = () => {
         lines: current.lines.map((item) => {
           if (item.id !== updated.id) return item;
           if (step() !== 'tracking' || item.expected_qty === null || updated.expected_qty !== null) return updated;
-          const dispatch = updated.pending_issues.reduce((sum, issue) => sum + parseStockQuantity(issue.quantity), 0n);
-          return { ...updated, expected_qty: item.expected_qty, ...calculateStockReconciliation(parseStockQuantity(item.expected_qty), updated.counted_qty === null ? null : parseStockQuantity(updated.counted_qty), dispatch) };
+          const dispatch = updated.pending_issues.reduce((sum, issue) => issue.direction === 'receipt' ? sum : sum + parseStockQuantity(issue.quantity), 0n);
+          const receipt = updated.pending_issues.reduce((sum, issue) => issue.direction === 'receipt' ? sum + parseStockQuantity(issue.quantity) : sum, 0n);
+          return { ...updated, expected_qty: item.expected_qty, ...calculateStockReconciliation(parseStockQuantity(item.expected_qty), updated.counted_qty === null ? null : parseStockQuantity(updated.counted_qty), dispatch, receipt) };
         }),
       };
     });
@@ -499,11 +507,12 @@ const LocalOpnameWorkspace: Component = () => {
 
     setIsImporting(true);
     try {
-      const { rows } = await payload.review.commitStock();
+      const { rows, companyName } = await payload.review.commitStock();
       const metadata = {
         warehouse_name: warehouseName,
         snapshot_at: parsedSnapshot.toISOString(),
         source_filename: payload.review.fileName,
+        ...(companyName ? { company_name: companyName } : {}),
       };
       const ndjson = new Blob([`${JSON.stringify(metadata)}\n`, rows], {
         type: 'application/x-ndjson',
@@ -613,30 +622,21 @@ const LocalOpnameWorkspace: Component = () => {
     }
   };
 
-  const handleSubmitScan = (rawCode: string, rawQtyInput: string): boolean => {
+  const handleSubmitScans = (scans: Array<{ code: string; qty: string }>): boolean => {
     const session = active();
-    const code = rawCode.trim();
-    if (!session || !code || scanStopped() || deleteInFlight || trackingInFlight() || lifecycleInFlight) return false;
-    const rawQty = rawQtyInput.trim() || '1';
-    let normalizedQty = '1';
-    try {
-      const parsed = parseStockQuantity(rawQty);
-      if (parsed <= 0n) {
-        toast.error(
-          t('localCount.requestFailed'),
-          t('localCount.toastErrorTitle'),
-        );
+    if (!session || !session.is_lock_owner || session.status !== 'active' || !scans.length ||
+        scanStopped() || deleteInFlight || trackingInFlight() || lifecycleInFlight) return false;
+    const batch: typeof scans = [];
+    for (const scan of scans) {
+      const code = scan.code.trim();
+      const qty = normalizeScanQuantity(scan.qty);
+      if (!code || !qty) {
+        toast.error(t('localCount.requestFailed'), t('localCount.toastErrorTitle'));
         return false;
       }
-      normalizedQty = formatStockQuantity(parsed);
-    } catch {
-      toast.error(
-        t('localCount.requestFailed'),
-        t('localCount.toastErrorTitle'),
-      );
-      return false;
+      batch.push({ code, qty });
     }
-    setScanQueue((queue) => [...queue, { code, qty: normalizedQty }]);
+    setScanQueue((queue) => [...queue, ...batch]);
     flush();
     void processScans(session.id);
     return true;
@@ -789,6 +789,16 @@ const LocalOpnameWorkspace: Component = () => {
     }
   };
 
+  const handleSaveNotes = async (line: StockCountLine, notes: string) => {
+    const session = active();
+    if (!session?.snapshot_nonce || trackingInFlight()) return;
+    try {
+      unwrapWarehouseResult(await saveStockItemNotes(session.id, line.id, readToken(session.id), session.snapshot_nonce, notes));
+      await refreshReconciliation();
+      toast.success(t('localCount.saved'));
+    } catch (error) { notifyError(error); }
+  };
+
   const handleSavePendingIssues = async (
     line: StockCountLine,
     issues: Array<{ reference: string; quantity: string; recipient: string; notes?: string | null; expiration_date?: string | null; tracking_entries?: Array<{ identifier: string; quantity: string; expiration_date?: string | null }> }>,
@@ -817,6 +827,13 @@ const LocalOpnameWorkspace: Component = () => {
       return false;
     }
   };
+
+  /** Records a Tracking Reference suggestion on its movement; this is the operator's confirmation. */
+  const handleApplySuggestion = (line: StockCountLine, suggestion: AllocationSuggestion) => handleSavePendingIssues(line, line.pending_issues.map((issue) => ({
+    reference: issue.reference, quantity: issue.quantity, recipient: issue.recipient ?? '', direction: issue.direction, arrival_date: issue.arrival_date,
+    notes: issue.notes, expiration_date: issue.expiration_date,
+    tracking_entries: issue.reference === suggestion.reference ? [...issue.tracking_entries, ...suggestion.entries] : issue.tracking_entries,
+  })));
 
   const handleSubmit = async () => {
     const session = active();
@@ -1161,7 +1178,7 @@ const LocalOpnameWorkspace: Component = () => {
               scanQueue={scanQueue()}
               scanStopped={scanStopped()}
               events={events()}
-              onSubmitScan={handleSubmitScan}
+              onSubmitScans={handleSubmitScans}
               onDiscardFailedScan={handleDiscardFailedScan}
               onSaveCount={handleSaveCount}
               onRecordTracking={handleRecordTracking}
@@ -1180,9 +1197,15 @@ const LocalOpnameWorkspace: Component = () => {
         <Match when={step() === 'tracking' && active()}>
           {(session) => (
             <div class="space-y-4">
+              <Show when={session().status === 'active' && session().is_lock_owner && auth.hasPermission('opname:write')}>
+                <PreviousResultsImport session={{ ...session(), lines: activeLines() }} token={readToken(session().id)} onRefresh={refreshReconciliation} disabled={trackingInFlight() || lifecycleBusy() || scanQueue().length > 0} />
+              </Show>
               <Show when={auth.hasAnyPermission('opname:review', 'opname:self-approve')}><ReferenceReview sessionId={session().id} onIssues={(id, codes) => { if (active()?.id === id) setReferenceIssues({ sessionId: id, codes }); }} /></Show>
-              <Show when={auth.hasAnyPermission('opname:review', 'opname:self-approve', 'opname:export')}><ExportReadiness session={session()} lines={activeLines()} canWrite={auth.hasPermission('opname:write')} canExport={auth.hasPermission('opname:export')} onRefresh={refreshReconciliation} /></Show>
+              <Show when={auth.hasAnyPermission('opname:review', 'opname:self-approve', 'opname:export', 'opname:replace')}><ExportReadiness session={session()} lines={activeLines()} canWrite={auth.hasPermission('opname:write')} canExport={auth.hasPermission('opname:export')} canReplace={auth.hasPermission('opname:replace')} canReadReadiness={auth.hasAnyPermission('opname:review', 'opname:self-approve', 'opname:export')} onRefresh={refreshReconciliation} selectedLineId={selectedTrackingLineId()} onData={setReadiness} itemTarget={itemTarget()} onApplySuggestion={handleApplySuggestion} /></Show>
             <TrackingStep
+              readiness={readiness()}
+              onItemTarget={setItemTarget}
+              onSaveNotes={handleSaveNotes}
               session={session()}
               lines={activeLines()}
               selectedLineId={selectedTrackingLineId()}

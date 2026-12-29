@@ -5,6 +5,8 @@ import { Button } from '~/components/ui/button';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '~/components/ui/tabs';
 import { BARCODE_HEIGHT, BARCODE_SYMBOLOGY, FONT_SIZE, MEDIA_TRACKING, QTY_MODE } from '~/domain';
 import { useI18n } from '~/i18n';
+import { TestPrintDialog, useCanTestPrint } from '~/components/barcode/TestPrint';
+import type { TestPrintDesign } from '~/lib/barcode-test-print';
 import { useBarcodeWorkspace } from '~/stores/barcodeWorkspace';
 import type { BarcodeHeight, FontSize, MediaTracking, Symbology, QtyMode } from '~/types';
 import { DesignerProof } from './DesignerProof';
@@ -44,38 +46,35 @@ function MediaFields() {
           <option value={MEDIA_TRACKING.MARK}>{t('barcode.mediaTrackingMark')}</option>
         </select>
       </label>
-      <label class="bp-editor-check"><input type="checkbox" checked={cfg().isAuditSheet} onChange={(event) => patch({ isAuditSheet: event.currentTarget.checked })} />{t('barcode.auditSheetMode')}</label>
-      <Show when={!cfg().isAuditSheet}>
-        <fieldset class="bp-field-cluster">
-          <legend>{t('barcode.labelSize')}</legend>
-          <div class="bp-pair-grid">
-            <DraftNumberField label={t('barcode.width')} value={cfg().labelWidthMM} min={0.1} onValue={(labelWidthMM) => patch({ labelWidthMM })} />
-            <DraftNumberField label={t('barcode.height')} value={cfg().labelHeightMM} min={0.1} onValue={(labelHeightMM) => patch({ labelHeightMM })} />
-          </div>
-        </fieldset>
-        <fieldset class="bp-field-cluster">
-          <legend>{t('barcode.gridLayout')}</legend>
-          <div class="bp-pair-grid">
-            <DraftNumberField label={t('barcode.columns')} value={cfg().cols} min={1} step={1} onValue={(cols) => patch({ cols })} />
-            <div class="bp-editor-field"><span>{t('barcode.rows')}</span><output class="bp-grid-output bp-mono">{Number.isFinite(ws.draftGrid().rowsPerSheet) ? ws.draftGrid().rowsPerSheet : '-'}</output></div>
-          </div>
-          <p class="text-xs text-muted-foreground">{t('barcode.derivedRows')}</p>
-        </fieldset>
-        <fieldset class="bp-field-cluster">
-          <legend>{t('barcode.gaps')}</legend>
-          <div class="bp-pair-grid">
-            <DraftNumberField label={t('barcode.gapX')} value={cfg().gapXMM} min={0} onValue={(gapXMM) => patch({ gapXMM })} />
-            <DraftNumberField label={t('barcode.gapY')} value={cfg().gapYMM} min={0} onValue={(gapYMM) => patch({ gapYMM })} />
-          </div>
-        </fieldset>
-        <fieldset class="bp-field-cluster">
-          <legend>{t('barcode.margins')}</legend>
-          <div class="bp-pair-grid">
-            <DraftNumberField label={t('barcode.marginLeft')} value={cfg().marginLeftMM} min={0} onValue={(marginLeftMM) => patch({ marginLeftMM })} />
-            <DraftNumberField label={t('barcode.marginTop')} value={cfg().marginTopMM} min={0} onValue={(marginTopMM) => patch({ marginTopMM })} />
-          </div>
-        </fieldset>
-      </Show>
+      <fieldset class="bp-field-cluster">
+        <legend>{t('barcode.labelSize')}</legend>
+        <div class="bp-pair-grid">
+          <DraftNumberField label={t('barcode.width')} value={cfg().labelWidthMM} min={0.1} onValue={(labelWidthMM) => patch({ labelWidthMM })} />
+          <DraftNumberField label={t('barcode.height')} value={cfg().labelHeightMM} min={0.1} onValue={(labelHeightMM) => patch({ labelHeightMM })} />
+        </div>
+      </fieldset>
+      <fieldset class="bp-field-cluster">
+        <legend>{t('barcode.gridLayout')}</legend>
+        <div class="bp-pair-grid">
+          <DraftNumberField label={t('barcode.columns')} value={cfg().cols} min={1} step={1} onValue={(cols) => patch({ cols })} />
+          <div class="bp-editor-field"><span>{t('barcode.rows')}</span><output class="bp-grid-output bp-mono">{Number.isFinite(ws.draftGrid().rowsPerSheet) ? ws.draftGrid().rowsPerSheet : '-'}</output></div>
+        </div>
+        <p class="text-xs text-muted-foreground">{t('barcode.derivedRows')}</p>
+      </fieldset>
+      <fieldset class="bp-field-cluster">
+        <legend>{t('barcode.gaps')}</legend>
+        <div class="bp-pair-grid">
+          <DraftNumberField label={t('barcode.gapX')} value={cfg().gapXMM} min={0} onValue={(gapXMM) => patch({ gapXMM })} />
+          <DraftNumberField label={t('barcode.gapY')} value={cfg().gapYMM} min={0} onValue={(gapYMM) => patch({ gapYMM })} />
+        </div>
+      </fieldset>
+      <fieldset class="bp-field-cluster">
+        <legend>{t('barcode.margins')}</legend>
+        <div class="bp-pair-grid">
+          <DraftNumberField label={t('barcode.marginLeft')} value={cfg().marginLeftMM} min={0} onValue={(marginLeftMM) => patch({ marginLeftMM })} />
+          <DraftNumberField label={t('barcode.marginTop')} value={cfg().marginTopMM} min={0} onValue={(marginTopMM) => patch({ marginTopMM })} />
+        </div>
+      </fieldset>
     </fieldset>
   );
 }
@@ -129,12 +128,10 @@ function ExtraSettings() {
               <option value={QTY_MODE.MULTIPLY}>{t('barcode.byQtyBtn')}</option><option value={QTY_MODE.SINGLE}>{t('barcode.singleBtn')}</option>
             </select>
           </label>
-          <Show when={!ws.draft().config.isAuditSheet}>
-            <label class="bp-editor-field"><span>{t('barcode.skipUsedSlots')}</span>
-              <input class="bp-native-control bp-mono" type="number" inputmode="numeric" min="0" max="50" step="1" value={settings().skip_count}
-                onInput={(event) => ws.patchDraftSettings({ skip_count: Math.max(0, Math.min(50, Math.trunc(event.currentTarget.valueAsNumber) || 0)) })} />
-            </label>
-          </Show>
+          <label class="bp-editor-field"><span>{t('barcode.skipUsedSlots')}</span>
+            <input class="bp-native-control bp-mono" type="number" inputmode="numeric" min="0" max="50" step="1" value={settings().skip_count}
+              onInput={(event) => ws.patchDraftSettings({ skip_count: Math.max(0, Math.min(50, Math.trunc(event.currentTarget.valueAsNumber) || 0)) })} />
+          </label>
         </div>
       </details>
       <details class="bp-editor-details">
@@ -156,6 +153,8 @@ export const DesignerTab: Component = () => {
   const ws = useBarcodeWorkspace();
   const [selected, setSelected] = createSignal('itemName-1');
   const [inspector, setInspector] = createSignal('elements');
+  const canTestPrint = useCanTestPrint();
+  const [testDesign, setTestDesign] = createSignal<TestPrintDesign>();
   const selectedId = () => ws.draft().layout.some((el) => el.id === selected()) ? selected() : '';
   const selectElement = (id: string) => {
     setSelected(id);
@@ -169,6 +168,10 @@ export const DesignerTab: Component = () => {
           <p>{t('barcode.activeJobPreset')}: <strong>{ws.getEffectiveConfig().name}</strong><Show when={ws.temporaryPreset()}> <span>({t('barcode.jobOnly')})</span></Show></p>
         </div>
         <div class="bp-inline-actions bp-design-commands">
+          <Show when={canTestPrint()}>
+            <Button id="bp-designer-test-print" size="sm" variant="outline" disabled={ws.isSaving() || !ws.gridFits()}
+              aria-describedby={ws.gridFits() ? undefined : 'bp-fit-error'} onClick={() => setTestDesign(ws.draft())}>{t('barcode.testPrint')}</Button>
+          </Show>
           <Show when={ws.draftDirty()}><Button size="sm" variant="ghost" disabled={ws.isSaving()} onClick={ws.discardDraft}>{t('barcode.discardDraft')}</Button></Show>
           <Button size="sm" variant={ws.canSaveDraft() ? 'outline' : 'default'} disabled={ws.isSaving() || !ws.canUseDraft()} onClick={ws.useDraft}>{t('barcode.useForJob')}</Button>
           <Show when={ws.canSaveDraft()}>
@@ -188,7 +191,7 @@ export const DesignerTab: Component = () => {
       </div>
       <PresetStatus />
       <Show when={!ws.draftFits()}>
-        <div class="bp-fit-error" role="alert">
+        <div id="bp-fit-error" class="bp-fit-error" role="alert">
           <strong>{t('barcode.designDoesNotFit')}</strong>
           <Show when={!ws.gridFits()}><p>{t('barcode.stockFitError')}</p></Show>
           <Show when={ws.overflowingElements().length}>
@@ -213,15 +216,14 @@ export const DesignerTab: Component = () => {
               <TabsContent value="media"><MediaFields /></TabsContent>
               <TabsContent value="barcode"><BarcodeFields /></TabsContent>
               <TabsContent value="elements">
-                <Show when={!ws.draft().config.isAuditSheet} fallback={<p class="text-sm text-muted-foreground">{t('barcode.auditNoElements')}</p>}>
-                  <LabelLayoutDesigner selectedId={selectedId()} onSelect={selectElement} />
-                </Show>
+                <LabelLayoutDesigner selectedId={selectedId()} onSelect={selectElement} />
               </TabsContent>
               <ExtraSettings />
             </fieldset>
           </Tabs>
         </section>
       </div>
+      <TestPrintDialog design={testDesign()} onClose={() => setTestDesign(undefined)} />
     </section>
   );
 };

@@ -81,7 +81,6 @@ const AppShell: Component<ParentProps> = (props) => {
     if (path.startsWith(ROUTES.opname)) return t('nav.opname');
     if (path.startsWith(ROUTES.users)) return t('nav.userManagement');
     if (path.startsWith(ROUTES.roles)) return t('nav.roleManagement');
-    if (path.startsWith(ROUTES.rbacTemplate)) return t('nav.rbacTemplate');
     if (path.startsWith(ROUTES.privacy)) return t('nav.privacyPolicy');
     if (path.startsWith(ROUTES.terms)) return t('nav.termsOfService');
     return t('routes.console');

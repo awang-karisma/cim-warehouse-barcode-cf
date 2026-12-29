@@ -130,7 +130,9 @@ export async function executeWarehouseCall<T>(
     return { ok: true, data };
   } catch (err) {
     if (err instanceof DomainError) {
-      return { ok: false, status: err.status, message: err.message };
+      return err.details?.length
+        ? { ok: false, status: err.status, message: err.message, details: err.details }
+        : { ok: false, status: err.status, message: err.message };
     }
     console.error(`[warehouse] ${operationLabel} failed (${errorCategory(err)})`);
     return { ok: false, status: 500, message: 'Internal server error' };

@@ -48,8 +48,6 @@ export const RECONCILIATION_REPORT_HEADERS = [
   'Kuantitas Pengiriman',
   'Status Kuantitas Pengiriman',
   'Kuantitas Rekonsiliasi',
-  'Selisih',
-  'Status',
   'Jenis Pelacakan',
   'Pelacakan Fisik',
   'Pelacakan Pengiriman',
@@ -59,8 +57,6 @@ export const RECONCILIATION_REPORT_HEADERS = [
   'Bukti Penerimaan',
   'Tanggal Kedaluwarsa',
   'Flag Tanggal Kedaluwarsa',
-  'Penghalang Ekspor Accurate',
-  'Peringatan',
 ] as const;
 
 function reportCell(value: string | null): { value: string; type: StringConstructor } | null;
@@ -80,6 +76,7 @@ export function buildReconciliationReportSheetMatrix(report: StockReconciliation
     [{ value: 'Snapshot nonce', type: String }, reportCell(report.snapshot_nonce)],
     [{ value: 'Verified by', type: String }, reportCell(report.metadata.verified_by)],
     [{ value: 'Verified at', type: String }, reportCell(report.metadata.verified_at)],
+    ...(report.metadata.result_source ? [[{ value: 'Result source', type: String }, reportCell(report.metadata.result_source)]] : []),
     [{ value: 'Output', type: String }, { value: 'Review/report workbook; not an Accurate native import', type: String }],
     [],
   ];
@@ -88,10 +85,10 @@ export function buildReconciliationReportSheetMatrix(report: StockReconciliation
     reportCell(row.item_code), reportCell(row.item_name), reportCell(row.unit),
     reportCell(row.expected_qty), reportCell(row.physical_qty), reportCell(row.physical_quantity_state),
     reportCell(row.dispatch_qty), reportCell(row.dispatch_quantity_state), reportCell(row.reconciled_qty),
-    reportCell(row.variance), reportCell(row.quantity_status), reportCell(row.tracking_type),
+    reportCell(row.tracking_type),
     reportCell(row.physical_tracking), reportCell(row.dispatch_tracking), reportCell(row.accounting_allocations),
     reportCell(row.allocation_provenance), reportCell(row.reference_sources), reportCell(row.receipts),
-    reportCell(row.expiration_dates), reportCell(row.expiration_flags), reportCell(row.blockers), reportCell(row.warnings),
+    reportCell(row.expiration_dates), reportCell(row.expiration_flags),
   ]);
   return [...metadata, header, ...rows];
 }

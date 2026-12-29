@@ -5,7 +5,7 @@ description: "Atasi masalah umum: menu tidak muncul, kamera tidak terbuka, jumla
 
 ## Ruang kerja tidak muncul di menu
 
-Pastikan Anda masuk dengan alamat email yang benar. Jika akun sudah disetujui, minta administrator memeriksa apakah peran Anda punya izin **Read** untuk ruang kerja tersebut. Lihat [Pengguna dan peran](../access/). Mengganti bahasa tidak mengubah akses Anda.
+Pastikan Anda masuk dengan alamat email yang benar. Jika akun sudah disetujui, minta administrator memeriksa apakah peran Anda punya izin **Baca** untuk ruang kerja tersebut. Lihat [Pengguna dan peran](../access/). Mengganti bahasa tidak mengubah akses Anda.
 
 ## Kamera tidak mau terbuka
 
@@ -25,7 +25,7 @@ Antrean hanya tersimpan di satu browser. Kembali ke browser dan akun yang Anda p
 
 ## Label tidak pas dengan stiker
 
-Di jendela cetak browser, periksa ukuran kertas, skala 100%, margin, serta header dan footer. Jika pratinjau cetaknya sudah salah, periksa [preset dan tata letak](../labels/design/) serta jumlah posisi yang dilewati. Cetak satu lembar uji setiap kali ada perubahan.
+Di jendela cetak browser, periksa ukuran kertas, skala 100%, margin, serta header dan footer. Jika pratinjau cetaknya sudah salah, periksa [preset dan tata letak](../labels/design/) serta jumlah posisi yang dilewati. Jalankan [Cetak Uji](../labels/printing/#periksa-preset-dengan-cetak-uji) setiap kali ada perubahan.
 
 ## Perubahan tidak muncul di server yang dimaksud
 

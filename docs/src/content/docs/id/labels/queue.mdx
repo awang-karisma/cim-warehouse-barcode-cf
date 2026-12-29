@@ -1,0 +1,58 @@
+---
+title: "Antrean cetak"
+description: "Masukkan barang satu per satu, dari katalog, atau dari Excel, lalu pindahkan antrean ke perangkat lain."
+---
+
+import Screenshot from '../../../../components/Screenshot.astro';
+
+Buka **Cetak Barcode → Antrean Cetak** (`/barcode`). Setiap baris yang dicentang di antrean akan menjadi satu label atau lebih. **Jumlah** adalah banyaknya label yang dicetak untuk baris tersebut, bukan jumlah stok.
+
+<Screenshot
+  id="barcode-print-queue"
+  alt="Halaman Cetak Barcode di tab Antrean Cetak: Pindai Cepat / Tambah Barcode dan Rencana Cetak di atas, tabel Antrean Cetak Barang dengan lima baris tercentang di bawahnya."
+  caption="Tab Antrean Cetak: tambahkan barang di bagian atas, lalu centang baris yang akan dicetak di tabel."
+/>
+
+## Tambahkan barang
+
+- **Satu per satu:** Pilih **Tambah Baris**. Isi kode barang, nama, nilai barcode, jumlah, dan satuan. Nilai barcode adalah data yang dibaca pemindai, jadi pastikan benar. Nilainya boleh berbeda dari kode barang. Di ponsel, pilih **Ubah** untuk melihat semua kolom.
+- **Dari katalog:** Di **Pindai Cepat / Tambah Barcode**, pindai barcode atau cari berdasarkan kode atau nama barang. Periksa nama dan satuannya sebelum memilih. Katalog berasal dari snapshot stok yang sudah diimpor, dan satuannya diambil dari snapshot terbaru untuk barang tersebut.
+- **Dari stok opname:** [Kirim barang yang sudah dihitung dari Stok Opname](../../stock/results/).
+
+<Screenshot
+  id="barcode-quick-scan"
+  alt="Pindai Cepat / Tambah Barcode dengan kata “Masker” dan satu hasil dari katalog: Masker Medis 3 Ply (50 pcs), kode barang 281405."
+  caption="Pindai Cepat mencari di katalog selagi Anda mengetik. Pilih hasilnya untuk menambahkannya ke antrean."
+/>
+
+## Impor daftar dari Excel
+
+1. Pilih **Impor Excel**. Pilih berkas `.xlsx`, lembar kerja, dan baris judul.
+2. Cocokkan kolom dengan isiannya, lalu periksa contoh data.
+   - Kode barang harus disimpan sebagai teks agar angka nol di depan tidak hilang.
+   - Ganti rumus dengan nilai biasa.
+   - Nama barang wajib diisi. Satuan boleh kosong.
+   - Jumlah harus bilangan bulat, minimal 1. Jika dikosongkan atau kolomnya tidak dipilih, setiap baris mendapat 1 label.
+3. Pilih **Tambah ke antrean** untuk mempertahankan baris yang sudah ada, atau **Ganti antrean** untuk menghapusnya terlebih dahulu.
+4. Baris hasil impor otomatis tercentang. Hapus centang pada baris yang tidak ingin dicetak, lalu [pilih tata letak label](../design/).
+
+<Screenshot
+  id="barcode-import-excel"
+  alt="Panel Impor Excel: Tambah ke antrean dipilih, lembar kerja dan baris judul sudah dipilih, kolom dicocokkan dengan Kode barang, Nama barang, Kuantitas, dan Satuan, serta lima baris siap diimpor."
+  caption="Cocokkan kolom dan periksa contoh data, lalu pilih Tambah ke antrean atau Ganti antrean."
+/>
+
+## Pindahkan antrean ke perangkat lain
+
+Antrean hanya tersimpan di browser ini, untuk akun Anda. Antrean tidak tersinkron otomatis antarperangkat. Untuk memindahkannya:
+
+1. Di perangkat pertama, pilih **Salinan cloud → Simpan ke cloud**. Anda hanya punya satu salinan cloud (maksimal 32 MiB). Menyimpan akan menimpa salinan sebelumnya.
+2. Di perangkat lain, masuk dengan akun yang sama. Jika perangkat itu masih punya baris antrean yang Anda perlukan, selesaikan atau simpan dulu. Lalu pilih **Pulihkan dari cloud**. Pemulihan mengganti baris di perangkat tersebut, bukan menggabungkannya.
+
+<Screenshot
+  id="barcode-cloud-copy"
+  alt="Antrean Cetak Barang dengan panel Salinan cloud terbuka: “Belum ada salinan cloud”, dengan tombol Simpan ke cloud dan Pulihkan dari cloud di atas antrean."
+  caption="Salinan cloud menunjukkan apakah ada salinan tersimpan, dengan Simpan ke cloud dan Pulihkan dari cloud."
+/>
+
+Jika aplikasi melaporkan konflik, muat ulang halaman dan bandingkan jumlah baris sebelum memutuskan salinan mana yang dipakai.

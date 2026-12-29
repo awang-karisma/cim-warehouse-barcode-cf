@@ -39,6 +39,7 @@ import type {
   StockCountSessionHeader,
   StockCountSessionListResponse,
 } from '~/types';
+import { ImportPopup } from './ImportPopup';
 
 export interface SessionStepProps {
   sessionsData: Accessor<StockCountSessionListResponse>;
@@ -94,30 +95,14 @@ export const SessionStep: Component<SessionStepProps> = (props) => {
 
   return (
     <div class="space-y-4">
-      <Show when={props.canWrite && props.showImport}>
-        <Card>
-          <CardHeader class="flex flex-row items-start justify-between gap-3 p-4 pb-3">
-            <div class="space-y-1">
-              <CardTitle class="text-sm font-semibold">
-                {t('localCount.importTitle')}
-              </CardTitle>
-              <CardDescription class="text-xs">
-                {t('localCount.required')}
-              </CardDescription>
-            </div>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              class="size-8 shrink-0"
-              aria-label={t('common.close')}
-              disabled={props.isImporting}
-              onClick={() => props.onToggleImport(false)}
-            >
-              <IconX class="size-4" />
-            </Button>
-          </CardHeader>
-          <CardContent class="p-4 pt-0">
+      <ImportPopup
+        open={props.canWrite && props.showImport}
+        title={t('localCount.importTitle')}
+        disabled={props.isImporting}
+        onClose={() => props.onToggleImport(false)}
+      >
+        <div id="opname-import-panel">
+          <p class="mb-3 text-xs text-muted-foreground">{t('localCount.required')}</p>
             <div class="space-y-3">
               <div class="grid gap-3 md:grid-cols-2">
                 <div class="space-y-1">
@@ -177,11 +162,10 @@ export const SessionStep: Component<SessionStepProps> = (props) => {
                 onCommit={(review) => props.onImportSnapshot({ warehouse: warehouse(), snapshotAt: snapshotAt(), review })}
               />
             </div>
-          </CardContent>
-        </Card>
-      </Show>
+        </div>
+      </ImportPopup>
 
-      <Card>
+      <Card id="opname-sessions">
         <CardHeader class="p-4 pb-3 space-y-3">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <div>

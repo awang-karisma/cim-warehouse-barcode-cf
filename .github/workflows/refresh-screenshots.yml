@@ -1,0 +1,75 @@
+# "Refresh docs screenshots" button: Actions tab → Refresh docs screenshots →
+# Run workflow. Captures the screenshots like `pnpm docs:screenshots`, then opens
+# (or updates) a pull request with the images that changed, for review in its
+# diff. Builds never capture: they use the committed images.
+#
+# Needs repository secrets ACCURATE_EMAIL / ACCURATE_PASSWORD (the Accurate test
+# account) for the Accurate images; without them those images are skipped and
+# their committed images kept. The pull request is opened with
+# REPOSITORY_PUSH_ACCESS when set, so CI runs on it (one opened with the default
+# GITHUB_TOKEN does not trigger CI).
+name: Refresh docs screenshots
+
+on:
+  workflow_dispatch:
+    inputs:
+      only:
+        description: Which screenshots to capture
+        type: choice
+        options: [all, app, accurate]
+        default: all
+      entries:
+        description: 'Optional: capture-list IDs only, comma-separated (overrides "Which screenshots")'
+        type: string
+        required: false
+
+# One refresh at a time: each logs into Accurate and seeds the docs Data Usaha.
+concurrency:
+  group: refresh-docs-screenshots
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  refresh:
+    name: Capture screenshots and open a pull request
+    runs-on: ubuntu-latest
+    env:
+      ONLY: ${{ inputs.entries != '' && inputs.entries || inputs.only }}
+      ACCURATE_EMAIL: ${{ secrets.ACCURATE_EMAIL }}
+      ACCURATE_PASSWORD: ${{ secrets.ACCURATE_PASSWORD }}
+      DOCS_ACCURATE: '1'
+    steps:
+      - name: Check out the branch
+        uses: actions/checkout@v4
+      - name: Install pnpm, Node and dependencies
+        uses: ./.github/actions/setup
+      - name: Install Chromium and its system libraries
+        run: pnpm exec playwright install --with-deps chromium
+      - name: Capture screenshots (pnpm docs:screenshots)
+        # Under a virtual display, so the Accurate capture can retry in a visible
+        # browser if Accurate rejects headless Chromium. A skipped screenshot is a
+        # warning (its committed image stays); a crash fails this step.
+        run: |
+          args=()
+          if [ "$ONLY" != all ]; then args=(--only "$ONLY"); fi
+          xvfb-run --auto-servernum pnpm docs:screenshots "${args[@]}"
+      - name: Open or update the screenshots pull request
+        uses: peter-evans/create-pull-request@v7
+        with:
+          token: ${{ secrets.REPOSITORY_PUSH_ACCESS || github.token }}
+          base: ${{ github.ref_name }}
+          branch: docs/refresh-screenshots
+          delete-branch: true
+          add-paths: docs/src/assets/screenshots
+          commit-message: |
+            docs: refresh docs screenshots
+
+            - Update the images in docs/src/assets/screenshots from a refresh-screenshots run (${{ env.ONLY }})
+          title: 'docs: refresh docs screenshots'
+          body: |
+            Screenshots captured by the "Refresh docs screenshots" workflow (`${{ env.ONLY }}`) on `${{ github.ref_name }}`.
+
+            Only images whose picture changed are included. Review them in the Files changed tab; skipped screenshots are listed in the run's summary and keep their committed image.

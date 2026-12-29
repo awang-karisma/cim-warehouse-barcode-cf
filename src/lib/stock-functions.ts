@@ -1,6 +1,13 @@
 import * as v from 'valibot';
 import type { Permission } from '../domain';
 import { DomainError } from '../server/auth-repository';
+import { readPreviousResults, savePreviousResults } from '../server/stock/previous-results';
+import { stockCodeKey } from './stock-quantity';
+import type { PreviousResults } from './previous-results';
+import { listSessionReplacements, previewSessionReplacement, replaceSessionReplacement } from '../server/stock/session-replacement';
+import type { ParsedStokOpnameFormWorkbook } from './opname-form';
+import { issueSessionReplacement } from '../server/stock/session-replacement';
+import type { SessionReplacementFormRow, SessionReplacementIdentity } from '../server/stock/session-replacement';
 import {
   executeAuthorizedCall,
   hasPermission,
@@ -22,6 +29,8 @@ import {
   getStockCountSessionDetail,
   getStockCountReferenceReview,
   getStockCountExportReadiness,
+  getStockCountOpnameFormContent,
+  recordVerifiedStockOutput,
   listStockCountExportHistory,
   recordStockCountExport,
   recordStockCountReconciliationReport,
@@ -93,6 +102,8 @@ const PendingIssuesSchema = v.array(
     reference: v.string(),
     quantity: v.string(),
     recipient: v.string(),
+    direction: v.optional(v.picklist(['receipt', 'dispatch'])),
+    arrival_date: v.optional(v.nullable(v.string())),
     notes: v.optional(v.nullable(v.string())),
     expiration_date: v.optional(v.nullable(v.string())),
     tracking_entries: v.optional(TrackingEntriesSchema),
@@ -143,6 +154,102 @@ export async function getStockReconciliationSession(id: number, token?: string):
     const sessionId = requirePositiveInt(id, 'id');
     await requireVisibleSession(bindings.DB, sessionId, user);
     return withReviewCapability(bindings.DB, user, await getStockCountSessionDetail(bindings.DB, sessionId, optionalString(token, 'token'), { actor: user.email, unredact: true }));
+  });
+}
+
+export async function getPreviousResults(id: number) {
+  'use server';
+  return executeAuthorizedCall('getPreviousResults', { mutation: false }, async ({ bindings, user }) => {
+    const sessionId = requirePositiveInt(id, 'id');
+    await requireVisibleSession(bindings.DB, sessionId, user);
+    return readPreviousResults(bindings.DB, sessionId);
+  });
+}
+
+export async function importPreviousResults(id: number, token: string, nonce: string, filename: string, data: PreviousResults) {
+  'use server';
+  return executeAuthorizedCall('importPreviousResults', { mutation: true }, async ({ bindings, user }) => {
+    const sessionId = requirePositiveInt(id, 'id');
+    await requireVisibleSession(bindings.DB, sessionId, user, 'opname:write');
+    const safeToken = requireString(token, 'token', 409);
+    const detail = await getStockCountSessionDetail(bindings.DB, sessionId, safeToken, { actor: user.email });
+    const codes = new Set(detail.lines.map(line => stockCodeKey(line.item_code)));
+    const parsed = v.safeParse(v.strictObject({
+      suggestions: v.record(v.string(), v.array(v.strictObject({ identifier: v.string(), expiration_date: v.nullable(v.string()) }))),
+      brands: v.record(v.string(), v.string()),
+    }), data);
+    if (!parsed.success || JSON.stringify(parsed.output).length > 500000 || Object.entries(parsed.output.suggestions).some(([code, entries]) =>
+      !codes.has(code) || entries.some(entry => !entry.identifier.trim() || entry.identifier.trim() === '-' || entry.identifier.length > 240 || /[;\r\n]/.test(entry.identifier) ||
+        (entry.expiration_date !== null && (!/^\d{4}-\d{2}-\d{2}$/.test(entry.expiration_date) || !Number.isFinite(Date.parse(entry.expiration_date)) || new Date(entry.expiration_date).toISOString().slice(0, 10) !== entry.expiration_date))))) {
+      throw new DomainError(422, 'Check the previous results, item codes and dates before importing');
+    }
+    await savePreviousResults(bindings.DB, sessionId, user.email, safeToken, requireString(nonce, 'nonce', 409), requireString(filename, 'filename', 240), parsed.output);
+    return true;
+  });
+}
+/** Issue a Stok Opname Form: the server builds its rows, signs its identity and records the download. */
+export async function issueStockOpnameForm(id: number, revision: number, snapshotNonce: string) {
+  'use server';
+  return executeAuthorizedCall('issueStockOpnameForm', { mutation: true }, async ({ bindings, user }) => {
+    const sessionId = requirePositiveInt(id, 'id');
+    const pinnedRevision = requirePositiveInt(revision, 'revision', 409);
+    const nonce = requireString(snapshotNonce, 'snapshotNonce', 409);
+    await requireVisibleSession(bindings.DB, sessionId, user, 'opname:export');
+    if (!bindings.JWT_SECRET) throw new DomainError(503, 'Replacement signing is not configured');
+    const content = await getStockCountOpnameFormContent(bindings.DB, sessionId, pinnedRevision, nonce);
+    const issued = await issueSessionReplacement(bindings.DB, bindings.JWT_SECRET, sessionId, user.email, { revision: pinnedRevision, nonce });
+    await recordVerifiedStockOutput(bindings.DB, sessionId, pinnedRevision, nonce, user.email, 'stok_opname_form');
+    return { ...content, identity: issued.identity };
+  });
+}
+/** The form arrives from the browser: check its shape before the service validates content. */
+function requireReplacementForm(form: unknown): { identity: SessionReplacementIdentity; rows: SessionReplacementFormRow[] } {
+  const value = form as { identity?: Record<string, unknown>; rows?: unknown } | null;
+  const identity = value?.identity;
+  if (!identity || typeof identity !== 'object' || typeof identity.sessionId !== 'string' || typeof identity.signature !== 'string' ||
+    typeof identity.revision !== 'number' || !Array.isArray(identity.itemCodes) || identity.itemCodes.some((item) => typeof item !== 'string') ||
+    (identity.snapshotNonce !== undefined && typeof identity.snapshotNonce !== 'string')) {
+    throw new DomainError(400, 'Form identity is missing or unreadable');
+  }
+  if (!Array.isArray(value.rows) || !value.rows.length || value.rows.length > 20000 || value.rows.some((row) => !row || typeof row !== 'object' || Array.isArray(row))) {
+    throw new DomainError(400, 'Form rows are missing or unreadable');
+  }
+  return { identity: identity as unknown as SessionReplacementIdentity, rows: value.rows as SessionReplacementFormRow[] };
+}
+
+export async function previewStockSessionReplacement(id: number, form: ParsedStokOpnameFormWorkbook) {
+  'use server';
+  return executeAuthorizedCall('previewStockSessionReplacement', { mutation: true }, async ({ bindings, user }) => {
+    const sessionId = requirePositiveInt(id, 'id');
+    await requireVisibleSession(bindings.DB, sessionId, user, 'opname:replace');
+    if (!bindings.JWT_SECRET) throw new DomainError(503, 'Replacement signing is not configured');
+    return previewSessionReplacement(bindings.DB, bindings.JWT_SECRET, sessionId, user.email, requireReplacementForm(form));
+  });
+}
+
+export async function replaceStockSessionFromForm(id: number, form: ParsedStokOpnameFormWorkbook, confirmation: { typedSessionId: string; revision: number; nonce?: string; rowsHash?: string }) {
+  'use server';
+  return executeAuthorizedCall('replaceStockSessionFromForm', { mutation: true }, async ({ bindings, user }) => {
+    const sessionId = requirePositiveInt(id, 'id');
+    await requireVisibleSession(bindings.DB, sessionId, user, 'opname:replace');
+    if (!bindings.JWT_SECRET) throw new DomainError(503, 'Replacement signing is not configured');
+    const value = confirmation as { typedSessionId?: unknown; revision?: unknown; nonce?: unknown; rowsHash?: unknown } | null;
+    return replaceSessionReplacement(bindings.DB, bindings.JWT_SECRET, sessionId, user.email, requireReplacementForm(form), {
+      typedSessionId: requireString(value?.typedSessionId, 'typedSessionId'),
+      revision: requirePositiveInt(value?.revision, 'revision', 409),
+      nonce: optionalString(value?.nonce, 'nonce', 409),
+      rowsHash: requireString(value?.rowsHash, 'rowsHash', 409),
+    });
+  });
+}
+
+export async function getStockSessionReplacementHistory(id: number) {
+  'use server';
+  return executeAuthorizedCall('getStockSessionReplacementHistory', { mutation: false }, async ({ bindings, user }) => {
+    const sessionId = requirePositiveInt(id, 'id');
+    await requireVisibleSession(bindings.DB, sessionId, user);
+    if (!(['opname:review', 'opname:self-approve', 'opname:export', 'opname:replace'] as const).some((permission) => hasPermission(user, permission))) throw new DomainError(403, 'Insufficient permissions');
+    return listSessionReplacements(bindings.DB, sessionId);
   });
 }
 
@@ -405,11 +512,34 @@ export async function deleteStockSession(
   );
 }
 
+export async function saveStockItemNotes(id: number, lineId: number, token: string, nonce: string, notes: string) {
+  'use server';
+  return executeAuthorizedCall('saveStockItemNotes', { mutation: true }, async ({ bindings, user }) => {
+    const sessionId = requirePositiveInt(id, 'id');
+    await requireVisibleSession(bindings.DB, sessionId, user, 'opname:write');
+    const next = crypto.randomUUID();
+    const db = bindings.DB;
+    const statements = await db.batch([
+      db.prepare(`UPDATE stock_count_sessions SET mutation_nonce = ?, updated_at = CURRENT_TIMESTAMP
+        WHERE id = ? AND workflow_status = 'active' AND lock_token = ? AND locked_by COLLATE NOCASE = ? AND mutation_nonce = ?
+        AND EXISTS (SELECT 1 FROM stock_count_lines WHERE session_id = ? AND id = ?)`)
+        .bind(next, sessionId, requireString(token, 'token', 409), user.email, requireString(nonce, 'nonce', 409), sessionId, requirePositiveInt(lineId, 'lineId')),
+      db.prepare(`UPDATE stock_count_lines SET item_notes = ? WHERE session_id = ? AND id = ?
+        AND EXISTS (SELECT 1 FROM stock_count_sessions WHERE id = ? AND mutation_nonce = ?)`)
+        .bind(optionalString(notes, 'notes', 2000) || null, sessionId, lineId, sessionId, next),
+      db.prepare(`INSERT OR IGNORE INTO stock_count_contributors (session_id, actor)
+        SELECT id, ? FROM stock_count_sessions WHERE id = ? AND mutation_nonce = ?`).bind(user.email, sessionId, next),
+    ]);
+    if (!statements[0].meta.changes) throw new DomainError(409, 'The session changed. Refresh before saving the note.');
+    return true;
+  });
+}
+
 export async function replaceStockPendingIssues(
   id: number,
   lineId: number,
   token: string,
-  issues: Array<{ reference: string; quantity: string; recipient: string; notes?: string | null; expiration_date?: string | null; tracking_entries?: Array<{ identifier: string; quantity: string; expiration_date?: string | null }> }>,
+  issues: Array<{ reference: string; quantity: string; recipient: string; direction?: 'receipt' | 'dispatch'; arrival_date?: string | null; notes?: string | null; expiration_date?: string | null; tracking_entries?: Array<{ identifier: string; quantity: string; expiration_date?: string | null }> }>,
 ): Promise<WarehouseResult<StockCountLine>> {
   'use server';
   return executeAuthorizedCall(

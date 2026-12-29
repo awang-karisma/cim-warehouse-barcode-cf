@@ -26,7 +26,11 @@ ENV APP_VERSION=${APP_VERSION} \
 # production (main) or development (dev branch): development ships Solid's dev
 # build (reactivity diagnostics in the console) and sourcemaps.
 ARG BUILD_MODE=production
+# Docs: CI puts its built docs in prebuilt-docs/ in the build context, saving
+# the Astro build here. Without them the docs are built here, with the same
+# committed screenshots.
 RUN case "$BUILD_MODE" in production|development) ;; *) echo "BUILD_MODE must be production or development" >&2; exit 1 ;; esac \
+ && if [ -f prebuilt-docs/index.html ]; then export DOCS_PREBUILT_DIR=prebuilt-docs; fi \
  && NODE_ENV="$BUILD_MODE" pnpm build --mode "$BUILD_MODE" \
  && node -p "require('./node_modules/wrangler/package.json').version" > /wrangler-version
 

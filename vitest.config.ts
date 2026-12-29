@@ -25,7 +25,7 @@ export default defineConfig({
     projects: [
       {
         extends: true,
-        test: { name: 'unit', include: ['src/**/*.test.ts'] },
+        test: { name: 'unit', include: ['src/**/*.test.ts', 'scripts/**/*.test.ts'] },
       },
       {
         extends: true,
@@ -37,7 +37,7 @@ export default defineConfig({
           },
           noExternal: true,
         },
-        test: { name: 'opname-ui', include: ['src/pages/LocalOpname.ui-test.ts', 'src/components/ExcelColumnImporter.ui-test.ts'] },
+        test: { name: 'opname-ui', include: ['src/pages/LocalOpname.ui-test.ts', 'src/pages/opname/ExportReadiness.ui-test.ts', 'src/components/ExcelColumnImporter.ui-test.ts', 'src/components/barcode/TestPrint.ui-test.ts', 'src/i18n/I18nProvider.ui-test.tsx'] },
       },
     ],
   },

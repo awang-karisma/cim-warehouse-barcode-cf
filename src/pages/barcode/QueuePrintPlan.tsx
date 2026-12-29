@@ -12,11 +12,6 @@ export interface QueuePrintPlanProps {
 
 type PlanState =
   | {
-      kind: 'audit';
-      presetName: string;
-      dimText: string;
-    }
-  | {
       kind: 'unavailable';
       presetName: string;
       dimText: string;
@@ -41,17 +36,7 @@ export const QueuePrintPlan: Component<QueuePrintPlanProps> = (props) => {
   const plan = createMemo<PlanState>(() => {
     const cfg = ws.getEffectiveConfig();
     const grid = resolvePrintGrid(cfg);
-    const dimText = grid.isAudit
-      ? `${grid.sheetW} × ${grid.sheetH} mm`
-      : `${grid.lblW} × ${grid.lblH} mm`;
-
-    if (grid.isAudit) {
-      return {
-        kind: 'audit',
-        presetName: cfg.name,
-        dimText,
-      };
-    }
+    const dimText = `${grid.lblW} × ${grid.lblH} mm`;
 
     const skip = ws.skipCount();
     const labelCount = props.labelCount;
@@ -215,9 +200,6 @@ export const QueuePrintPlan: Component<QueuePrintPlanProps> = (props) => {
                 </div>
               </>
             )}
-          </Match>
-          <Match when={plan().kind === 'audit'}>
-            <p class="bp-plan-notice">{t('barcode.slotsAudit')}</p>
           </Match>
           <Match when={plan().kind === 'unavailable'}>
             <p class="bp-plan-notice">{t('barcode.slotsUnavailable')}</p>

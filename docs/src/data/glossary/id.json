@@ -1,6 +1,6 @@
 {
   "Stok Opname": {
-    "definition": "Penghitungan fisik barang di gudang, yang direkonsiliasi dengan barang yang sudah keluar tetapi masih tercatat di pembukuan, untuk menetapkan saldo stok yang benar di Accurate.",
+    "definition": "Penghitungan fisik barang di gudang, yang direkonsiliasi dengan barang masuk dan keluar yang belum dibukukan untuk menetapkan saldo stok yang benar di Accurate.",
     "aliases": ["stok opname", "Stock Opname"]
   },
   "Sesi Opname": {
@@ -8,15 +8,18 @@
     "aliases": ["sesi opname", "sesi"]
   },
   "Independensi Sesi": "Setiap Sesi Opname dimulai dari Snapshot sendiri dan tidak mewarisi keputusan penghitungan atau catatan pelacakan dari sesi sebelumnya. Katalog barang bersama digunakan untuk pencarian barang dan pencetakan.",
-  "Sesi Diajukan": "Sesi Opname yang menunggu verifikasi, dengan hasil hitung dan pengeluaran tercatat terkunci agar tidak dapat diubah.",
-  "Sesi Terverifikasi": "Sesi Opname yang hasil rekonsiliasinya telah diterima oleh pemeriksa berwenang. Catatannya tetap terkunci kecuali sesi dikembalikan ke tahap penghitungan.",
+  "Sesi Diajukan": "Sesi Opname yang menunggu verifikasi, dengan hasil hitung dan catatan pergerakan barang terkunci agar tidak dapat diubah.",
+  "Sesi Terverifikasi": "Sesi Opname yang hasilnya telah diterima oleh pemeriksa berwenang atau melalui Penggantian Sesi. Perubahan biasa memerlukan pengembalian ke tahap penghitungan.",
   "Impor Accurate": "Berkas untuk memasukkan stok hasil rekonsiliasi dari revisi terverifikasi ke Accurate. Berkas ini tidak memuat Tanggal Kedaluwarsa dan bukan bukti bahwa Accurate telah memproses hasilnya.",
-  "Laporan Rekonsiliasi": "Berkas peninjauan revisi terverifikasi yang memuat hasil hitung fisik, bukti pengeluaran, asal data pelacakan, dan hambatan ekspor yang belum terselesaikan. Berkas ini bukan untuk diimpor ke Accurate.",
+  "Formulir Stok Opname": "Berkas untuk membaca hasil, pelacakan, dan keterangan selisih setiap barang dalam Sesi Terverifikasi. Berkas ini bukan Impor Accurate.",
+  "Penggantian Sesi": "Penerimaan final oleh operator berwenang atas hasil dalam Formulir Stok Opname yang telah diedit untuk menggantikan hasil terverifikasi sebelumnya.",
+  "Laporan Rekonsiliasi": "Berkas peninjauan revisi terverifikasi yang memuat hasil hitung fisik, bukti pergerakan barang, dan asal data pelacakan. Berkas ini bukan untuk diimpor ke Accurate.",
   "Pembuat Sesi": "Pengguna yang mengimpor Snapshot untuk memulai Sesi Opname; pemindahan Kunci Penghitungan tidak mengubah pembuatnya.",
-  "Kontributor Sesi": "Pengguna yang membuat Sesi Opname atau berkontribusi pada catatan penghitungan, pelacakan, atau pengeluarannya. Memverifikasi sesi yang dikerjakan sendiri membutuhkan wewenang persetujuan sendiri.",
+  "Kontributor Sesi": "Pengguna yang membuat Sesi Opname atau berkontribusi pada catatan penghitungan, pelacakan, atau pergerakan barang. Memverifikasi sesi yang dikerjakan sendiri membutuhkan wewenang persetujuan sendiri.",
   "Kunci Penghitungan": "Kendali pengubahan Sesi Opname aktif, dipegang oleh satu operator dan browser pada satu waktu. Pemegangnya belum tentu Pembuat Sesi.",
   "Snapshot": "Jumlah yang seharusnya ada untuk setiap barang di satu gudang pada satu waktu, diimpor dari file untuk memulai Sesi Opname.",
   "Referensi Pelacakan": "Nomor Lot, Nomor Seri, kuantitas, dan Tanggal Kedaluwarsa yang tersedia di Accurate pada batas waktu Snapshot. Data ini adalah referensi pembukuan untuk sesi tersebut, bukan hasil pengamatan stok fisik.",
+  "Hasil Sebelumnya": "Nomor Lot, Nomor Seri, dan Tanggal Kedaluwarsa yang tersedia dari Stok Opname sebelumnya, sebagai saran dan bukan bukti stok saat ini.",
   "Baris Opname": {
     "definition": "Satu barang dalam Sesi Opname, berisi jumlah acuan dari Snapshot dan jumlah yang sudah dihitung.",
     "aliases": ["baris opname"]
@@ -29,6 +32,7 @@
     "definition": "Pengaturan Sesi Opname yang menyembunyikan jumlah acuan dan Referensi Pelacakan setiap Baris Opname dari penghitung, agar hasil hitung fisik tidak terpengaruh catatan pembukuan.",
     "aliases": ["mode buta"]
   },
+  "Penerimaan Tertunda": "Jumlah barang yang sudah diterima secara fisik di gudang tetapi belum dicatat sebagai barang masuk di Accurate.",
   "Pengeluaran Tertunda": {
     "definition": "Jumlah barang yang sudah keluar dari gudang dengan Surat Jalan tetapi belum dicatat sebagai transaksi pengeluaran di Accurate. Dapat dicatat untuk semua Tipe Pelacakan; Nomor Lot, Nomor Seri, dan Tanggal Kedaluwarsa tiap barang yang dikirim bersifat opsional.",
     "aliases": ["pengeluaran tertunda"]
@@ -37,7 +41,7 @@
   "Jumlah Fisik": "Jumlah barang yang secara fisik ada di gudang saat Sesi Opname, terlepas dari apakah informasi pelacakannya dicatat.",
   "Selisih Kuantitas": "Selisih antara Jumlah Rekonsiliasi barang dan jumlah acuannya dalam Snapshot. Selisih bukan nol dapat merupakan perbedaan persediaan yang sah, bukan kesalahan hitung.",
   "Terkirim Seluruhnya": "Barang tanpa stok fisik tercatat yang seluruh jumlah acuannya telah tercakup oleh Pengeluaran Tertunda terverifikasi.",
-  "Jumlah Rekonsiliasi": "Jumlah Fisik ditambah jumlah Pengeluaran Tertunda Terverifikasi untuk barang tersebut; saldo stok yang ditujukan untuk Accurate.",
+  "Jumlah Rekonsiliasi": "Jumlah Fisik ditambah Pengeluaran Tertunda dikurangi Penerimaan Tertunda untuk barang tersebut. Setelah Penggantian Sesi, hasil yang diterima menggantikan perhitungan ini.",
   "Surat Jalan": {
     "definition": "Dokumen pengiriman barang kepada pelanggan, termasuk pengiriman mendesak sebelum transaksi terkait dimasukkan ke Accurate.",
     "aliases": ["surat jalan", "delivery receipt"]
@@ -95,6 +99,18 @@
   "Helper": "Program pendamping di Stasiun Cetak yang meneruskan Batch Cetak dari aplikasi web ke Printer Label tanpa mengubahnya.",
   "Stasiun Cetak": "Komputer yang membuka aplikasi web dan terhubung ke satu Printer Label.",
   "Printer Label": "Printer USB di Stasiun Cetak yang mencetak label dari Rol Label.",
-  "Rol Label": "Media berbentuk gulungan, dengan satu label atau lebih berdampingan. Lembar stiker A4 dan lembar audit bukan Rol Label.",
+  "Rol Label": "Media berbentuk gulungan, dengan satu label atau lebih berdampingan. Lembar stiker A4 bukan Rol Label.",
+  "Cetak Uji": {
+    "definition": "Cetakan dari Preset Cetak tanpa barang dari Antrean Cetak, untuk memeriksa Preset Cetak dengan Media sungguhan sebelum mencetak label.",
+    "aliases": ["cetak uji"]
+  },
+  "Uji Tata Letak": {
+    "definition": "Cetak Uji yang mengisi setiap Slot dengan Tata Letak Label memakai teks dan barcode contoh yang tetap.",
+    "aliases": ["uji tata letak"]
+  },
+  "Uji Posisi": {
+    "definition": "Cetak Uji yang hanya menandai sudut setiap Slot, untuk menunjukkan apakah Slot jatuh tepat di label fisik pada Media.",
+    "aliases": ["uji posisi"]
+  },
   "Deteksi Media": "Cara Printer Label menemukan awal setiap baris label pada Rol Label: kontinu, celah, atau tanda hitam. Bagian dari Preset Cetak."
 }

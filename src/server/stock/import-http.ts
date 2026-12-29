@@ -75,6 +75,7 @@ export async function handleStockImport(
         warehouse_name: metadata.warehouse_name,
         snapshot_at: metadata.snapshot_at,
         source_filename: metadata.source_filename,
+        company_name: metadata.company_name ?? null,
         actor: user.email,
       },
       chunks,

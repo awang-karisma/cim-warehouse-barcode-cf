@@ -106,7 +106,20 @@ Also:
 
 <!-- END solid-2.0-primer -->
 
+## Docs screenshots
+
+User docs screenshots come from the capture list `docs/src/screenshots.ts`,
+shown with `<Screenshot id>` on the English page and its `id/` copy. Read
+`scripts/docs-screenshots/README.md` before any of these:
+
+- **New user-facing page or section**: add the screenshots it needs (none, one or several) and use each in both languages.
+- **Changed screen**: update its entries, and their `alt` and `caption` in both languages.
+- **Either one**: the images are committed and builds never take them. Run `pnpm docs:screenshots` (`--only <id>,…` for just yours), look at every written image, and commit them with the change.
+- **Accurate Online screenshot**: follow the how-to's account-safety rules.
+
 ## Agent skills
+
+`.docs/` is gitignored: in a worktree, read the files below from the main checkout (`git worktree list` names it).
 
 ### Issue tracker
 
@@ -114,7 +127,7 @@ Issues and specs live as local markdown files under `.scratch/<feature-slug>/`. 
 
 ### Triage labels
 
-Default vocabulary (`needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`), recorded as a `Status:` line in each issue file. See `.docs/agents/triage-labels.md`.
+Default vocabulary (`needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`, and `resolved` once done), recorded as a `Status:` line in each issue file. See `.docs/agents/triage-labels.md`.
 
 ### Domain docs
 

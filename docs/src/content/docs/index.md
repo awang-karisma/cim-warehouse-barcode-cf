@@ -8,7 +8,7 @@ Warehouse Barcode helps you count stock and print barcode labels. For a stock co
 ## What do you want to do?
 
 - **Count stock:** [Open or import a session](./stock/sessions/), [count the items](./stock/counting/), then [check and download the results](./stock/results/).
-- **Print labels:** [Add items to the print queue](./labels/queue/), [choose a label layout](./labels/design/), then [print a test sheet](./labels/printing/).
+- **Print labels:** [Add items to the print queue](./labels/queue/), [choose a label layout](./labels/design/), then [check the preset with a Test Print](./labels/printing/#check-a-preset-with-a-test-print).
 - **Manage access:** [Approve new users and give them roles](./access/).
 - **Run the app:** [Run it on your computer](./setup/local/), [deploy it to Cloudflare](./setup/cloudflare/) or [host it yourself with Docker](./setup/docker/).
 

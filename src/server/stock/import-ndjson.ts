@@ -172,11 +172,13 @@ export async function parseStockImport(
     }
 
     if (metadata === null) {
+      const hasCompany = !!parsed && typeof parsed === 'object' && !Array.isArray(parsed) && Object.prototype.hasOwnProperty.call(parsed, 'company_name');
       const fields = assertExactStringFields(
         parsed,
-        ['warehouse_name', 'snapshot_at', 'source_filename'],
+        hasCompany ? ['warehouse_name', 'snapshot_at', 'source_filename', 'company_name'] : ['warehouse_name', 'snapshot_at', 'source_filename'],
         'metadata',
       );
+      const companyName = hasCompany ? fields.company_name.trim().slice(0, 240) : '';
       const warehouseName = fields.warehouse_name.trim();
       if (!warehouseName) {
         throw new DomainError(422, 'warehouse_name is required');
@@ -187,6 +189,7 @@ export async function parseStockImport(
         warehouse_name: warehouseName,
         snapshot_at: snapshotAt,
         source_filename: sourceFilename,
+        ...(companyName ? { company_name: companyName } : {}),
       };
       return;
     }

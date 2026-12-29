@@ -8,7 +8,6 @@ export interface ResolvedPrintGrid {
   lblH: number;
   mTop: number;
   mLeft: number;
-  isAudit: boolean;
   cols: number;
   rowsPerSheet: number;
   gapX: number;
@@ -17,33 +16,25 @@ export interface ResolvedPrintGrid {
 }
 
 export function resolvePrintGrid(cfg: PresetConfig): ResolvedPrintGrid {
-  const isAudit = cfg.isAuditSheet;
-  const lblW = isAudit ? 190 : cfg.labelWidthMM;
-  const lblH = isAudit ? 15 : cfg.labelHeightMM;
-  const mTop = isAudit ? 10 : cfg.marginTopMM;
-  const mLeft = isAudit ? 10 : cfg.marginLeftMM;
+  const lblW = cfg.labelWidthMM;
+  const lblH = cfg.labelHeightMM;
+  const mTop = cfg.marginTopMM;
+  const mLeft = cfg.marginLeftMM;
+  const gapX = cfg.gapXMM;
+  const gapY = cfg.gapYMM;
 
   let sheetW = cfg.paperWidthMM || 210;
   let sheetH = cfg.paperHeightMM || 297;
+  let rowsPerSheet = 1;
   if (cfg.paper === 'Roll') {
     sheetW = cfg.paperWidthMM > 0 ? cfg.paperWidthMM : lblW + mLeft * 2;
     sheetH = cfg.paperHeightMM > 0 ? cfg.paperHeightMM : lblH + mTop * 2;
-  }
-
-  const gapX = isAudit ? 0 : cfg.gapXMM;
-  const gapY = isAudit ? 0 : cfg.gapYMM;
-
-  let rowsPerSheet = 1;
-  if (cfg.paper === 'Roll') {
-    rowsPerSheet = 1;
-  } else if (isAudit) {
-    rowsPerSheet = 18;
   } else {
     rowsPerSheet =
       Math.floor((sheetH - mTop * 2 + gapY) / (lblH + gapY)) || 1;
   }
 
-  const cols = isAudit ? 1 : cfg.cols;
+  const cols = cfg.cols;
   const labelsPerSheet = cols * rowsPerSheet;
 
   return {
@@ -53,13 +44,43 @@ export function resolvePrintGrid(cfg: PresetConfig): ResolvedPrintGrid {
     lblH,
     mTop,
     mLeft,
-    isAudit,
     cols,
     rowsPerSheet,
     gapX,
     gapY,
     labelsPerSheet,
   };
+}
+
+/** Length of each arm of an Alignment Test corner tick. */
+export const CORNER_TICK_MM = 3;
+/** Stroke width of a corner tick arm. */
+export const CORNER_TICK_STROKE_MM = 0.3;
+
+export interface MarkRect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+/**
+ * The eight bars of the four L-shaped corner ticks of one Slot, in millimetres
+ * from the Slot's top-left corner. Each tick starts on the corner and runs into
+ * the Slot; on small labels the arms shrink so ticks never meet.
+ */
+export function cornerTicks(width: number, height: number): MarkRect[] {
+  const len = Math.max(0, Math.min(CORNER_TICK_MM, width / 2, height / 2));
+  const t = Math.min(CORNER_TICK_STROKE_MM, len);
+  if (len <= 0) return [];
+  const right = width - len;
+  const bottom = height - len;
+  return [
+    { x: 0, y: 0, w: len, h: t }, { x: 0, y: 0, w: t, h: len },
+    { x: right, y: 0, w: len, h: t }, { x: width - t, y: 0, w: t, h: len },
+    { x: 0, y: height - t, w: len, h: t }, { x: 0, y: bottom, w: t, h: len },
+    { x: right, y: height - t, w: len, h: t }, { x: width - t, y: bottom, w: t, h: len },
+  ];
 }
 
 const FIT_TOLERANCE_MM = 1e-6;

@@ -30,7 +30,6 @@ import { unwrapWarehouseResult } from '~/lib/warehouse-result';
 import type {
   BarcodePresetSettings,
   LabelElement,
-  LabelElementType,
   LabelLayout,
   PageDesign,
   PresetConfig,
@@ -87,7 +86,6 @@ export const PRESETS = {
     gapYMM: 1.5,
     marginTopMM: 6,
     marginLeftMM: 5,
-    isAuditSheet: false,
   },
   'tj-121': {
     name: 'Tom & Jerry No. 121',
@@ -102,7 +100,6 @@ export const PRESETS = {
     gapYMM: 15,
     marginTopMM: 23,
     marginLeftMM: 25,
-    isAuditSheet: false,
   },
   'thermal-50-30': {
     name: 'Continuous Thermal 50x30mm',
@@ -117,7 +114,6 @@ export const PRESETS = {
     gapYMM: 0,
     marginTopMM: 1,
     marginLeftMM: 1,
-    isAuditSheet: false,
   },
   'thermal-40-20': {
     name: 'Continuous Thermal 40x20mm',
@@ -132,22 +128,6 @@ export const PRESETS = {
     gapYMM: 0,
     marginTopMM: 1,
     marginLeftMM: 1,
-    isAuditSheet: false,
-  },
-  'a4-audit': {
-    name: 'Lembar Audit Stok Opname (A4)',
-    paper: 'A4',
-    paperWidthMM: 210,
-    paperHeightMM: 297,
-    labelWidthMM: 190,
-    labelHeightMM: 15,
-    cols: 1,
-    rows: 18,
-    gapXMM: 0,
-    gapYMM: 0,
-    marginTopMM: 10,
-    marginLeftMM: 10,
-    isAuditSheet: true,
   },
 } satisfies Record<string, PresetConfig>;
 
@@ -321,7 +301,6 @@ export function toPresetConfig(d: PageDesign): PresetConfig {
     gapYMM: d.gap_y_mm,
     marginTopMM: d.margin_top_mm,
     marginLeftMM: d.margin_left_mm,
-    isAuditSheet: d.is_audit_sheet,
   };
 }
 
@@ -343,7 +322,6 @@ export function fromPresetConfig(
     gap_y_mm: cfg.gapYMM,
     margin_top_mm: cfg.marginTopMM,
     margin_left_mm: cfg.marginLeftMM,
-    is_audit_sheet: cfg.isAuditSheet,
     label_layout: labelLayout,
     settings,
   };
@@ -441,7 +419,7 @@ function createBarcodeWorkspaceState() {
     const grid = draftGrid();
     return draft().layout.filter((el) =>
       ![el.x, el.y, el.w, el.h, el.fontScale].every(Number.isFinite) || el.fontScale <= 0 ||
-      (!grid.isAudit && el.visible && !labelElementFits(el, grid.lblW, grid.lblH)),
+      (el.visible && !labelElementFits(el, grid.lblW, grid.lblH)),
     );
   });
   const draftFits = () => gridFits() && overflowingElements().length === 0;
@@ -597,6 +575,7 @@ function createBarcodeWorkspaceState() {
     showScreenBorder: () => active().value.settings.show_screen_border,
     zoom: () => active().value.settings.zoom,
     selectPreset,
+    presetDesign: findDesign,
     serverDesigns,
     serverDesignsError,
     retrySavedPresetRefresh,

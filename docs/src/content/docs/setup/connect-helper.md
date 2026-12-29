@@ -3,7 +3,7 @@ title: Connect to the local Print Helper
 description: Configure direct Label Roll printing through the Warehouse Barcode Helper.
 ---
 
-The local Print Helper runs on the Print Station beside the USB Label Printer. The web app generates the complete ZPL batch; the Helper passes it to the printer unchanged. A4 sticker sheets and audit sheets continue to use the browser print window.
+The local Print Helper runs on the Print Station beside the USB Label Printer. The web app generates the complete ZPL batch; the Helper passes it to the printer unchanged. A4 sticker sheets continue to use the browser print window.
 
 ## Configure the Helper
 

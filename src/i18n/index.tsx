@@ -50,6 +50,17 @@ export interface I18nContextValue {
   formatRelativeTime: (date: Date, now: number) => string;
 }
 
+/**
+ * Adapter over `i18n.translator`: it keeps the accessor and reads it inside
+ * every `t()` call, so `t()` in JSX, a memo or an effect tracks the locale and
+ * re-runs on a language switch. Never pass it an already-read dictionary.
+ */
+export function createTranslator(
+  dict: Accessor<Dictionary>,
+): i18n.Translator<Dictionary> {
+  return i18n.translator(dict, i18n.resolveTemplate);
+}
+
 const I18nContext = createContext<I18nContextValue>();
 
 export const I18nProvider: ParentComponent = (props) => {
@@ -118,8 +129,7 @@ export const I18nProvider: ParentComponent = (props) => {
     }
   };
 
-  const dict = createMemo(() => dicts[locale()]);
-  const t = i18n.translator(dict, i18n.resolveTemplate);
+  const t = createTranslator(() => dicts[locale()]);
   const intlLocale = createMemo(() =>
     locale() === LOCALE.INDONESIAN ? 'id-ID' : 'en-US',
   );

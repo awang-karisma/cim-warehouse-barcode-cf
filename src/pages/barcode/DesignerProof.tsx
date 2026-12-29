@@ -3,14 +3,11 @@ import { ELEMENT_LABEL } from '~/components/barcode/LabelLayoutDesigner';
 import { RenderedBarcodeLabel } from '~/components/barcode/PrintPreview';
 import { useI18n } from '~/i18n';
 import { labelElementFits } from '~/lib/barcode-print-layout';
+import { SAMPLE_LABEL_ITEM } from '~/lib/barcode-test-print';
 import { useBarcodeWorkspace } from '~/stores/barcodeWorkspace';
 import type { BarcodeItem, LabelElement } from '~/types';
 
 const PX_PER_MM = 96 / 25.4;
-const SAMPLE: BarcodeItem = {
-  id: 0, selected: true, itemNo: 'WH-01028', itemName: 'Sample item',
-  barcode: '5901234123457', quantity: 1, unit: 'Pcs',
-};
 
 export function DesignerProof(props: { selectedId: string; onSelect: (id: string) => void }) {
   const { t } = useI18n();
@@ -18,7 +15,7 @@ export function DesignerProof(props: { selectedId: string; onSelect: (id: string
   const [view, setView] = createSignal<'label' | 'stock'>('label');
   const [available, setAvailable] = createSignal(240);
   const grid = ws.draftGrid;
-  const stock = () => grid().isAudit || view() === 'stock';
+  const stock = () => view() === 'stock';
   const stockLabel = () => ws.draft().config.paper === 'Roll' ? t('barcode.rollProof') : t('barcode.sheetProof');
   const w = () => stock() ? grid().sheetW : grid().lblW;
   const h = () => stock() ? grid().sheetH : grid().lblH;
@@ -35,7 +32,7 @@ export function DesignerProof(props: { selectedId: string; onSelect: (id: string
   const elementById = (id: string) => ws.draft().layout.find((el) => el.id === id);
   const renderable = (el: LabelElement | undefined) => !!el && [el.x, el.y, el.w, el.h].every(Number.isFinite) && el.w > 0 && el.h > 0;
   const bounds = (el: LabelElement) => ({ left: mm(el.x), top: mm(el.y), width: mm(el.w), height: mm(el.h) });
-  const sample = () => ({ ...SAMPLE, itemName: t('barcode.proofItemName') });
+  const sample = (): BarcodeItem => ({ ...SAMPLE_LABEL_ITEM, itemName: t('barcode.proofItemName') });
   let pointer: { id: number; el: LabelElement; resize: boolean; x: number; y: number; scale: number } | undefined;
   const start = (event: PointerEvent & { currentTarget: HTMLButtonElement }, el: LabelElement, resize = false) => {
     if (event.button !== 0 || ws.isSaving()) return;
@@ -70,7 +67,7 @@ export function DesignerProof(props: { selectedId: string; onSelect: (id: string
         <div><h3 id="bp-proof-title" class="bp-section-heading">{t('barcode.designProof')}</h3>
           <p class="bp-proof-hint">{stock() ? t('barcode.stockProofHint') : t('barcode.proofSampleOnly')}</p></div>
         <div class="bp-proof-switch" role="group" aria-label={t('barcode.designProof')}>
-          <button type="button" class="bp-toggle-btn" disabled={grid().isAudit} aria-pressed={!stock() ? 'true' : 'false'} onClick={() => setView('label')}>{t('barcode.labelProof')}</button>
+          <button type="button" class="bp-toggle-btn" aria-pressed={!stock() ? 'true' : 'false'} onClick={() => setView('label')}>{t('barcode.labelProof')}</button>
           <button type="button" class="bp-toggle-btn" aria-pressed={stock() ? 'true' : 'false'} onClick={() => setView('stock')}>{stockLabel()}</button>
         </div>
       </div>
@@ -81,18 +78,16 @@ export function DesignerProof(props: { selectedId: string; onSelect: (id: string
               <div class="bp-proof-ruler bp-mono"><span>{w()} mm</span></div>
               <div class="bp-proof-paper" style={{ width: mm(w()), height: mm(h()) }}>
                 <Show when={!stock()} fallback={
-                  <Show when={!grid().isAudit} fallback={<div class="bp-audit-proof"><strong>{t('barcode.auditSheetTitle')}</strong><span>{t('barcode.slotsAudit')}</span></div>}>
-                    <svg class="bp-stock-map" viewBox={`0 0 ${w()} ${h()}`} aria-hidden="true">
-                      <Show when={stockGridDrawable()}>
-                        <defs><pattern id="bp-stock-cells" patternUnits="userSpaceOnUse" x={grid().mLeft} y={grid().mTop} width={grid().lblW + grid().gapX} height={grid().lblH + grid().gapY}>
-                          <rect x="0.25" y="0.25" width={Math.max(0, grid().lblW - 0.5)} height={Math.max(0, grid().lblH - 0.5)} />
-                        </pattern></defs>
-                        <rect fill="url(#bp-stock-cells)" x={grid().mLeft} y={grid().mTop}
-                          width={Math.min(w(), grid().cols * (grid().lblW + grid().gapX) - grid().gapX)}
-                          height={Math.min(h(), grid().rowsPerSheet * (grid().lblH + grid().gapY) - grid().gapY)} />
-                      </Show>
-                    </svg>
-                  </Show>
+                  <svg class="bp-stock-map" viewBox={`0 0 ${w()} ${h()}`} aria-hidden="true">
+                    <Show when={stockGridDrawable()}>
+                      <defs><pattern id="bp-stock-cells" patternUnits="userSpaceOnUse" x={grid().mLeft} y={grid().mTop} width={grid().lblW + grid().gapX} height={grid().lblH + grid().gapY}>
+                        <rect x="0.25" y="0.25" width={Math.max(0, grid().lblW - 0.5)} height={Math.max(0, grid().lblH - 0.5)} />
+                      </pattern></defs>
+                      <rect fill="url(#bp-stock-cells)" x={grid().mLeft} y={grid().mTop}
+                        width={Math.min(w(), grid().cols * (grid().lblW + grid().gapX) - grid().gapX)}
+                        height={Math.min(h(), grid().rowsPerSheet * (grid().lblH + grid().gapY) - grid().gapY)} />
+                    </Show>
+                  </svg>
                 }>
                   <div class="bp-proof-art" style={{ transform: `scale(${scale() / PX_PER_MM})` }} aria-hidden="true">
                     <RenderedBarcodeLabel item={sample()} layout={ws.draft().layout} width={grid().lblW} height={grid().lblH}
@@ -122,7 +117,7 @@ export function DesignerProof(props: { selectedId: string; onSelect: (id: string
         </div>
       </div>
       <div class="bp-proof-footer bp-mono">
-        <Show when={stock() && !grid().isAudit} fallback={<span>{grid().isAudit ? t('barcode.slotsAudit') : t('barcode.proofSelectHint')}</span>}>
+        <Show when={stock()} fallback={<span>{t('barcode.proofSelectHint')}</span>}>
           <span>{t('barcode.perSheet', { cols: grid().cols, rows: grid().rowsPerSheet })}</span>
           <span>{t('barcode.margins')}: {grid().mLeft} / {grid().mTop}</span>
           <span>{t('barcode.gaps')}: {grid().gapX} / {grid().gapY}</span>

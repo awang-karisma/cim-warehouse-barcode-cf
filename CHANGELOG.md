@@ -1,3 +1,73 @@
+## [0.4.0-dev.8](https://github.com/awang-karisma/cim-warehouse-barcode-cf/compare/v0.4.0-dev.7...v0.4.0-dev.8) (2026-12-29)
+
+### Bug Fixes
+
+* **opname:** exclude duplicate Lot dates from replacement changes ([14cae22](https://github.com/awang-karisma/cim-warehouse-barcode-cf/commit/14cae22525e7677fc831442e63db11db9d6cebd0))
+
+## [0.4.0-dev.7](https://github.com/awang-karisma/cim-warehouse-barcode-cf/compare/v0.4.0-dev.6...v0.4.0-dev.7) (2026-12-28)
+
+### Features
+
+* **opname:** build the Stok Opname Form on the server and close opname-results gaps ([ca4ea81](https://github.com/awang-karisma/cim-warehouse-barcode-cf/commit/ca4ea819861e13021e6828fa643fb7169fc2dd71))
+* **opname:** make accepted Session Replacement results authoritative and reviewable ([46deb20](https://github.com/awang-karisma/cim-warehouse-barcode-cf/commit/46deb207e49a811f84285cec0b0678bc916d8d30))
+
+### Bug Fixes
+
+* **lint:** clear oxlint warnings and lint-flagged reactive scopes ([e4fe63a](https://github.com/awang-karisma/cim-warehouse-barcode-cf/commit/e4fe63aebb91920611de125cc35ccc0a40ad7fe5))
+
+## [0.4.0-dev.6](https://github.com/awang-karisma/cim-warehouse-barcode-cf/compare/v0.4.0-dev.5...v0.4.0-dev.6) (2026-12-28)
+
+### Features
+
+* add protected opname forms and replacement validation ([b3201f9](https://github.com/awang-karisma/cim-warehouse-barcode-cf/commit/b3201f9c9331a93ed7c7a3109a5e0eaa4c76cfa7))
+* authorize final form replacements from opname UI ([77d7570](https://github.com/awang-karisma/cim-warehouse-barcode-cf/commit/77d7570b9c4e7d7d6559af5c73e77feb31d13e6a))
+* expose protected Stock Opname Form export ([468b761](https://github.com/awang-karisma/cim-warehouse-barcode-cf/commit/468b761e090457fc976d1866de5270ec5578b46d))
+* preview warehouse imports in a dialog and split combined units ([755b639](https://github.com/awang-karisma/cim-warehouse-barcode-cf/commit/755b6397e2c770ad8394ea2c55ef0a17344b05fc))
+* reconcile pending receipts and show item-level export blockers ([eac5b8c](https://github.com/awang-karisma/cim-warehouse-barcode-cf/commit/eac5b8c72c250b2d9ac3bb95d36a7c49a3e7a013))
+
+## [0.4.0-dev.5](https://github.com/awang-karisma/cim-warehouse-barcode-cf/compare/v0.4.0-dev.4...v0.4.0-dev.5) (2026-12-28)
+
+### Features
+
+* **opname:** limit barcode detection to the square viewfinder ([96b52c6](https://github.com/awang-karisma/cim-warehouse-barcode-cf/commit/96b52c6f1a6703b4d157ac36c2a9c34b5e9c8dc6))
+
+## [0.4.0-dev.4](https://github.com/awang-karisma/cim-warehouse-barcode-cf/compare/v0.4.0-dev.3...v0.4.0-dev.4) (2026-12-28)
+
+### Features
+
+* **opname:** add hold-to-scan camera batches ([5b772cf](https://github.com/awang-karisma/cim-warehouse-barcode-cf/commit/5b772cf9d5aad3cdcb62ade7bcbe73f88e6ab71f))
+
+## [0.4.0-dev.3](https://github.com/awang-karisma/cim-warehouse-barcode-cf/compare/v0.4.0-dev.2...v0.4.0-dev.3) (2026-12-28)
+
+### Features
+
+* **barcode:** add Test Print to check presets against Media ([ee25bae](https://github.com/awang-karisma/cim-warehouse-barcode-cf/commit/ee25bae909f18dda6218388623b0688b10f4d591))
+* **printing:** remove the stock opname audit sheet print mode ([4b8b8cf](https://github.com/awang-karisma/cim-warehouse-barcode-cf/commit/4b8b8cf9fd706f9ac805793c5e5fedadb2fa60f8))
+
+## [0.4.0-dev.2](https://github.com/awang-karisma/cim-warehouse-barcode-cf/compare/v0.4.0-dev.1...v0.4.0-dev.2) (2026-12-25)
+
+### Features
+
+* **docs:** commit the docs screenshots, refreshing only changed pictures ([5c985bc](https://github.com/awang-karisma/cim-warehouse-barcode-cf/commit/5c985bc628e0e5bd3d5116c6e7b999938e3cc91c))
+
+## [0.4.0-dev.1](https://github.com/awang-karisma/cim-warehouse-barcode-cf/compare/v0.3.1-dev.2...v0.4.0-dev.1) (2026-12-25)
+
+### Features
+
+* **docs:** add app screenshots to the Stock opname pages ([42e3370](https://github.com/awang-karisma/cim-warehouse-barcode-cf/commit/42e337044c70fe0dc12563ec973978ea13893107))
+* **docs:** capture Accurate screenshots for stock opname and access pages ([1388d44](https://github.com/awang-karisma/cim-warehouse-barcode-cf/commit/1388d4400bb1d20ab3660720581a9b5ce216e5c3))
+* **docs:** capture Accurate screenshots from the docs Data Usaha ([3ac9790](https://github.com/awang-karisma/cim-warehouse-barcode-cf/commit/3ac97901110b2b337f20bb50e5ac27538205ba0b))
+* **docs:** capture app screenshots for the docs ([722ce28](https://github.com/awang-karisma/cim-warehouse-barcode-cf/commit/722ce2831eed43924bf8067ed8502a6facdfaa66))
+* **docs:** capture barcode printing and access screenshots ([7533784](https://github.com/awang-karisma/cim-warehouse-barcode-cf/commit/753378469fec298adc6b487c6d8d8dcdc8a0bd09))
+* **docs:** seed the docs Data Usaha from the mock dataset ([de8afbf](https://github.com/awang-karisma/cim-warehouse-barcode-cf/commit/de8afbfe5ce763d3b73b65ca3df7612c031fd836))
+* **docs:** seed the screenshot app with a fictional mock dataset ([804c87a](https://github.com/awang-karisma/cim-warehouse-barcode-cf/commit/804c87aafa222ec2c1e7aa949b51f81604463358))
+
+### Bug Fixes
+
+* **docs:** build docs without screenshots when the capture crashes ([67cfc2a](https://github.com/awang-karisma/cim-warehouse-barcode-cf/commit/67cfc2a0696958520536f07cfe8119844cc982f5))
+* **docs:** guard Accurate captures with an allow-list of read endpoints ([2862c2d](https://github.com/awang-karisma/cim-warehouse-barcode-cf/commit/2862c2dd084aa0b54eaeb5836ea1649539659b7e))
+* **docs:** require DOCS_ACCURATE=1 and refuse memorize steps in Accurate capture ([4da797e](https://github.com/awang-karisma/cim-warehouse-barcode-cf/commit/4da797e3a3d9b25769c9c7a7f1e463d0b0dce63e))
+
 ## [0.3.1-dev.2](https://github.com/awang-karisma/cim-warehouse-barcode-cf/compare/v0.3.1-dev.1...v0.3.1-dev.2) (2026-12-25)
 
 ### Bug Fixes

@@ -22,11 +22,22 @@ const buildClientBeforeWorker: Plugin = {
   },
 };
 
+// The docs screenshot capture runs the app against a throwaway Wrangler config
+// and local state in this directory, so it never reads `.dev.vars` (no-sign-in
+// mode) or touches the developer's local D1 database.
+const localStateDir = process.env.WAREHOUSE_LOCAL_STATE_DIR;
+
 export default defineConfig(({ mode }) => ({
   define: buildInfoDefines(),
   plugins: [
     buildClientBeforeWorker,
-    cloudflare({ viteEnvironment: { name: 'ssr' } }),
+    cloudflare({
+      viteEnvironment: { name: 'ssr' },
+      ...(localStateDir && {
+        configPath: `${localStateDir}/wrangler.json`,
+        persistState: { path: `${localStateDir}/state` },
+      }),
+    }),
     tailwindcss(),
     solid({
       start: {

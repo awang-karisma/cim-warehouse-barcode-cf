@@ -77,7 +77,7 @@ import type { Role } from '~/types';
 type MatrixColumn = 'create' | 'read' | 'update' | 'delete' | 'active';
 const MATRIX_COLUMNS: MatrixColumn[] = ['create', 'read', 'update', 'delete', 'active'];
 type MatrixRow = {
-  labelKey?: 'ownRuns' | 'allRuns' | 'importCount' | 'review' | 'selfApprove' | 'export' | 'overrideLock';
+  labelKey?: 'ownRuns' | 'allRuns' | 'importCount' | 'review' | 'selfApprove' | 'export' | 'replace' | 'overrideLock';
   fallbackLabel?: string;
   grants: Partial<Record<MatrixColumn, Permission>>;
 };
@@ -93,6 +93,7 @@ const RESOURCE_ROWS: Record<string, MatrixRow[]> = {
     { labelKey: 'review', grants: { active: 'opname:review' } },
     { labelKey: 'selfApprove', grants: { active: 'opname:self-approve' } },
     { labelKey: 'export', grants: { active: 'opname:export' } },
+    { labelKey: 'replace', grants: { active: 'opname:replace' } },
     { labelKey: 'overrideLock', grants: { active: 'opname:override-lock' } },
   ],
 } satisfies ScopedRows;
@@ -532,11 +533,15 @@ export const RoleManagement: Component = () => {
                               selectedRoleId() === role.id;
                             return (
                               <TableRow
-                                class={`cursor-pointer transition-colors ${
-                                  isSelected()
-                                    ? 'bg-primary/10 hover:bg-primary/15 font-medium'
-                                    : 'hover:bg-muted/50'
-                                }`}
+                                data-role-name={role.name}
+                                class={[
+                                  'cursor-pointer transition-colors',
+                                  {
+                                    'bg-primary/10 hover:bg-primary/15 font-medium':
+                                      isSelected(),
+                                    'hover:bg-muted/50': !isSelected(),
+                                  },
+                                ]}
                                 onClick={() => setSelectedRoleId(role.id)}
                               >
                                 <TableCell class="py-3">
@@ -641,7 +646,7 @@ export const RoleManagement: Component = () => {
                 }
               >
                 {(role) => (
-                  <Card class="border-border shadow-sm">
+                  <Card id="role-permission-editor" class="border-border shadow-sm">
                     <CardHeader class="pb-3 border-b border-border/60">
                       <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
                         <div>

@@ -27,13 +27,13 @@ export const ReferenceReview: Component<{ sessionId: number; onIssues: (sessionI
     setLoading(false);
   };
   createEffect(() => props.sessionId, (id) => { setItems(undefined); setProvenance([]); props.onIssues(id, new Set()); void load(id); });
-  return <section class="space-y-3 rounded-md border p-4">
+  return <section class="space-y-3 rounded-lg border border-border p-4">
     <Button type="button" variant="outline" size="sm" disabled={loading()} onClick={() => void load(props.sessionId)}>{t('nativeImport.openReview')}</Button>
     <Show when={error()}>{(message) => <p role="alert">{message()}</p>}</Show>
-    <For each={provenance()}>{(value) => <p class="text-xs">{t('nativeImport.source')}: {value.sourceFilename} · {value.warehouse ?? t('nativeImport.missing')} · {t('excelImport.row')} {value.groupRow} · {value.itemCode ?? t('nativeImport.missing')} · {value.identitySource === 'manual' ? t('nativeImport.mappedBy') : t('nativeImport.reportIdentity')} {value.mappedBy ?? ''}</p>}</For>
+    <For each={provenance()}>{(value) => <p class="text-xs text-muted-foreground">{t('nativeImport.source')}: {value.sourceFilename} · {value.warehouse ?? t('nativeImport.missing')} · {t('excelImport.row')} {value.groupRow} · {value.itemCode ?? t('nativeImport.missing')} · {value.identitySource === 'manual' ? t('nativeImport.mappedBy') : t('nativeImport.reportIdentity')} {value.mappedBy ?? ''}</p>}</For>
     <Show when={items()}>{(comparisons) => <div class="space-y-3">
       <Show when={!comparisons().length}><p>{t('nativeImport.noIssues')}</p></Show>
-      <For each={comparisons()}>{(item) => <div class="space-y-1 border-b pb-3 text-sm">
+      <For each={comparisons()}>{(item) => <div class="space-y-1 border-b border-border pb-3 text-sm">
         <p class="font-medium">{item.itemCode ?? t('nativeImport.missing')} · {item.itemName}</p>
         <p class="tabular-nums">{t('excelImport.expectedQty')}: {item.expected ?? t('nativeImport.missing')} · {t('nativeImport.comparison')}: {item.reference ?? t('nativeImport.missing')} · {t('nativeImport.difference')}: {item.difference ?? t('nativeImport.missing')}</p>
         <For each={item.issues}>{(issue) => <p>{referenceMessage(issue, locale() === 'id')}</p>}</For>

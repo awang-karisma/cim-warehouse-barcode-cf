@@ -41,12 +41,6 @@ declare module "virtual:file-routes" {
       $$route: FileRouteEagerRef<Pick<typeof import("./src/routes/[...404]"), Extract<"route", keyof typeof import("./src/routes/[...404]")>>>;
     },
     {
-      path: "/admin/rbac-template";
-      page: true;
-      $component: FileRouteLazyRef<Pick<typeof import("./src/routes/admin/rbac-template"), Extract<"default", keyof typeof import("./src/routes/admin/rbac-template")>>>;
-      $$route?: undefined;
-    },
-    {
       path: "/admin/roles";
       page: true;
       $component: FileRouteLazyRef<Pick<typeof import("./src/routes/admin/roles"), Extract<"default", keyof typeof import("./src/routes/admin/roles")>>>;
@@ -154,14 +148,6 @@ declare module "virtual:file-routes" {
       id: "/admin/users";
       page: true;
       $component: FileRouteLazyRef<Pick<typeof import("./src/routes/admin/users"), Extract<"default", keyof typeof import("./src/routes/admin/users")>>>;
-      $$route?: undefined;
-      children?: undefined;
-    },
-    {
-      path: "/admin/rbac-template";
-      id: "/admin/rbac-template";
-      page: true;
-      $component: FileRouteLazyRef<Pick<typeof import("./src/routes/admin/rbac-template"), Extract<"default", keyof typeof import("./src/routes/admin/rbac-template")>>>;
       $$route?: undefined;
       children?: undefined;
     }

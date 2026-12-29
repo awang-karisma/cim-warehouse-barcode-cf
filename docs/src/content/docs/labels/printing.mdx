@@ -1,0 +1,87 @@
+---
+title: "Preview & print"
+description: "Set how many labels to print, skip used stickers, and print large jobs in batches at actual size."
+---
+
+import Screenshot from '../../../components/Screenshot.astro';
+
+Before you start, tick the rows you want in the [print queue](../queue/), and make sure the [preset](../design/) matches the labels loaded in the printer.
+
+## Check a preset with a Test Print
+
+A **Test Print** checks a preset against the labels loaded in the printer before you print real labels. It doesn't use the print queue: your queued items and job settings stay as they are.
+
+Choose **Test Print** on a preset in **Presets** (built-in presets included), or in **Label Designer** to test the design you are editing, even before you save it. You need **Create** or **Update** permission for **Page Designs**, under **Barcode Printer** in Role Management. If the design doesn't fit its paper, **Test Print** is unavailable until you fix the paper size, label size, columns, gaps or margins.
+
+1. Choose the kind of test:
+   - **Layout Test** fills every label with your layout, using sample text and a sample barcode. Use it to check that the text is readable and the barcode scans.
+   - **Alignment Test** prints only small marks on the four corners of every label. Use it to check that the labels land on the stickers.
+2. Enter how many **Sheets** to print, or **Rows** for a label roll, from 1 to 10.
+3. Choose **Print in browser**. In the browser's print window, set the scale to **Actual size (100%)**, turn off headers and footers, and set the margins to none. For a label roll you can choose **Print with local Helper** instead.
+4. Compare the print with your labels. If the marks or labels are off, adjust the margins, gaps or label size in **Label Designer**, then test again.
+
+A Test Print always starts at the first label of a new sheet or row: **Skip Used Slots on Sheet** doesn't apply.
+
+**Tip:** print on plain paper first, then hold it against a sticker sheet up to the light. You won't waste a sheet of stickers.
+
+<Screenshot
+  id="barcode-test-print-dialog"
+  alt="Test Print dialog for Tom & Jerry No. 108: Layout Test and Alignment Test with Alignment Test selected, Sheets set to 1, and Print in browser."
+  caption="Choose the kind of test and how many sheets to print."
+/>
+
+## Set the number of labels and where to start
+
+In **Label Designer**, open **Print setup**:
+
+- **Labels per item:** choose **By Qty (N)** to print each row's quantity, or **Single (1x)** to print one label per ticked row.
+- **Skip Used Slots on Sheet:** if your sticker sheet is partly used, enter how many stickers are already gone (up to 50). Printing starts after them. Enter 0 for a new sheet.
+
+<Screenshot
+  id="barcode-print-setup"
+  alt="Print setup opened in Label Designer: Labels per item set to By Qty (N), and Skip Used Slots on Sheet set to 0."
+  caption="Print setup in Label Designer."
+/>
+
+Then choose **Use for this job** so the print job uses these settings.
+
+On the **Print Queue** tab, **Print Plan** shows the total number of labels and a map of the first sheet. Open **Print Preview** to check the actual codes and text.
+
+<Screenshot
+  id="barcode-print-plan"
+  alt="Print Plan: preset Tom & Jerry No. 108, 38 × 19 mm, 5 selected rows, 37 total labels, a map of the first sheet with skipped, queued and free slots, and Open Print Preview."
+  caption="Print Plan counts the labels and maps the first sheet."
+/>
+
+## Test a roll with the local Helper
+
+1. In **Label Designer → Media**, set **Paper** to **Roll**. Match the stock width, one row's height, label dimensions, columns and margins to the loaded roll. The Helper path uses 203 dpi. Check the printer's resolution before printing.
+2. Set **Media tracking** to **Continuous** for unbroken stock, **Web gap** for separated labels on a liner, or **Black mark** for a roll with registration marks. The gap measurements in the layout do not select the sensor. If the printer skips labels, calibrate its media sensor using the printer's own instructions. The Helper does not calibrate it.
+3. Choose **Test Print**, then **Layout Test**, and set **Rows** to 3. Choose **Print with local Helper**, check the printer name, and print once.
+4. Check all three rows for clipping, skipped labels or a growing offset, and scan the sample barcode on each. Stop if alignment drifts. Check the media mode and row height before changing margins. If delivery was interrupted, inspect the roll before retrying.
+
+<Screenshot
+  id="barcode-test-print-roll"
+  alt="Test Print dialog for Continuous Thermal 50x30mm: Layout Test selected, Rows set to 3, with Print in browser and Print with local Helper."
+  caption="For a label roll, a Test Print can go through the local Helper."
+/>
+
+## Print a large job in batches
+
+Each batch can hold up to **500 label positions**, including empty and skipped ones. For example, a sheet with 4 columns and 10 rows has 40 positions, so one batch holds up to 12 sheets (480 positions).
+
+Set **First sheet** and **Last sheet** to choose which sheets to print. After printing a batch, choose **Next batch** to move to the next one.
+
+<Screenshot
+  id="barcode-print-batches"
+  alt="Print Preview toolbar: First sheet and Last sheet both 1, the Previous batch and Next batch buttons, 37 labels on 1 sheet in this range, and Print Labels (37)."
+  caption="Choose the sheets for this batch. After printing it, choose Next batch."
+/>
+
+## Check the first sheet of a real job
+
+After the preset passes a Test Print, check the first sheet with your real items before printing the rest.
+
+1. Set the range to the first sheet only and choose **Print Labels**.
+2. In the browser's print window, choose the right printer and paper size. Set the scale to **Actual size (100%)**, turn off headers and footers, and set the margins to none.
+3. Check that the first and last labels line up with the stickers, and scan one printed barcode. If both are fine, print the rest. Start from the next sheet so you don't print the first sheet twice.

@@ -119,4 +119,16 @@ describe('parseStockImport (streamed NDJSON)', () => {
       parseStockImport(chunkedStream([encoder.encode(`${meta}\n\n${r1}\n`)])),
     ).rejects.toMatchObject({ status: 422 });
   });
+
+  it('accepts an optional company name from the native report heading', async () => {
+    const encoder = new TextEncoder();
+    const meta = JSON.stringify({ warehouse_name: 'A', snapshot_at: '2026-12-23T00:00:00Z', source_filename: 'stock.xlsx', company_name: '  PT Contoh  ' });
+    const row = JSON.stringify({ item_code: 'SKU-1', item_name: 'Barang', unit: 'PCS', expected_qty: '1' });
+    const res = await parseStockImport(chunkedStream([encoder.encode(`${meta}\n${row}\n`)]));
+    expect(res.metadata).toEqual({ warehouse_name: 'A', snapshot_at: '2026-12-23T00:00:00Z', source_filename: 'stock.xlsx', company_name: 'PT Contoh' });
+    const blank = JSON.stringify({ warehouse_name: 'A', snapshot_at: '2026-12-23T00:00:00Z', source_filename: 'stock.xlsx', company_name: ' ' });
+    expect((await parseStockImport(chunkedStream([encoder.encode(`${blank}\n${row}\n`)]))).metadata).not.toHaveProperty('company_name');
+    const extra = JSON.stringify({ warehouse_name: 'A', snapshot_at: '2026-12-23T00:00:00Z', source_filename: 'stock.xlsx', other: 'x' });
+    await expect(parseStockImport(chunkedStream([encoder.encode(`${extra}\n${row}\n`)]))).rejects.toThrow(/unexpected fields/);
+  });
 });

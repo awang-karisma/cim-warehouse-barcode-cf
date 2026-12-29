@@ -5,15 +5,18 @@ import {
   isValidPermission,
   SYSTEM_ROLES,
 } from '../domain';
-import type { AuthUser, RoleRecord, UserRecord } from '../types';
+import type { AuthUser, RoleRecord, UserRecord, WarehouseErrorDetail } from '../types';
 import { parseSuperadminEmails } from './google-auth';
 import { toUtcRfc3339 } from './time';
 
 export class DomainError extends Error {
   readonly status: number;
-  constructor(status: number, message: string) {
+  /** Actionable problems, such as uploaded rows, returned to the caller with the message. */
+  readonly details?: WarehouseErrorDetail[];
+  constructor(status: number, message: string, details?: WarehouseErrorDetail[]) {
     super(message);
     this.status = status;
+    this.details = details;
   }
 }
 

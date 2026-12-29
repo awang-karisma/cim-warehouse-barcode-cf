@@ -38,7 +38,7 @@ sidebar and pending-approval page (hover the version), and in `/health`.
 cp .env.example .env      # fill in GOOGLE_CLIENT_ID, JWT_SECRET (>= 32 bytes), SUPERADMIN_EMAILS
 docker login ghcr.io      # only if the package is private: a PAT with read:packages
 docker compose pull && docker compose up -d
-curl http://localhost:8787/health   # {"status":"ok","version":"…","commit":"…","buildDate":"…"}
+curl http://localhost:8787/health   # {"status":"ok","version":"…","commit":"…","buildDate":"…","mode":"…"}
 ```
 
 Pick the image with `WAREHOUSE_IMAGE` in `.env`. Pin a version (`:1.4.0`)
@@ -49,6 +49,11 @@ To build from this checkout instead:
 ```sh
 docker compose -f compose.yaml -f compose.build.yaml up -d --build
 ```
+
+The docs screenshots are committed in `docs/src/assets/screenshots/`, so a
+local build ships them too. If `prebuilt-docs/` holds built docs (for example
+the `docs` artifact of a CI run), the Dockerfile uses that folder instead of
+building the docs.
 
 ## Put HTTPS in front (required)
 

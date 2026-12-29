@@ -2,7 +2,7 @@ import readXlsxFile, { InvalidInputError, readSheet, SheetNotFoundError } from '
 
 export type ExcelDestination = 'opname' | 'barcode';
 export type ExcelField = 'item_code' | 'item_name' | 'unit' | 'expected_qty' | 'quantity';
-export type ExcelMapping = Partial<Record<ExcelField, number>>;
+export type ExcelMapping = Partial<Record<ExcelField, number>> & { combinedUnit?: boolean };
 export type ExcelCell = string | number | boolean | Date | { raw: string } | null | undefined;
 export interface ExcelSheet {
   name: string;
@@ -129,6 +129,14 @@ export function discoverColumns(sheet: ExcelSheet, headerRow: number, destinatio
   fields.forEach((field, i) => {
     if (matches[i].length === 1 && matches.filter((list) => list.some((match) => match.column === matches[i][0].column)).length === 1) suggestions[field.id] = matches[i][0].column;
   });
+  if (destination === 'opname') {
+    const combined = columns.filter(({ heading }) => normalize(heading) === 'multi unit');
+    if (combined.length === 1) {
+      suggestions.expected_qty = combined[0].column;
+      suggestions.combinedUnit = true;
+      delete suggestions.unit;
+    }
+  }
   return { columns, suggestions };
 }
 
@@ -150,6 +158,7 @@ export function* mappedRows(sheet: ExcelSheet, headerRow: number, mapping: Excel
   const available = new Set(columns.map(({ column }) => column));
   const seen = new Set<number>();
   for (const field of excelFields[destination]) {
+    if (destination === 'opname' && mapping.combinedUnit && field.id === 'unit') continue;
     const column = mapping[field.id];
     if (column === undefined) {
       if (field.required) throw new Error(`Missing mapping for ${field.id}`);

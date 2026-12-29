@@ -13,12 +13,10 @@ colors:
   sidebar-tray: "hsl(0 0% 98%)"
   sidebar-text: "hsl(240 5.3% 26.1%)"
   sidebar-rule: "hsl(220 13% 91%)"
-  focus-blue: "hsl(217.2 91.2% 59.8%)"
-  status-complete: "#10b981"
-  status-processing: "#f59e0b"
-  status-pending: "#a855f7"
-  status-cancelled: "#ef4444"
-  status-incomplete: "#eab308"
+  sidebar-focus-blue: "hsl(217.2 91.2% 59.8%)"
+  status-success: "#10b981"
+  status-warning: "#f59e0b"
+  status-error: "#ef4444"
 typography:
   display:
     fontFamily: "Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif"
@@ -103,11 +101,11 @@ components:
     rounded: "{rounded.lg}"
     padding: "24px"
   metric-chip:
-    backgroundColor: "{colors.muted-zinc}"
+    backgroundColor: "hsl(240 4.8% 95.9% / 0.5)"
     textColor: "{colors.ink-foreground}"
     typography: "{typography.label}"
     rounded: "{rounded.md}"
-    padding: "2px 8px"
+    padding: "4px 10px"
 ---
 
 # Design System: Warehouse Barcode
@@ -120,11 +118,11 @@ Spacing: xs 4px, sm 8px, md 16px, lg 24px, sheet-pad 10mm
 Radius: sm 4px, md 6px, lg 8px, xl 12px, full 9999px
 North Star: "The Dispatch Manifest"
 Rules:
-- The Monochrome Chrome Rule. Never introduce decorative brand hues or marketing gradients into workspace chrome; color enters the screen only for semantic status (`selesai`, `proses`, `pending`, `batal`, `belum-selesai`) or user-authored label content.
+- The Monochrome Chrome Rule. Never introduce decorative brand hues or marketing gradients into workspace chrome; color enters the screen only for semantic status (the `success`, `warning` and `error` Badge variants in `src/components/ui/badge.tsx`, destructive actions, fit and validation errors) or user-authored label content.
 - The Tabular Numerals Rule. Every dynamic count, stock quantity, variance, millimeter measurement, and stepper input must use `font-variant-numeric: tabular-nums` so columns never jitter as counts update.
 - The Flat-By-Default Rule. Rest-state cards, tables, and metric strips rely on `1px` borders; shadows appear only on active tab pills, floating dialogs/menus, and on-screen paper previews.
 Elevation:
-- Subtle Card Lift: 0 1px 2px 0 rgba(0, 0, 0, 0.05)
+- Subtle Card Lift: 0 1px 3px 0 rgb(0 0 0 / 0.1), 0 1px 2px -1px rgb(0 0 0 / 0.1)
 - Active Segment Pill: 0 1px 3px 0 rgba(0, 0, 0, 0.1), 0 1px 2px -1px rgba(0, 0, 0, 0.1)
 - Paper Sheet Preview: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -2px rgba(0, 0, 0, 0.1)
 - Modal Overlay: 0 10px 15px -3px rgba(0, 0, 0, 0.1), 0 4px 6px -4px rgba(0, 0, 0, 0.1)

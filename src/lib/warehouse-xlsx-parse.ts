@@ -21,6 +21,14 @@ export interface MappedStockRow {
   expected_qty: string;
 }
 
+export function splitStockQuantity(value: string): { quantity: string; unit: string } {
+  const pair = /^(\S+)\s+(\S+)$/.exec(value.trim());
+  if (!pair || codePointLength(pair[2]) > 7 || !/\p{L}/u.test(pair[2])) {
+    throw new Error('Enter one quantity and unit, e.g. 3 PCS (unit up to 7 characters)');
+  }
+  return { quantity: formatStockQuantity(parseStockQuantity(pair[1])), unit: pair[2] };
+}
+
 export function* stockExcelRows(sheet: ExcelSheet, headerRow: number, mapping: ExcelMapping): Generator<{ row: number; value: MappedStockRow }> {
   const seen = new Map<string, number>();
   let count = 0;
@@ -46,10 +54,16 @@ export function* stockExcelRows(sheet: ExcelSheet, headerRow: number, mapping: E
     if (firstRow !== undefined) fail('item_code', `Duplicate code (first appears on row ${firstRow})`, firstRow);
     seen.set(key, row);
     const name = read('item_name', 240);
-    const unit = read('unit', 7);
+    let unit = mapping.combinedUnit ? '' : read('unit', 7);
     const rawQuantity = read('expected_qty');
     let expected: string;
-    try { expected = formatStockQuantity(parseStockQuantity(rawQuantity)); }
+    try {
+      if (mapping.combinedUnit) {
+        const pair = splitStockQuantity(rawQuantity);
+        unit = pair.unit;
+        expected = pair.quantity;
+      } else expected = formatStockQuantity(parseStockQuantity(rawQuantity));
+    }
     catch (error) { fail('expected_qty', error instanceof Error ? error.message : 'Invalid quantity'); }
     count++;
     yield { row, value: { item_code: code, item_name: name, unit, expected_qty: expected! } };

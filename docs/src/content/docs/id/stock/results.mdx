@@ -1,0 +1,181 @@
+---
+title: "Pelacakan dan ekspor"
+description: "Catat pelacakan, pengeluaran dan penerimaan tertunda, verifikasi sesi, lalu unduh berkas yang sesuai."
+---
+
+import Screenshot from '../../../../components/Screenshot.astro';
+
+Setelah [menghitung](../counting/), buka **Lacak & Distribusi**. Pilih barang, lalu pilih cara pelacakannya.
+
+| Pelacakan | Yang perlu diisi |
+| --- | --- |
+| Tidak ada | Tidak ada. Gunakan hanya untuk barang yang memang tidak memerlukan nomor lot atau seri di Accurate. |
+| LOT | Nomor lot yang unik dan jumlahnya untuk setiap lot. Total semua lot harus sama dengan jumlah fisik. |
+| Serial | Satu nomor seri unik untuk setiap unit yang dihitung. |
+
+Pilih **Simpan identitas** untuk menyimpan nomor lot atau seri. Jika tidak semua unit dapat diidentifikasi, catat hanya yang diamati. Jumlah dapat diverifikasi meskipun pelacakan belum lengkap. Catat tanggal kedaluwarsa secara terpisah jika diketahui; jangan mengarang tanggal.
+
+<Screenshot
+  id="opname-tracking-identifiers"
+  alt="Panel Klasifikasi Pelacakan & Identitas untuk barang LOT: dua nomor lot dengan jumlah dan tanggal kedaluwarsa, kolom untuk menambah lot, dan Simpan identitas."
+  caption="Catat setiap nomor lot atau seri beserta jumlahnya, lalu pilih Simpan identitas."
+/>
+
+## Catat Pengeluaran dan Penerimaan Tertunda
+
+Catat setiap transaksi nyata yang belum dibukukan di Accurate pada panel **Pengiriman Tertunda**, lalu pilih **Jenis**-nya:
+
+- **Pengeluaran**: barang yang sudah keluar dengan Surat Jalan. Pengeluaran dapat dicatat untuk semua barang, termasuk sebelum dihitung. Isi referensi surat jalan, penerima, dan jumlah. Jika barang keluar setelah dihitung, koreksi Jumlah Fisik terlebih dahulu agar barang tidak dihitung dua kali.
+- **Penerimaan**: barang yang sudah tiba secara fisik tetapi belum dibukukan sebagai barang masuk. Isi referensi, pengirim, tanggal kedatangan, dan jumlah positif; barang menampilkan pengaruh negatifnya pada hasil. Penerimaan tidak boleh melebihi Jumlah Fisik dan tidak dapat menggantikan hitungan yang belum ada.
+
+Catatan, Nomor Lot atau Seri, serta tanggal kedaluwarsa bersifat opsional untuk keduanya. Pergerakan bukan entri penyeimbang: bukukan di Accurate setelah Stok Opname diproses. Jumlah Fisik yang dihitung tetap tidak berubah.
+
+<Screenshot
+  id="opname-pending-dispatches"
+  alt="Panel Pengiriman Tertunda dengan satu Surat Jalan (referensi, label Pengeluaran, penerima, lot dan jumlah) serta kolom jenis, referensi surat jalan, penerima, jumlah dikirim, lot atau seri, tanggal kedaluwarsa dan catatan."
+  caption="Setiap Pengeluaran Tertunda mencatat satu Surat Jalan. Pilih Simpan pengeluaran setelah selesai."
+/>
+
+Usulan Jumlah Rekonsiliasi adalah Jumlah Fisik ditambah Pengeluaran Tertunda dikurangi Penerimaan Tertunda, lalu dibandingkan dengan Snapshot. Barang terpilih menampilkan selisih fisik dan sisa selisih:
+
+| Snapshot | Fisik | Penerimaan | Pengeluaran | Rekonsiliasi | Sisa selisih |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 10 | 13 | 3 | 0 | 10 | 0 |
+| 10 | 13 | 2 | 0 | 11 | +1 |
+| 10 | 8 | 0 | 2 | 10 | 0 |
+| 10 | 8 | 0 | 1 | 9 | −1 |
+
+Sisa selisih hanya memblokir **Impor Accurate**; verifikasi dan unduhan lain tetap tersedia. Verifikasi menerima pergerakan sebagai bagian dari sesi, dan pergerakan tetap melekat pada barang selama pengajuan, verifikasi, dan pengembalian ke penghitungan.
+
+Untuk barang yang dilacak, unit keluar ditambahkan ke hasil dan unit masuk dikurangi dari Lot atau nomor seri yang dihitung. Jika semua unit yang dihitung berasal dari satu Lot, penerimaan otomatis diambil dari Lot tersebut. Jika Referensi Pelacakan yang cocok hanya menjelaskan unit yang belum tercatat dengan satu cara, barang menampilkan saran: misalnya, dengan referensi A × 6 dan B × 4, hitungan A × 6 dan B × 2, serta pengeluaran 2, sarannya B × 2. Pilih **Catat unit yang disarankan** untuk mencatatnya pada pergerakan; tidak ada yang berubah sebelum Anda memilihnya. Jika referensi memungkinkan lebih dari satu jawaban, catat sendiri Lot atau nomor serinya. Hasil Sebelumnya tidak pernah dipakai sebagai bukti. Impor Accurate diblokir jika alokasi nomor yang diperlukan belum lengkap; gunakan [Referensi Pelacakan](../sessions/#ekspor-stok-dan-referensi-pelacakan-dari-accurate-online) untuk memeriksanya. Jangan gunakan tanda hubung sebagai nomor pengganti atau menetapkan barang yang dilacak menjadi Tidak ada hanya agar bisa diekspor.
+
+## Ajukan, verifikasi, dan ekspor
+
+1. Gunakan filter **Perlu Ditinjau** untuk memeriksa kekurangan, kelebihan, surat jalan, jumlah yang belum dihitung, dan pelacakan yang bermasalah. Jumlah fisik setiap barang harus selesai untuk verifikasi, kecuali seluruh jumlah acuan tercakup oleh surat jalan terkonfirmasi.
+
+   <Screenshot
+     id="opname-needs-review"
+     alt="Alokasi Pelacakan & Distribusi dengan filter Perlu Ditinjau: barang yang perlu ditinjau di kiri; jumlah, pelacakan dan Pengiriman Tertunda barang terpilih di kanan."
+     caption="Perlu Ditinjau menampilkan barang yang perlu diperiksa sebelum pengajuan atau verifikasi."
+   />
+
+2. Pilih **Ajukan untuk peninjauan** saat memegang Kunci Penghitungan dan memiliki izin **Impor & Hitung**. Pengajuan mengunci jumlah fisik, entri pelacakan, dan catatan pergerakan tertunda.
+3. Pemeriksa memilih **Verifikasi sesi** untuk menerima seluruh selisih yang telah ditinjau. Kekurangan dan kelebihan yang sah tetap terlihat. Kontributor memerlukan **Setujui Sendiri** untuk memverifikasi pekerjaannya sendiri; jika tidak, pemeriksa lain harus memverifikasi.
+4. Pilih **Kembalikan untuk koreksi** untuk melepas kunci kepada operator lain, atau **Kembalikan dan edit** jika memiliki **Impor & Hitung** dan ingin mengambil kunci yang dilepas. Mengedit sesi Terverifikasi membatalkan verifikasi sebelumnya.
+
+   <Screenshot
+     id="opname-review-actions"
+     alt="Tindakan untuk sesi yang telah diajukan: Kembali ke Penghitungan, Kembalikan untuk koreksi, Kembalikan dan edit, serta Verifikasi sesi."
+     caption="Pemeriksa memverifikasi sesi yang telah diajukan atau mengembalikannya untuk koreksi."
+   />
+
+5. Sesi terverifikasi yang siap diekspor menyediakan **Impor Accurate** dalam format asli Accurate. Sesi terverifikasi dengan pelacakan belum lengkap tetap menyediakan **Laporan Rekonsiliasi**, tetapi bukan impor asli. Keduanya memerlukan izin **Ekspor** dan memakai revisi terverifikasi yang tepat.
+
+   <Screenshot
+     id="opname-export-actions"
+     alt="Pilihan ekspor sesi Terverifikasi dengan pelacakan belum lengkap: Ganti dari Formulir, Unduh Formulir Stok Opname, Unduh Impor Accurate yang tidak tersedia, dan Unduh Laporan Rekonsiliasi yang tersedia."
+     caption="Jika pelacakan belum lengkap, hanya Laporan Rekonsiliasi dan Formulir Stok Opname yang dapat diunduh."
+   />
+
+6. Pada **Hasil Stok Opname**, pilih perintah yang sesuai, lalu pilih **Ambil → Impor dari Excel**. Unggah **Impor Accurate**, cocokkan pratinjau dengan jumlah dan nomor yang telah diverifikasi, lalu simpan Hasil.
+
+   <Screenshot
+     id="accurate-stock-opname-result-import"
+     alt="Formulir Hasil Stok Opname baru di Accurate Online: OPO.00001 terpilih pada Perintah Opname dan menu Ambil terbuka dengan Impor dari Excel di atas tabel Rincian Barang yang masih kosong."
+     caption="Pilih perintah pada Perintah Opname, lalu Ambil → Impor dari Excel."
+   />
+
+   <Screenshot
+     id="accurate-stock-opname-result-imported"
+     alt="Formulir Hasil Stok Opname setelah impor, belum disimpan: 14 Barang pada Rincian Barang dengan Kode, Nama Barang, Kuantitas dan Satuan."
+     caption="Baris hasil impor sebelum disimpan. Cocokkan dengan sesi yang telah diverifikasi."
+   />
+
+   Tinjau selisih pada **Perintah Stok Opname** sebelum memilih **Proses Opname**. Periksa saldo gudang dan saldo per nomor, termasuk tanggal kedaluwarsa lot baru. Catat pengiriman tertunda hanya setelah proses selesai.
+
+   <Screenshot
+     id="accurate-stock-opname-order-differences"
+     alt="Perintah Stok Opname OPO.00001 berstatus Dalam Penghitungan pada tab Rincian Barang: Hasil Hitung Stok Opname untuk 20 Barang dengan Kuantitas (Sistem) dan Kuantitas (Hitung) per barang; barang yang belum dihitung bertanda hubung."
+     caption="Tab Rincian Barang pada perintah membandingkan kuantitas sistem dengan kuantitas hitung."
+   />
+
+   <Screenshot
+     id="accurate-stock-opname-order-process"
+     alt="Perintah Stok Opname OPO.00001 berstatus Dalam Penghitungan dengan tombol Proses Opname di kanan atas formulir; nama pada Dikerjakan oleh disamarkan."
+     caption="Proses Opname tersedia pada perintah setelah Hasil-nya disimpan."
+   />
+
+   <Screenshot
+     id="accurate-stock-opname-order-processed"
+     alt="Perintah Stok Opname OPO.00002 yang telah diproses, berstatus Selesai, pada tab Informasi Proses Stok Opname: Nomor Penyesuaian IA.2026.12.00002, Tanggal Penyesuaian dan jumlah barang, serta Hasil OPR.00002 pada Riwayat Hasil Stok Opname."
+     caption="Setelah Proses Opname, perintah berstatus Selesai dan mencantumkan Penyesuaian Persediaan yang dibuat."
+   />
+
+Unduhan berkas tidak membuktikan bahwa Accurate telah mengimpor atau memprosesnya. Mengembalikan sesi setelah mengunduh Impor Accurate menampilkan peringatan tambahan; rekonsiliasi hasil yang sudah diproses di Accurate sebelum mengimpor pengganti.
+
+Gunakan **Laporan Rekonsiliasi** untuk membandingkan tanggal kedaluwarsa yang dicatat dengan Referensi Pelacakan. Periksa tanggal yang tidak tersedia atau berbeda. **Impor Accurate** tidak memiliki kolom tanggal kedaluwarsa dan tidak memperbarui tanggal di Accurate. Selisih perlu diperiksa, bukan langsung dijadikan alasan untuk mengubah tanggal. Laporan juga memuat jumlah, selisih, asal data pelacakan, bukti pengiriman, dan hambatan ekspor.
+
+Untuk barang Serial, aplikasi hanya mengizinkan ekspor asli jika jumlahnya positif dan daftar nomor seri tidak berubah menurut Referensi Pelacakan yang cocok. Gunakan laporan untuk memeriksa perubahan atau bukti yang kurang. Jangan mengganti nomor seri saat mengunduh.
+
+## Formulir Stok Opname dan Penggantian Sesi
+
+Setelah verifikasi, **Unduh Formulir Stok Opname** membuat berkas yang mudah dibaca dan diproses oleh staf gudang. Berkas ini memiliki satu baris per barang dengan `Kuantitas` dari Snapshot, `Fisik`, status, Lot atau nomor seri, Tanggal Kedaluwarsa, keterangan pergerakan singkat, dan catatan operator. Formulir tetap tersedia meski **Impor Accurate** terhalang oleh selisih yang belum diselesaikan. Mengunduhnya memerlukan izin **Ekspor**, dan setiap unduhan dicatat di riwayat berkas yang dibuat. Judulnya berisi nama perusahaan dari laporan Snapshot asli Accurate, atau nama gudang jika Snapshot diimpor dengan pemetaan kolom, diikuti tanggal sesi.
+
+- Jika pergerakan tertunda menjelaskan seluruh selisih, `Fisik` berisi kuantitas Snapshot dan statusnya `SESUAI`. Dengan Snapshot 10, hitungan fisik 13, dan Penerimaan Tertunda 3, `Fisik` bernilai 10 dan Lot yang dihitung `A (13)` ditulis `A (10)`.
+- Jika selisih hanya sebagian terjelaskan, `Fisik` tetap berisi hitungan fisik, statusnya `TIDAK SESUAI`, dan `Keterangan` diakhiri sisa selisih, misalnya `Selisih +1 PCS`. Hitungan yang belum ada membuat `Fisik` dan status kosong.
+- `Keterangan` berisi satu baris per pergerakan, misalnya `3 dari PT. A` atau `2 dikirim ke Puskesmas A`, lalu masalah pelacakan bila ada. Catatan operator ada di `Catatan`.
+- Lot ditulis `lot1 (2);lot2 (3)` dengan satu posisi `Expired Date` per Lot, misalnya `2027-01-31 (2);- (3)`. Tanda hubung di sini berarti tanggal tidak diketahui. Nomor seri ditulis tanpa jumlah.
+- Jika impor Hasil Sebelumnya menyertakan daftar `Merek Barang`, formulir menambahkan lembar `Merek Barang` yang terkunci dan mengisi `Merk Barang` berdasarkan kode barang; jika tidak, merek dibiarkan kosong.
+
+Impor opsional **Hasil Sebelumnya** di Pelacakan & Distribusi membaca Formulir Stok Opname atau berkas Accurate sebelumnya dan hanya menyarankan Lot, Nomor Seri, serta Tanggal Kedaluwarsa yang cocok berdasarkan `Kode Barang`. Kuantitas sebelumnya tidak diimpor dan tidak dianggap sebagai stok saat ini. Pada berkas Accurate, Anda juga dapat memetakan `No. Seri/Produksi Aktif` dan `Merupakan No. Produksi`: baris yang ditandai tanpa pelacakan tidak memberi saran, dan penanda ini tidak pernah mengubah Jenis Pelacakan barang di sesi ini. Pratinjau menampilkan semua masalah pada setiap baris, dan merek yang bertentangan hanya membuat mereknya kosong.
+
+Jika staf memperbaiki hasil terverifikasi di Excel, operator dengan izin **Ganti Hasil Sesi** dapat menjadikan formulir yang diedit sebagai hasil akhir tanpa mengembalikan sesi ke penghitungan. Izin ini terpisah dari **Ekspor** dan tidak diberikan otomatis ke peran mana pun.
+
+1. Unduh Formulir Stok Opname untuk revisi terverifikasi saat ini dan edit di Excel. Hanya `Fisik`, `Sesuai/Tidak Sesuai`, `Expired Date`, `No. Lot`, `Keterangan`, dan `Catatan` yang dapat diubah. Tandai setiap baris `SESUAI`: itulah persetujuan Anda atas baris tersebut, meskipun `Fisik` berbeda dari `Kuantitas`. Nama berkas boleh diganti dan baris boleh diurutkan ulang.
+
+   **Mengoreksi Lot:** Total kuantitas di `No. Lot` harus sama dengan `Fisik`. Urutkan tanggal sesuai urutan Lot. Misalnya, jika Anda menemukan satu unit tambahan dari Lot A, ubah jumlah di ketiga sel berikut:
+
+   | Sel | Sebelum | Sesudah |
+   | --- | --- | --- |
+   | `Fisik` | 49 | 50 |
+   | `No. Lot` | `A (31);B (18)` | `A (32);B (18)` |
+   | `Expired Date` | `2027-08-14 (31);2029-04-08 (18)` | `2027-08-14 (32);2029-04-08 (18)` |
+
+   Anda juga boleh menulis tanggal tanpa jumlah (`2027-08-14;2029-04-08`). Gunakan `-` untuk tanggal yang tidak diketahui, bukan untuk nomor Lot. Jika semua tanggal tidak diketahui, kosongkan `Expired Date`.
+
+2. Pilih **Ganti dari Formulir** lalu pilih berkas yang diedit. Aplikasi memeriksa identitas formulir yang ditandatangani, data stok asal, setiap baris, dan apakah hasilnya dapat ditulis ke Impor Accurate. Jika ada yang salah, aplikasi menampilkan setiap masalah beserta baris Excel dan `Kode Barang`-nya, dan tidak mengubah apa pun. Perbaiki formulir lalu unggah lagi.
+
+   <Screenshot
+     id="opname-replacement-invalid"
+     alt="Formulir ditolak karena jumlah di samping tanggal kedaluwarsa LFN485 tidak sesuai dengan jumlah Lot."
+     caption="Cari baris berdasarkan kode barang. Perbaiki jumlah di samping tanggal atau hapus jumlahnya saja dan pertahankan tanggalnya."
+   />
+
+3. Tinjau dialognya: dialog menampilkan kuantitas akhir, status, nomor Lot atau Seri, dan catatan sebelum dan sesudah untuk setiap barang yang berubah, memperingatkan bahwa seluruh hasil diganti dan tidak dapat membatalkan impor yang sudah diproses di Accurate, serta menyebutkan apakah **Impor Accurate** pernah diunduh untuk sesi ini. Penerimaan Tertunda dan Pengeluaran Tertunda tetap disimpan sebagai riwayat baca-saja dan tidak pernah diterapkan lagi.
+
+   <Screenshot
+     id="opname-replacement-preview"
+     alt="Pratinjau penggantian dengan baris sebelum dan sesudah, peringatan bahwa penggantian tidak dapat dibatalkan, serta kolom ID sesi."
+     caption="Periksa barang yang berubah sebelum mengetik ID sesi. Seluruh isi formulir menjadi hasil terverifikasi, termasuk baris yang tidak berubah."
+   />
+
+4. Ketik ID sesi lalu pilih **Ganti hasil**. Sesi mendapat revisi terverifikasi baru, semua formulir sebelumnya tidak berlaku lagi, dan `Fisik` yang diterima masuk ke **Impor Accurate** apa adanya. Misalnya, dengan Snapshot 10, hitungan fisik 13, dan Penerimaan Tertunda 2, menerima `13` sebagai `SESUAI` akan mengekspor 13, bukan 10 atau 11.
+
+Laporan Rekonsiliasi menandai barang yang diganti sebagai hasil penggantian, bukan sebagai hitungan fisik baru, dan **Riwayat Penggantian Sesi** menampilkan siapa yang mengganti revisi mana dan apa yang berubah. Formulir berikutnya mempertahankan `Fisik`, `SESUAI`, `Keterangan`, dan `Catatan` yang diterima. Setiap pengeditan biasa pada barang setelah sesi dikembalikan ke penghitungan mengakhiri hasil yang diterima, dan barang tersebut direkonsiliasi lagi dari hitungan dan pergerakannya.
+
+## Cetak label untuk barang yang dihitung
+
+Pilih **Kembali ke Penghitungan**. Lalu:
+
+- Centang barang yang diinginkan dan pilih **Cetak Terpilih**, atau
+- Jangan centang apa pun, lalu pilih **Cetak Barang** untuk mencetak semua barang di filter saat ini.
+
+Jika antrean cetak sudah berisi baris, atau ada barang tercentang yang sekarang tersembunyi oleh filter, aplikasi meminta Anda memeriksa daftarnya dulu. Pilih **Tambahkan ke antrean** untuk mempertahankan baris yang ada, atau **Ganti antrean** untuk menghapusnya.
+
+<Screenshot
+  id="opname-print-review"
+  alt="Dialog Tinjau barang untuk antrean cetak: antrean sudah berisi 5 baris, daftar barang yang akan dikirim, serta tombol Batal, Ganti antrean dan Tambahkan ke antrean."
+  caption="Aplikasi bertanya dulu sebelum menambahkan barang ke antrean cetak yang sudah berisi baris."
+/>
+
+Setiap barang mendapat **satu label**, bukan satu label per unit stok. Setelah itu aplikasi membuka pratinjau cetak. Tidak ada yang dicetak sampai Anda memilih untuk mencetak. Lihat [antrean cetak](../../labels/queue/) untuk mengubah jumlah label.

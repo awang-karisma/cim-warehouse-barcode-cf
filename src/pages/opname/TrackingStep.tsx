@@ -28,8 +28,11 @@ import {
   CardTitle,
 } from '~/components/ui/card';
 import { useI18n } from '~/i18n';
-import { getStockExportHistory } from '~/lib/stock-functions';
-import { formatStockQuantity, parseStockQuantity } from '~/lib/stock-quantity';
+import { getPreviousResults, getStockExportHistory } from '~/lib/stock-functions';
+import { unwrapWarehouseResult } from '~/lib/warehouse-result';
+import type { PreviousResults } from '~/lib/previous-results';
+import type { StockExportReadiness } from '~/lib/stock-export-readiness';
+import { formatStockQuantity, parseStockQuantity, stockCodeKey } from '~/lib/stock-quantity';
 import type {
   StockCountLine,
   StockCountSessionDetail,
@@ -46,6 +49,8 @@ export interface TrackingStepProps {
   session: StockCountSessionDetail | StockCountSessionHeader;
   lines: StockCountLine[];
   selectedLineId: number | null;
+  readiness?: StockExportReadiness;
+  onItemTarget: (el: HTMLElement) => void;
   onSelectLine: (id: number | null) => void;
   canWrite: boolean;
   canTakeOver: boolean;
@@ -68,7 +73,7 @@ export interface TrackingStepProps {
   ) => Promise<boolean>;
   onSavePendingIssues: (
     line: StockCountLine,
-    issues: Array<{ reference: string; quantity: string; recipient: string; notes?: string | null; expiration_date?: string | null; tracking_entries?: DraftEntry[] }>,
+    issues: Array<{ reference: string; quantity: string; recipient: string; direction?: 'receipt' | 'dispatch'; arrival_date?: string | null; notes?: string | null; expiration_date?: string | null; tracking_entries?: DraftEntry[] }>,
   ) => Promise<boolean>;
   onTakeover: () => Promise<void>;
   onSubmit: () => Promise<void>;
@@ -76,10 +81,18 @@ export interface TrackingStepProps {
   onReturn: (edit: boolean, reason?: string, exportAcknowledgement?: number) => Promise<boolean>;
   onBackToCounting: () => void;
   onValidationError: (message: string) => void;
+  onSaveNotes: (line: StockCountLine, notes: string) => Promise<void>;
 }
 
+// Shared field styling for Track & Dispatch so every input, select and textarea
+// carries the Subtle Rule border, the same focus ring and the same disabled look.
+const fieldClass = 'h-9 w-full rounded-md border border-input bg-background px-2.5 text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-60';
+const textareaClass = 'w-full rounded-md border border-input bg-background px-2.5 py-1.5 text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-60';
+const fieldLabelClass = 'flex flex-col gap-1 text-[11px] font-medium text-muted-foreground';
+const iconButtonClass = 'inline-flex size-8 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50';
+
 type DraftEntry = { identifier: string; quantity: string; expiration_date?: string | null };
-type DraftIssue = { reference: string; quantity: string; recipient: string; notes?: string | null; expiration_date?: string | null; tracking_entries?: DraftEntry[]; approved_by?: string | null; approved_at?: string | null };
+type DraftIssue = { reference: string; quantity: string; recipient: string; direction?: 'receipt' | 'dispatch'; arrival_date?: string | null; notes?: string | null; expiration_date?: string | null; tracking_entries?: DraftEntry[]; approved_by?: string | null; approved_at?: string | null };
 
 const LineTrackingEditor: Component<{
   line: StockCountLine;
@@ -100,11 +113,23 @@ const LineTrackingEditor: Component<{
   ) => Promise<boolean>;
   onSavePendingIssues: (
     line: StockCountLine,
-    issues: Array<{ reference: string; quantity: string; recipient: string; notes?: string | null; expiration_date?: string | null; tracking_entries?: DraftEntry[] }>,
+    issues: Array<{ reference: string; quantity: string; recipient: string; direction?: 'receipt' | 'dispatch'; arrival_date?: string | null; notes?: string | null; expiration_date?: string | null; tracking_entries?: DraftEntry[] }>,
   ) => Promise<boolean>;
+  onSaveNotes: (line: StockCountLine, notes: string) => Promise<void>;
   onValidationError: (message: string) => void;
 }> = (props) => {
   const { t } = useI18n();
+  const [suggestions, setSuggestions] = createSignal<PreviousResults['suggestions'][string]>();
+  const loadSuggestions = async () => {
+    const sessionId = props.session.id;
+    const code = stockCodeKey(props.line.item_code);
+    try {
+      const data = unwrapWarehouseResult(await getPreviousResults(sessionId));
+      if (props.session.id === sessionId && stockCodeKey(props.line.item_code) === code) setSuggestions(data?.suggestions[code] ?? []);
+    } catch (error) {
+      props.onValidationError(error instanceof Error ? error.message : t('excelImport.failed'));
+    }
+  };
 
   const [entryDrafts, setEntryDrafts] = createSignal<DraftEntry[]>([]);
   const [newEntryId, setNewEntryId] = createSignal('');
@@ -127,22 +152,26 @@ const LineTrackingEditor: Component<{
   const [newIssueRef, setNewIssueRef] = createSignal('');
   const [newIssueQty, setNewIssueQty] = createSignal('1');
   const [newIssueRecipient, setNewIssueRecipient] = createSignal('');
+  const [newIssueDirection, setNewIssueDirection] = createSignal<'receipt' | 'dispatch'>('dispatch');
+  const [newIssueArrivalDate, setNewIssueArrivalDate] = createSignal('');
   const [newIssueNotes, setNewIssueNotes] = createSignal('');
   const [newIssueIdentifier, setNewIssueIdentifier] = createSignal('');
   const [newIssueDate, setNewIssueDate] = createSignal('');
   const [editingIssue, setEditingIssue] = createSignal<number | null>(null);
   const [issuesDirty, setIssuesDirty] = createSignal(false);
   const [savingIssues, setSavingIssues] = createSignal(false);
+  const [notesDraft, setNotesDraft] = createSignal('');
 
   createEffect(
     () => [props.line, props.session.id, props.session.revision, props.session.status, props.session.is_lock_owner] as const,
     ([line, sessionId, revision, status, isLockOwner]) => {
       const sessionKey = `${sessionId}:${revision}:${status}:${isLockOwner ? 'owner' : 'readonly'}`;
       const contextChanged = draftSessionKey !== undefined && draftSessionKey !== sessionKey;
-      if (!contextChanged && line.id === draftLineId && (entriesDirty() || expirationDirty() || issuesDirty() || editingIssue() !== null || newIssueRef() || newIssueRecipient() || newIssueNotes() || newIssueIdentifier() || newIssueDate() || newIssueQty() !== '1')) return;
+      if (!contextChanged && line.id === draftLineId && (entriesDirty() || expirationDirty() || issuesDirty() || editingIssue() !== null || newIssueRef() || newIssueRecipient() || newIssueNotes() || newIssueIdentifier() || newIssueDate() || newIssueArrivalDate() || newIssueDirection() !== 'dispatch' || newIssueQty() !== '1')) return;
       draftSessionKey = sessionKey;
       draftLineId = line.id;
       originalCount = line.counted_qty;
+      setNotesDraft(line.item_notes ?? '');
       originalExpirations = (line.expiration_entries ?? []).map((entry) => ({ ...entry }));
       setExpirationText(originalExpirations.map((entry) => `${entry.expiration_date},${entry.quantity}`).join('\n'));
       setExpirationDirty(false);
@@ -158,6 +187,7 @@ const LineTrackingEditor: Component<{
       );
       setEntriesDirty(false);
       setNewEntryId('');
+      setSuggestions(undefined);
       setNewEntryQty('1');
       setNewEntryDate('');
 
@@ -165,6 +195,7 @@ const LineTrackingEditor: Component<{
         reference: e.reference,
         quantity: e.quantity,
         recipient: e.recipient ?? '', notes: e.notes, tracking_entries: e.tracking_entries, expiration_date: e.expiration_date,
+        direction: e.direction, arrival_date: e.arrival_date,
         approved_by: e.approved_by,
         approved_at: e.approved_at,
       }));
@@ -173,6 +204,7 @@ const LineTrackingEditor: Component<{
       setNewIssueRef('');
       setNewIssueQty('1');
       setEditingIssue(null); setNewIssueRecipient(''); setNewIssueNotes(''); setNewIssueIdentifier(''); setNewIssueDate('');
+      setNewIssueDirection('dispatch'); setNewIssueArrivalDate('');
     },
   );
 
@@ -310,8 +342,8 @@ const LineTrackingEditor: Component<{
   const addDraftIssue = () => {
     const ref = newIssueRef().trim();
     const rawQty = newIssueQty().trim();
-    if (!ref || !newIssueRecipient().trim()) {
-      props.onValidationError(t('localCount.pairFormat'));
+    if (!ref || !newIssueRecipient().trim() || (newIssueDirection() === 'receipt' && !newIssueArrivalDate())) {
+      props.onValidationError(newIssueDirection() === 'receipt' ? t('localCount.receiptFieldsRequired') : t('localCount.pairFormat'));
       return;
     }
     try {
@@ -320,7 +352,7 @@ const LineTrackingEditor: Component<{
         props.onValidationError(t('localCount.requestFailed'));
         return;
       }
-      const draft: DraftIssue = { reference: ref, quantity: formatStockQuantity(parsed), recipient: newIssueRecipient().trim(), notes: newIssueNotes().trim() || null, tracking_entries: newIssueIdentifier().trim() ? newIssueIdentifier().trim().split('\n').map((row) => { const parts = row.split(',').map((part) => part.trim()); if (parts.length < 2 || parts.length > 3 || !parts[0] || !parts[1]) throw new Error(t('localCount.pairFormat')); return { identifier: parts[0], quantity: parts[1], expiration_date: parts[2] || null }; }) : [], expiration_date: newIssueDate() || null };
+      const draft: DraftIssue = { reference: ref, quantity: formatStockQuantity(parsed), recipient: newIssueRecipient().trim(), direction: newIssueDirection(), arrival_date: newIssueDirection() === 'receipt' ? newIssueArrivalDate() : null, notes: newIssueNotes().trim() || null, tracking_entries: newIssueIdentifier().trim() ? newIssueIdentifier().trim().split('\n').map((row) => { const parts = row.split(',').map((part) => part.trim()); if (parts.length < 2 || parts.length > 3 || !parts[0] || !parts[1]) throw new Error(t('localCount.pairFormat')); return { identifier: parts[0], quantity: parts[1], expiration_date: parts[2] || null }; }) : [], expiration_date: newIssueDate() || null };
       const index = editingIssue();
       const next = index === null ? [...issueDrafts(), draft] : issueDrafts().map((issue, i) => i === index ? { ...issue, ...draft } : issue);
       setIssueDrafts(next);
@@ -328,6 +360,7 @@ const LineTrackingEditor: Component<{
       setNewIssueRef('');
       setNewIssueQty('1');
       setNewIssueRecipient(''); setNewIssueNotes(''); setNewIssueIdentifier(''); setNewIssueDate('');
+      setNewIssueDirection('dispatch'); setNewIssueArrivalDate('');
       setEditingIssue(null);
     } catch {
       props.onValidationError(t('localCount.requestFailed'));
@@ -339,6 +372,7 @@ const LineTrackingEditor: Component<{
     setEditingIssue(index);
     setNewIssueRef(issue.reference); setNewIssueQty(issue.quantity); setNewIssueRecipient(issue.recipient);
     setNewIssueNotes(issue.notes ?? ''); setNewIssueDate(issue.expiration_date ?? '');
+    setNewIssueDirection(issue.direction ?? 'dispatch'); setNewIssueArrivalDate(issue.arrival_date ?? '');
     setNewIssueIdentifier((issue.tracking_entries ?? []).map((entry) => [entry.identifier, entry.quantity, entry.expiration_date].filter(Boolean).join(',')).join('\n'));
   };
 
@@ -352,7 +386,7 @@ const LineTrackingEditor: Component<{
     if (savingIssues() || editingIssue() !== null) return;
     setSavingIssues(true);
     try {
-      const payload = issueDrafts().map(({ reference, quantity, recipient, notes, tracking_entries, expiration_date }) => ({ reference, quantity, recipient, notes, tracking_entries, expiration_date }));
+      const payload = issueDrafts().map(({ reference, quantity, recipient, direction, arrival_date, notes, tracking_entries, expiration_date }) => ({ reference, quantity, recipient, direction, arrival_date, notes, tracking_entries, expiration_date }));
       const ok = await props.onSavePendingIssues(props.line, payload);
       if (ok) {
         setIssuesDirty(false);
@@ -402,10 +436,23 @@ const LineTrackingEditor: Component<{
     }
   };
 
+  const resetIssueForm = () => {
+    setEditingIssue(null); setNewIssueRef(''); setNewIssueQty('1'); setNewIssueRecipient(''); setNewIssueNotes('');
+    setNewIssueIdentifier(''); setNewIssueDate(''); setNewIssueDirection('dispatch'); setNewIssueArrivalDate('');
+  };
+  const notesDirty = () => notesDraft() !== (props.line.item_notes ?? '');
+  const directionLabel = (direction?: 'receipt' | 'dispatch') =>
+    direction === 'receipt' ? t('localCount.pendingDirectionReceipt') : t('localCount.pendingDirectionDispatch');
+  const isTracked = () => props.line.tracking_type === 'lot' || props.line.tracking_type === 'serial';
+  const physicalDifference = () =>
+    props.line.counted_qty !== null && props.line.expected_qty !== null
+      ? formatStockQuantity(parseStockQuantity(props.line.counted_qty) - parseStockQuantity(props.line.expected_qty))
+      : '—';
+
   return (
     <div class="space-y-4">
       {/* Item Header + Reconciliation Strip */}
-      <div class="rounded-lg border bg-muted/20 p-3.5 space-y-3">
+      <div class="space-y-3 rounded-lg border border-border bg-muted/20 p-3.5">
         <div class="flex flex-wrap items-start justify-between gap-2">
           <div class="min-w-0 space-y-0.5">
             <div class="font-mono text-sm font-semibold text-foreground break-all">
@@ -419,48 +466,62 @@ const LineTrackingEditor: Component<{
         </div>
 
         <div class="grid grid-cols-3 gap-2 text-xs tabular-nums">
-          <div class="rounded-md border bg-background px-2.5 py-2">
-            <div class="text-[11px] text-muted-foreground">
+          <div class="rounded-md border border-border bg-background px-2.5 py-2">
+            <div class="text-[11px] leading-tight text-muted-foreground">
               {t('localCount.physical')}
             </div>
-            <div class="font-mono font-semibold text-foreground">
+            <div class="mt-0.5 font-mono font-semibold text-foreground">
               {readiness().physicalQty} {props.line.unit}
             </div>
           </div>
-          <div class="rounded-md border bg-background px-2.5 py-2">
-            <div class="text-[11px] text-muted-foreground">
+          <div class="rounded-md border border-border bg-background px-2.5 py-2">
+            <div class="text-[11px] leading-tight text-muted-foreground">
               {t('localCount.pending')}
             </div>
-            <div class="font-mono font-semibold text-foreground">
+            <div class="mt-0.5 font-mono font-semibold text-foreground">
               {readiness().pendingQty} {props.line.unit}
             </div>
           </div>
-          <div class="rounded-md border bg-background px-2.5 py-2">
-            <div class="text-[11px] text-muted-foreground">
+          <div class="rounded-md border border-border bg-background px-2.5 py-2">
+            <div class="text-[11px] leading-tight text-muted-foreground">
               {t('localCount.proposedReconciled')}
             </div>
-            <div class="font-mono font-semibold text-foreground">
+            <div class="mt-0.5 font-mono font-semibold text-foreground">
               {props.line.proposed_reconciled_qty ?? '—'} {props.line.unit}
             </div>
           </div>
         </div>
         <Show when={props.line.quantity_status}>
-          <p class="text-xs"><span>{t(`localCount.quantity_${props.line.quantity_status!}`)}</span> · {t('localCount.expected')}: {props.line.expected_qty ?? '—'} {props.line.unit} · {t('localCount.quantityVariance')}: {props.line.variance ?? '—'} {props.line.unit}</p>
+          <p class="text-xs tabular-nums text-muted-foreground">
+            <span class="font-medium text-foreground">{t(`localCount.quantity_${props.line.quantity_status!}`)}</span>
+            {' · '}{t('localCount.expected')}: {props.line.expected_qty ?? '—'} {props.line.unit}
+            {' · '}{t('localCount.physicalDifference')}: {physicalDifference()} {props.line.unit}
+            {' · '}{t('localCount.remainingVariance')}: {props.line.variance ?? '—'} {props.line.unit}
+          </p>
+        </Show>
+      </div>
+
+      {/* Item notes */}
+      <div class="space-y-1.5">
+        <label class="block text-xs font-medium text-foreground" for="opname-item-notes">{t('localCount.itemNotes')}</label>
+        <textarea id="opname-item-notes" class={['min-h-16', textareaClass]} value={notesDraft()} disabled={!canEditLine()} onInput={(event) => setNotesDraft(event.currentTarget.value)} />
+        <Show when={canEditLine()}>
+          <div class="flex justify-end">
+            <Button type="button" size="sm" variant={notesDirty() ? 'default' : 'outline'} class="h-8 gap-1.5 text-xs" onClick={() => void props.onSaveNotes(props.line, notesDraft())}>
+              <IconCheck class="size-3.5" />
+              <span>{t('localCount.saveNotes')}</span>
+            </Button>
+          </div>
         </Show>
       </div>
 
       {/* 1. Tracking Classification & Identifiers */}
-      <div class="rounded-lg border bg-card p-3.5 space-y-3">
+      <div id="opname-tracking-panel" class="space-y-3 rounded-lg border border-border bg-card p-3.5">
         <div class="flex flex-wrap items-center justify-between gap-2">
           <h4 class="text-xs font-semibold text-foreground">
             {t('localCount.trackingSectionTitle')}
           </h4>
-          <Show
-            when={
-              props.line.tracking_type === 'lot' ||
-              props.line.tracking_type === 'serial'
-            }
-          >
+          <Show when={isTracked()}>
             <Button
               type="button"
               variant="ghost"
@@ -475,7 +536,7 @@ const LineTrackingEditor: Component<{
           </Show>
         </div>
 
-        <div class="flex flex-wrap items-center gap-3">
+        <div class="grid gap-x-3 gap-y-2 sm:grid-cols-[auto_minmax(0,12rem)_1fr] sm:items-center">
           <label
             for="opname-tracking-type"
             class="text-xs font-medium text-muted-foreground"
@@ -485,7 +546,7 @@ const LineTrackingEditor: Component<{
           <select
             id="opname-tracking-type"
             disabled={!canEditLine() || entriesDirty() || expirationDirty() || savingEntries() || savingExpiration()}
-            class="h-9 w-48 rounded-md border border-input bg-background px-2.5 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
+            class={fieldClass}
             value={props.line.tracking_type}
             onChange={(e) =>
               void props.onSaveTrackingType(
@@ -501,41 +562,44 @@ const LineTrackingEditor: Component<{
             <option value="lot">LOT</option>
             <option value="serial">Serial</option>
           </select>
+          <div class="min-w-0">
+            <Show when={isTracked() && draftAllocation().hasPhysical}>
+              <Badge
+                variant={draftAllocation().matched ? 'success' : 'warning'}
+                class="tabular-nums"
+              >
+                {t('localCount.allocatedProgress', {
+                  assigned: draftAllocation().assigned,
+                  physical: draftAllocation().physical,
+                  unit: props.line.unit,
+                })}
+              </Badge>
+            </Show>
+          </div>
 
-          <Show
-            when={
-              (props.line.tracking_type === 'lot' ||
-                props.line.tracking_type === 'serial') &&
-              draftAllocation().hasPhysical
-            }
-          >
-            <Badge
-              variant={draftAllocation().matched ? 'success' : 'warning'}
-              class="tabular-nums"
-            >
-              {t('localCount.allocatedProgress', {
-                assigned: draftAllocation().assigned,
-                physical: draftAllocation().physical,
-                unit: props.line.unit,
-              })}
-            </Badge>
-          </Show>
-        </div>
-        <label class="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-          {t('localCount.expirationRequirement')}
-          <select aria-label={t('localCount.expirationRequirement')} class="h-9 rounded-md border bg-background px-2 text-foreground" disabled={!canEditLine() || entriesDirty() || expirationDirty() || savingEntries() || savingExpiration()} value={props.line.expiration_required == null ? 'unknown' : props.line.expiration_required ? 'yes' : 'no'} onChange={(e) => { if (e.currentTarget.value !== 'unknown') void props.onSaveExpirationRequired(props.line, e.currentTarget.value === 'yes'); }}>
+          <label for="opname-expiration-required" class="text-xs font-medium text-muted-foreground">
+            {t('localCount.expirationRequirement')}
+          </label>
+          <select id="opname-expiration-required" class={fieldClass} disabled={!canEditLine() || entriesDirty() || expirationDirty() || savingEntries() || savingExpiration()} value={props.line.expiration_required == null ? 'unknown' : props.line.expiration_required ? 'yes' : 'no'} onChange={(e) => { if (e.currentTarget.value !== 'unknown') void props.onSaveExpirationRequired(props.line, e.currentTarget.value === 'yes'); }}>
             <option value="unknown" disabled>{t('localCount.expirationUnknown')}</option>
             <option value="yes">{t('localCount.expirationRequired')}</option>
             <option value="no">{t('localCount.expirationNotRequired')}</option>
           </select>
-        </label>
+        </div>
         <Show when={props.line.expiration_required && (props.line.tracking_type === 'none' || props.line.tracking_type === 'unknown')}>
           <div class="space-y-2">
-            <label class="block text-xs text-muted-foreground" for="expiration-allocations">{t('localCount.expirationAllocations')}</label>
-            <textarea id="expiration-allocations" aria-label={t('localCount.expirationAllocations')} class="min-h-24 w-full rounded-md border bg-background p-2 font-mono text-xs" value={displayedExpirationText()} disabled={!canEditLine() || savingExpiration()} onInput={(e) => { setExpirationText(e.currentTarget.value); setExpirationDirty(true); }} />
+            <label class="block text-[11px] font-medium text-muted-foreground" for="expiration-allocations">{t('localCount.expirationAllocations')}</label>
+            <textarea id="expiration-allocations" class={['min-h-24 font-mono', textareaClass]} value={displayedExpirationText()} disabled={!canEditLine() || savingExpiration()} onInput={(e) => { setExpirationText(e.currentTarget.value); setExpirationDirty(true); }} />
             <p class="text-xs text-muted-foreground">{t('localCount.expirationAllocationsHelp')}</p>
-            <p class="text-xs tabular-nums text-muted-foreground">{t('localCount.expirationProgress', { assigned: formatStockQuantity((props.line.expiration_entries ?? []).reduce((total, entry) => total + parseStockQuantity(entry.quantity), 0n)), physical: props.line.counted_qty ?? '—', unit: props.line.unit })}</p>
-            <Show when={canEditLine()}><Button type="button" size="sm" variant="outline" disabled={savingExpiration()} onClick={() => void saveExpirationEntries()}>{t('localCount.saveExpirationAllocations')}</Button></Show>
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <p class="text-xs tabular-nums text-muted-foreground">{t('localCount.expirationProgress', { assigned: formatStockQuantity((props.line.expiration_entries ?? []).reduce((total, entry) => total + parseStockQuantity(entry.quantity), 0n)), physical: props.line.counted_qty ?? '—', unit: props.line.unit })}</p>
+              <Show when={canEditLine()}>
+                <Button type="button" size="sm" variant={expirationDirty() ? 'default' : 'outline'} class="ml-auto h-8 gap-1.5 text-xs" disabled={savingExpiration()} onClick={() => void saveExpirationEntries()}>
+                  <IconCheck class="size-3.5" />
+                  <span>{savingExpiration() ? t('common.saving') : t('localCount.saveExpirationAllocations')}</span>
+                </Button>
+              </Show>
+            </div>
           </div>
         </Show>
 
@@ -545,21 +609,17 @@ const LineTrackingEditor: Component<{
           </p>
         </Show>
 
-        <Show
-          when={
-            props.line.tracking_type === 'lot' ||
-            props.line.tracking_type === 'serial'
-          }
-        >
+        <Show when={isTracked()}>
           <Show
             when={!entriesBulkMode()}
             fallback={
-              <div class="space-y-2">
-                <label class="block text-xs text-muted-foreground">
+              <div class="space-y-1">
+                <label for="opname-identifiers-bulk" class="block text-[11px] font-medium text-muted-foreground">
                   {t('localCount.identifiers')}
                 </label>
                 <textarea
-                  class="min-h-28 w-full rounded-md border border-input bg-background p-2.5 text-xs font-mono focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
+                  id="opname-identifiers-bulk"
+                  class={['min-h-28 font-mono', textareaClass]}
                   value={displayedBulkText()}
                   onInput={(e) => {
                     setEntriesBulkText(e.currentTarget.value);
@@ -574,29 +634,29 @@ const LineTrackingEditor: Component<{
             <Show
               when={displayedEntries().length > 0}
               fallback={
-                <p class="rounded-md border border-dashed py-4 text-center text-xs text-muted-foreground">
+                <p class="rounded-md border border-dashed border-border py-4 text-center text-xs text-muted-foreground">
                   {t('localCount.noIdentifiersYet')}
                 </p>
               }
             >
-              <div class="divide-y rounded-md border">
+              <div class="divide-y divide-border rounded-md border border-border">
                 <For each={displayedEntries()}>
                   {(entry, idx) => (
-                    <div class="flex items-center justify-between gap-2 px-3 py-2 text-xs">
-                      <span class="font-mono font-semibold text-foreground break-all">
+                    <div class="flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5 px-3 py-2 text-xs">
+                      <span class="min-w-0 font-mono font-semibold text-foreground break-all">
                         {entry.identifier}
                       </span>
-                      <div class="flex items-center gap-2 shrink-0">
-                        <span class="rounded border bg-muted/50 px-2 py-0.5 font-mono tabular-nums">
+                      <div class="ml-auto flex items-center gap-2">
+                        <span class="whitespace-nowrap rounded border border-border bg-muted/50 px-2 py-0.5 font-mono tabular-nums">
                           {entry.quantity} {props.line.unit}
                         </span>
-                        <input aria-label={`${t('localCount.expirationDate')} ${entry.identifier}`} type="date" class="h-8 rounded border bg-background px-2" value={entry.expiration_date ?? ''} disabled={!canEditLine()} onInput={(e) => { const date = e.currentTarget.value || null; setEntryDrafts((prev) => prev.map((item, i) => i === idx() ? { ...item, expiration_date: date } : item)); setEntriesDirty(true); }} />
+                        <input aria-label={`${t('localCount.expirationDate')} ${entry.identifier}`} type="date" class={[fieldClass, 'h-8 w-36 tabular-nums']} value={entry.expiration_date ?? ''} disabled={!canEditLine()} onInput={(e) => { const date = e.currentTarget.value || null; setEntryDrafts((prev) => prev.map((item, i) => i === idx() ? { ...item, expiration_date: date } : item)); setEntriesDirty(true); }} />
                         <Show when={canEditLine()}>
                           <button
                             type="button"
                             aria-label={t('localCount.removeEntry')}
                             onClick={() => removeDraftEntry(idx())}
-                            class="rounded p-1 text-muted-foreground hover:bg-muted hover:text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                            class={iconButtonClass}
                           >
                             <IconTrash class="size-3.5" />
                           </button>
@@ -610,14 +670,26 @@ const LineTrackingEditor: Component<{
 
             {/* Add Identifier Form */}
             <Show when={canEditLine()}>
-              <div class="flex flex-col gap-2 sm:flex-row sm:items-end">
-                <div class="flex-1 space-y-1">
-                  <label class="block text-[11px] font-medium text-muted-foreground">
-                    {t('localCount.identifierLabel')}
-                  </label>
+              <div class="space-y-2">
+                <Button type="button" size="sm" variant="outline" class="h-8 text-xs" onClick={loadSuggestions}>{t('localCount.showPreviousResults')}</Button>
+                <Show when={suggestions()}>{(items) => (
+                  <div class="flex flex-wrap gap-2">
+                    <For each={items()} fallback={<span class="text-xs text-muted-foreground">{t('localCount.noPriorIdentifiers')}</span>}>
+                      {(entry) => <Button type="button" size="sm" variant="outline" class="h-8 gap-1.5 font-mono text-xs tabular-nums" onClick={() => {
+                        setNewEntryId(entry.identifier);
+                        setNewEntryDate(entry.expiration_date ?? '');
+                        setNewEntryQty(props.line.tracking_type === 'serial' ? '1' : '');
+                      }}>{entry.identifier}<Show when={entry.expiration_date}><span class="text-muted-foreground">{entry.expiration_date}</span></Show></Button>}
+                    </For>
+                  </div>
+                )}</Show>
+              </div>
+              <div class="grid grid-cols-2 gap-2 sm:flex sm:items-end">
+                <label class={[fieldLabelClass, 'col-span-2 sm:flex-1']}>
+                  {t('localCount.identifierLabel')}
                   <input
                     type="text"
-                    class="h-9 w-full rounded-md border border-input bg-background px-2.5 text-xs font-mono focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    class={[fieldClass, 'font-mono']}
                     placeholder={t('localCount.identifierPlaceholder')}
                     value={newEntryId()}
                     onInput={(e) => setNewEntryId(e.currentTarget.value)}
@@ -628,16 +700,14 @@ const LineTrackingEditor: Component<{
                       }
                     }}
                   />
-                </div>
-                <div class="w-full sm:w-24 space-y-1">
-                  <label class="block text-[11px] font-medium text-muted-foreground">
-                    {t('common.qty')}
-                  </label>
+                </label>
+                <label class={[fieldLabelClass, 'sm:w-24']}>
+                  {t('common.qty')}
                   <input
                     type="text"
                     inputmode="decimal"
                     disabled={props.line.tracking_type === 'serial'}
-                    class="h-9 w-full rounded-md border border-input bg-background px-2.5 text-right text-xs font-mono tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
+                    class={[fieldClass, 'text-right font-mono tabular-nums']}
                     value={
                       props.line.tracking_type === 'serial'
                         ? '1'
@@ -651,15 +721,16 @@ const LineTrackingEditor: Component<{
                       }
                     }}
                   />
-                </div>
-                <label class="w-full space-y-1 text-[11px] text-muted-foreground sm:w-36">{t('localCount.expirationDate')}
-                  <input aria-label={t('localCount.expirationDate')} type="date" class="h-9 w-full rounded-md border bg-background px-2 text-foreground" value={newEntryDate()} onInput={(e) => setNewEntryDate(e.currentTarget.value)} />
+                </label>
+                <label class={[fieldLabelClass, 'sm:w-36']}>
+                  {t('localCount.expirationDate')}
+                  <input type="date" class={[fieldClass, 'tabular-nums']} value={newEntryDate()} onInput={(e) => setNewEntryDate(e.currentTarget.value)} />
                 </label>
                 <Button
                   type="button"
                   variant="outline"
                   size="sm"
-                  class="h-9 gap-1 text-xs shrink-0"
+                  class="col-span-2 h-9 gap-1 text-xs shrink-0"
                   onClick={addDraftEntry}
                 >
                   <IconPlus class="size-3.5" />
@@ -670,13 +741,13 @@ const LineTrackingEditor: Component<{
           </Show>
 
           <Show when={canEditLine()}>
-            <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
+            <div class="flex flex-wrap items-center gap-2 border-t border-border pt-3">
               <Show
                 when={
                   draftAllocation().hasPhysical && !draftAllocation().matched
                 }
               >
-                <span class="text-xs text-amber-700 dark:text-amber-300 tabular-nums">
+                <span class="w-full text-xs text-amber-700 dark:text-amber-300 tabular-nums">
                   {t('localCount.unassignedRemaining', {
                     remaining: draftAllocation().remaining,
                     unit: props.line.unit,
@@ -706,145 +777,193 @@ const LineTrackingEditor: Component<{
         </Show>
       </div>
 
-      {/* Pending Dispatch receipt evidence */}
-      <div class="rounded-lg border bg-card p-3.5 space-y-3">
-        <div class="flex flex-wrap items-center justify-between gap-2">
+      {/* Pending Dispatches and Pending Receipts */}
+      <div id="opname-dispatch-panel" class="space-y-3 rounded-lg border border-border bg-card p-3.5">
+        <div class="space-y-1">
           <h4 class="text-xs font-semibold text-foreground">
             {t('localCount.dispatchesSectionTitle')}
           </h4>
+          <p class="max-w-prose text-xs text-muted-foreground">{t('localCount.dispatchGuidance')}</p>
         </div>
 
-        <p class="text-xs text-muted-foreground">{t('localCount.dispatchGuidance')}</p>
         <Show when={(props.line.legacy_dispatch_evidence ?? []).length > 0}>
-          <details class="rounded-md border p-2 text-xs">
-            <summary class="cursor-pointer font-medium">{t('localCount.legacyDispatchEvidence')}</summary>
+          <details class="rounded-md border border-border px-3 py-2 text-xs">
+            <summary class="cursor-pointer font-medium text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-sm">{t('localCount.legacyDispatchEvidence')}</summary>
             <p class="mt-1 text-muted-foreground">{t('localCount.legacyDispatchExplanation')}</p>
-            <ul class="mt-2 space-y-1"><For each={props.line.legacy_dispatch_evidence}>{(evidence) => <li>{evidence.reference} · {evidence.quantity} {props.line.unit} · {evidence.approved_by} · {evidence.approved_at}</li>}</For></ul>
+            <ul class="mt-2 space-y-1 tabular-nums text-muted-foreground">
+              <For each={props.line.legacy_dispatch_evidence}>{(evidence) => (
+                <li><span class="font-mono font-medium text-foreground">{evidence.reference}</span> · {evidence.quantity} {props.line.unit} · {evidence.approved_by} · {evidence.approved_at}</li>
+              )}</For>
+            </ul>
           </details>
         </Show>
-            <Show
-              when={displayedIssues().length > 0}
-              fallback={
-                <p class="rounded-md border border-dashed py-4 text-center text-xs text-muted-foreground">
-                  {t('localCount.noDispatchesYet')}
-                </p>
-              }
-            >
-              <div class="divide-y rounded-md border">
-                <For each={displayedIssues()}>
-                  {(issue, idx) => (
-                    <div class="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-xs">
-                      <div class="min-w-0 space-y-0.5">
-                        <div class="font-mono font-semibold text-foreground break-all">
-                          {issue.reference}
-                        </div>
-                        <div>{issue.recipient || t('localCount.dispatchRecipientMissing')}</div>
-                        <For each={issue.tracking_entries}>{(entry) => <div>{entry.identifier}: {entry.quantity} {entry.expiration_date}</div>}</For>
-                        <Show when={issue.expiration_date}><div>{t('localCount.dispatchExpiration')}: {issue.expiration_date}</div></Show>
-                        <Show when={issue.notes}><div>{issue.notes}</div></Show>
-                      </div>
-                      <div class="flex items-center gap-2 shrink-0">
-                        <span class="rounded border bg-muted/50 px-2 py-0.5 font-mono tabular-nums">
-                          {issue.quantity} {props.line.unit}
-                        </span>
-                        <Show when={canEditPending()}>
-                          <button type="button" aria-label={t('localCount.editDispatch')} disabled={editingIssue() !== null} onClick={() => editDraftIssue(idx())} class="rounded px-2 py-1 text-muted-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50">{t('localCount.editDispatch')}</button>
-                          <button
-                            type="button"
-                            disabled={editingIssue() !== null}
-                            aria-label={t('localCount.removeEntry')}
-                            onClick={() => removeDraftIssue(idx())}
-                            class="rounded p-1 text-muted-foreground hover:bg-muted hover:text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                          >
-                            <IconTrash class="size-3.5" />
-                          </button>
-                        </Show>
-                      </div>
+
+        <Show
+          when={displayedIssues().length > 0}
+          fallback={
+            <p class="rounded-md border border-dashed border-border py-4 text-center text-xs text-muted-foreground">
+              {t('localCount.noDispatchesYet')}
+            </p>
+          }
+        >
+          <div class="divide-y divide-border rounded-md border border-border">
+            <For each={displayedIssues()}>
+              {(issue, idx) => (
+                <div class={['flex flex-wrap items-start justify-between gap-2 px-3 py-2.5 text-xs', editingIssue() === idx() ? 'bg-muted/50' : '']}>
+                  <div class="min-w-48 flex-1 space-y-1">
+                    <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
+                      <span class="font-mono font-semibold text-foreground break-all">
+                        {issue.reference}
+                      </span>
+                      <Badge variant="outline" class="border-border px-1.5 py-0 text-[11px] font-medium text-muted-foreground">
+                        {directionLabel(issue.direction)}
+                      </Badge>
+                      <Show when={issue.arrival_date}>
+                        <span class="tabular-nums text-muted-foreground">{issue.arrival_date}</span>
+                      </Show>
                     </div>
-                  )}
-                </For>
-              </div>
-            </Show>
-
-            <Show when={canEditPending()}>
-              <div class="flex flex-col gap-2 sm:flex-row sm:items-end">
-                <div class="flex-1 space-y-1">
-                  <label for="dispatch-reference" class="block text-[11px] font-medium text-muted-foreground">
-                    {t('localCount.dispatchRefLabel')}
-                  </label>
-                  <input
-                    id="dispatch-reference"
-                    type="text"
-                    class="h-9 w-full rounded-md border border-input bg-background px-2.5 text-xs font-mono focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                    placeholder={t('localCount.dispatchRefPlaceholder')}
-                    value={newIssueRef()}
-                    onInput={(e) => setNewIssueRef(e.currentTarget.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') {
-                        e.preventDefault();
-                        addDraftIssue();
-                      }
-                    }}
-                  />
+                    <div class={issue.recipient ? 'text-foreground' : 'text-muted-foreground italic'}>{issue.recipient || t('localCount.dispatchRecipientMissing')}</div>
+                    <Show when={(issue.tracking_entries ?? []).length > 0 || issue.expiration_date || issue.notes}>
+                      <div class="space-y-0.5 text-muted-foreground">
+                        <For each={issue.tracking_entries}>{(entry) => (
+                          <div class="tabular-nums"><span class="font-mono text-foreground">{entry.identifier}</span>: {entry.quantity} {props.line.unit}{entry.expiration_date ? ` · ${entry.expiration_date}` : ''}</div>
+                        )}</For>
+                        <Show when={issue.expiration_date}><div class="tabular-nums">{t('localCount.dispatchExpiration')}: {issue.expiration_date}</div></Show>
+                        <Show when={issue.notes}><div class="break-words">{issue.notes}</div></Show>
+                      </div>
+                    </Show>
+                  </div>
+                  <div class="ml-auto flex items-center gap-1 shrink-0">
+                    <span class="mr-1 whitespace-nowrap rounded border border-border bg-muted/50 px-2 py-0.5 font-mono tabular-nums">
+                      {issue.direction === 'receipt' ? '−' : ''}{issue.quantity} {props.line.unit}
+                    </span>
+                    <Show when={canEditPending()}>
+                      <Button type="button" variant="ghost" size="sm" class="h-8 px-2 text-xs text-muted-foreground" disabled={editingIssue() !== null} onClick={() => editDraftIssue(idx())}>{t('localCount.editDispatch')}</Button>
+                      <button
+                        type="button"
+                        disabled={editingIssue() !== null}
+                        aria-label={t('localCount.removeEntry')}
+                        onClick={() => removeDraftIssue(idx())}
+                        class={iconButtonClass}
+                      >
+                        <IconTrash class="size-3.5" />
+                      </button>
+                    </Show>
+                  </div>
                 </div>
-                <label class="flex-1 space-y-1 text-[11px] font-medium text-muted-foreground">{t('localCount.dispatchRecipient')}<input aria-label={t('localCount.dispatchRecipient')} class="h-9 w-full rounded-md border border-input bg-background px-2.5 text-xs" value={newIssueRecipient()} onInput={(e) => setNewIssueRecipient(e.currentTarget.value)} /></label>
-                <div class="w-full sm:w-24 space-y-1">
-                  <label for="dispatch-quantity" class="block text-[11px] font-medium text-muted-foreground">
-                    {t('localCount.dispatchQuantity')}
-                  </label>
-                  <input
-                    id="dispatch-quantity"
-                    type="text"
-                    inputmode="decimal"
-                    class="h-9 w-full rounded-md border border-input bg-background px-2.5 text-right text-xs font-mono tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                    value={newIssueQty()}
-                    onInput={(e) => setNewIssueQty(e.currentTarget.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') {
-                        e.preventDefault();
-                        addDraftIssue();
-                      }
-                    }}
-                  />
-                </div>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  class="h-9 gap-1 text-xs shrink-0"
-                  onClick={addDraftIssue}
-                >
-                  <IconPlus class="size-3.5" />
-                  <span>{editingIssue() === null ? t('localCount.addEntry') : t('localCount.applyDispatchEdit')}</span>
-                </Button>
-                <Show when={editingIssue() !== null}><Button type="button" variant="ghost" size="sm" onClick={() => { setEditingIssue(null); setNewIssueRef(''); setNewIssueQty('1'); setNewIssueRecipient(''); setNewIssueNotes(''); setNewIssueIdentifier(''); setNewIssueDate(''); }}>{t('common.cancel')}</Button></Show>
-              </div>
-              <div class="grid gap-2 sm:grid-cols-3">
-                <label class="text-xs">{t('localCount.dispatchIdentifier')}<textarea class="min-h-9 w-full rounded-md border bg-background px-2" placeholder={t('localCount.dispatchAllocationPlaceholder')} value={newIssueIdentifier()} onInput={(e) => setNewIssueIdentifier(e.currentTarget.value)} /></label>
-                <label class="text-xs">{t('localCount.dispatchExpiration')}<input type="date" class="h-9 w-full rounded-md border bg-background px-2" value={newIssueDate()} onInput={(e) => setNewIssueDate(e.currentTarget.value)} /></label>
-                <label class="text-xs">{t('localCount.dispatchNotes')}<input class="h-9 w-full rounded-md border bg-background px-2" value={newIssueNotes()} onInput={(e) => setNewIssueNotes(e.currentTarget.value)} /></label>
-              </div>
-            </Show>
+              )}
+            </For>
+          </div>
+        </Show>
 
-          <Show when={canEditPending()}>
-            <div class="flex justify-end pt-1">
+        <Show when={canEditPending()}>
+          <div class="space-y-2">
+            <div class="grid grid-cols-2 gap-2 sm:grid-cols-[8rem_minmax(0,1fr)_minmax(0,1fr)]">
+              <label class={[fieldLabelClass, 'col-span-2 sm:col-span-1']}>
+                {t('localCount.pendingDirection')}
+                <select class={fieldClass} value={newIssueDirection()} onChange={(e) => setNewIssueDirection(e.currentTarget.value as 'receipt' | 'dispatch')}>
+                  <option value="dispatch">{t('localCount.pendingDirectionDispatch')}</option>
+                  <option value="receipt">{t('localCount.pendingDirectionReceipt')}</option>
+                </select>
+              </label>
+              <label for="dispatch-reference" class={[fieldLabelClass, 'col-span-2 sm:col-span-1']}>
+                {t('localCount.dispatchRefLabel')}
+                <input
+                  id="dispatch-reference"
+                  type="text"
+                  class={[fieldClass, 'font-mono']}
+                  placeholder={t('localCount.dispatchRefPlaceholder')}
+                  value={newIssueRef()}
+                  onInput={(e) => setNewIssueRef(e.currentTarget.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      addDraftIssue();
+                    }
+                  }}
+                />
+              </label>
+              <label class={[fieldLabelClass, 'col-span-2 sm:col-span-1']}>
+                {newIssueDirection() === 'receipt' ? t('localCount.pendingSender') : t('localCount.dispatchRecipient')}
+                <input class={fieldClass} value={newIssueRecipient()} onInput={(e) => setNewIssueRecipient(e.currentTarget.value)} />
+              </label>
+            </div>
+            <div class="grid grid-cols-2 gap-2 sm:grid-cols-3">
+              <label for="dispatch-quantity" class={fieldLabelClass}>
+                {t('localCount.dispatchQuantity')}
+                <input
+                  id="dispatch-quantity"
+                  type="text"
+                  inputmode="decimal"
+                  class={[fieldClass, 'text-right font-mono tabular-nums']}
+                  value={newIssueQty()}
+                  onInput={(e) => setNewIssueQty(e.currentTarget.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      addDraftIssue();
+                    }
+                  }}
+                />
+              </label>
+              <Show when={newIssueDirection() === 'receipt'}>
+                <label class={[fieldLabelClass, 'col-span-2 sm:col-span-1']}>
+                  {t('localCount.pendingArrivalDate')}
+                  <input type="date" class={[fieldClass, 'tabular-nums']} value={newIssueArrivalDate()} onInput={(e) => setNewIssueArrivalDate(e.currentTarget.value)} />
+                </label>
+              </Show>
+              <label class={fieldLabelClass}>
+                {t('localCount.dispatchExpiration')}
+                <input type="date" class={[fieldClass, 'tabular-nums']} value={newIssueDate()} onInput={(e) => setNewIssueDate(e.currentTarget.value)} />
+              </label>
+            </div>
+            <div class="grid gap-2 sm:grid-cols-2">
+              <label class={fieldLabelClass}>
+                {t('localCount.dispatchIdentifier')}
+                <textarea class={['min-h-16 font-mono', textareaClass]} rows={2} placeholder={t('localCount.dispatchAllocationPlaceholder')} value={newIssueIdentifier()} onInput={(e) => setNewIssueIdentifier(e.currentTarget.value)} />
+              </label>
+              <label class={fieldLabelClass}>
+                {t('localCount.dispatchNotes')}
+                <input class={fieldClass} value={newIssueNotes()} onInput={(e) => setNewIssueNotes(e.currentTarget.value)} />
+              </label>
+            </div>
+            <div class="flex flex-wrap justify-end gap-2">
+              <Show when={editingIssue() !== null}>
+                <Button type="button" variant="ghost" size="sm" class="h-9 text-xs" onClick={resetIssueForm}>{t('common.cancel')}</Button>
+              </Show>
               <Button
                 type="button"
+                variant="outline"
                 size="sm"
-                variant={issuesDirty() ? 'default' : 'outline'}
-                class="h-8 gap-1.5 text-xs"
-                disabled={savingIssues() || editingIssue() !== null}
-                onClick={() => void commitPendingIssues()}
+                class="h-9 gap-1 text-xs"
+                onClick={addDraftIssue}
               >
-                <IconCheck class="size-3.5" />
-                <span>
-                  {savingIssues()
-                    ? t('common.saving')
-                    : t('localCount.savePending')}
-                </span>
+                <Show when={editingIssue() === null} fallback={<IconCheck class="size-3.5" />}>
+                  <IconPlus class="size-3.5" />
+                </Show>
+                <span>{editingIssue() === null ? t('localCount.addEntry') : t('localCount.applyDispatchEdit')}</span>
               </Button>
             </div>
-          </Show>
+          </div>
+
+          <div class="flex justify-end border-t border-border pt-3">
+            <Button
+              type="button"
+              size="sm"
+              variant={issuesDirty() ? 'default' : 'outline'}
+              class="h-8 gap-1.5 text-xs"
+              disabled={savingIssues() || editingIssue() !== null}
+              onClick={() => void commitPendingIssues()}
+            >
+              <IconCheck class="size-3.5" />
+              <span>
+                {savingIssues()
+                  ? t('common.saving')
+                  : t('localCount.savePending')}
+              </span>
+            </Button>
+          </div>
+        </Show>
       </div>
     </div>
   );
@@ -889,13 +1008,15 @@ export const TrackingStep: Component<TrackingStepProps> = (props) => {
     finally { setReturning(false); }
   };
 
+  const exportReadinessByLine = createMemo(() => new Map(props.readiness?.lines.map((line) => [line.line_id, line]) ?? []));
+
   const summary = createMemo(() => {
     let ready = 0;
     let attention = 0;
     let dispatches = 0;
     for (const line of props.lines) {
       const r = getLineReadiness(line);
-      if (r.needsAttention) attention += 1;
+      if (r.needsAttention || exportReadinessByLine().get(line.id)?.blockers.length || exportReadinessByLine().get(line.id)?.warnings.length) attention += 1;
       else ready += 1;
       dispatches += (line.pending_issues ?? []).length;
     }
@@ -911,8 +1032,10 @@ export const TrackingStep: Component<TrackingStepProps> = (props) => {
       const missing = line.quantity_status === 'missing_count' || (line.counted_qty === null && line.quantity_status !== 'fully_dispatched');
       const dispatches = (line.pending_issues ?? []).length > 0;
       const referenceIssue = props.referenceIssueCodes.has(line.item_code.toUpperCase());
+      const exportReadiness = exportReadinessByLine().get(line.id);
+      const exportIssue = !!(exportReadiness?.blockers.length || exportReadiness?.warnings.length);
       const discrepancy = readiness.status === 'qty_mismatch' || referenceIssue;
-      if (mode === 'attention' && !(difference || missing || dispatches || readiness.needsAttention || referenceIssue)) return false;
+      if (mode === 'attention' && !(difference || missing || dispatches || readiness.needsAttention || referenceIssue || exportIssue)) return false;
       if (mode === 'differences' && !difference) return false;
       if (mode === 'missing' && !missing) return false;
       if (mode === 'dispatches' && !dispatches) return false;
@@ -939,6 +1062,9 @@ export const TrackingStep: Component<TrackingStepProps> = (props) => {
 
   const renderRowBadge = (line: StockCountLine) => {
     const r = getLineReadiness(line);
+    const exportReadiness = exportReadinessByLine().get(line.id);
+    if (exportReadiness?.blockers.length) return <Badge variant="error" class="text-[11px] tabular-nums">{t('localCount.needsAttentionCount', { count: exportReadiness.blockers.length })}</Badge>;
+    if (exportReadiness?.warnings.length) return <Badge variant="warning" class="text-[11px] tabular-nums">{t('localCount.needsAttentionCount', { count: exportReadiness.warnings.length })}</Badge>;
     if (r.status === 'ready') {
       return (
         <Badge variant="success" class="text-[11px]">
@@ -1016,7 +1142,7 @@ export const TrackingStep: Component<TrackingStepProps> = (props) => {
         </div>
       </Show>
 
-      <Card>
+      <Card id="opname-allocation-card" class="border-border">
         <CardHeader class="p-4 pb-3 space-y-3">
           <div class="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
             <div>
@@ -1041,7 +1167,7 @@ export const TrackingStep: Component<TrackingStepProps> = (props) => {
                   })}
                 </Badge>
               </Show>
-              <Badge variant="outline">
+              <Badge variant="outline" class="border-border">
                 {t('localCount.pendingDispatchesCount', {
                   count: summary().dispatches,
                 })}
@@ -1050,16 +1176,16 @@ export const TrackingStep: Component<TrackingStepProps> = (props) => {
           </div>
 
           <div class="flex flex-col gap-2 lg:flex-row lg:items-center lg:justify-between">
-            <div class="inline-flex flex-wrap rounded-lg border bg-muted/50 p-1 gap-0.5">
+            <div class="inline-flex min-w-0 flex-wrap gap-0.5 rounded-lg border border-border bg-muted/50 p-1">
               <For each={['attention', 'differences', 'missing', 'dispatches', 'incomplete', 'discrepancies', 'all'] as const}>{(mode) => (
                 <button type="button" onClick={() => setTrackFilter(mode)} aria-pressed={trackFilter() === mode ? 'true' : 'false'}
-                  class={['rounded-md px-2.5 py-1 text-xs font-medium transition-all', trackFilter() === mode ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground']}>
+                  class={['min-h-7 rounded-md px-2.5 py-1 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring', trackFilter() === mode ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground']}>
                   {t(`localCount.reviewFilter_${mode}`)}
                 </button>
               )}</For>
             </div>
 
-            <div class="relative flex flex-1 lg:max-w-xs items-center">
+            <div class="relative flex items-center lg:w-72 lg:shrink-0">
               <IconSearch class="pointer-events-none absolute left-2.5 size-4 text-muted-foreground" />
               <input
                 type="search"
@@ -1094,7 +1220,7 @@ export const TrackingStep: Component<TrackingStepProps> = (props) => {
               <Show
                 when={filteredLines().length > 0}
                 fallback={
-                  <p class="rounded-lg border border-dashed py-8 text-center text-xs text-muted-foreground">
+                  <p class="rounded-lg border border-dashed border-border py-8 text-center text-xs text-muted-foreground">
                     {t('localCount.noMatchingLines')}
                   </p>
                 }
@@ -1145,7 +1271,7 @@ export const TrackingStep: Component<TrackingStepProps> = (props) => {
                               </strong>
                             </span>
                           </div>
-                          <Show when={line().quantity_status}><p class="mt-1 text-xs">{t(`localCount.quantity_${line().quantity_status!}`)} · {t('localCount.quantityVariance')}: {line().variance ?? '—'} {line().unit}</p></Show>
+                          <Show when={line().quantity_status}><p class="mt-1 text-xs tabular-nums text-muted-foreground">{t(`localCount.quantity_${line().quantity_status!}`)} · {t('localCount.quantityVariance')}: {line().variance ?? '—'} {line().unit}</p></Show>
                         </button>
                       );
                     }}
@@ -1177,7 +1303,7 @@ export const TrackingStep: Component<TrackingStepProps> = (props) => {
               <Show
                 when={selectedLine()}
                 fallback={
-                  <div class="flex flex-col items-center justify-center gap-2 rounded-lg border border-dashed py-12 text-center text-muted-foreground">
+                  <div class="flex flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-border py-12 text-center text-muted-foreground">
                     <IconPackage class="size-8 opacity-50" />
                     <p class="text-xs max-w-xs">
                       {t('localCount.selectItemPrompt')}
@@ -1186,7 +1312,7 @@ export const TrackingStep: Component<TrackingStepProps> = (props) => {
                 }
               >
                 {(line) => (
-                  <LineTrackingEditor
+                  <div ref={props.onItemTarget} class="space-y-4"><LineTrackingEditor
                     line={line()}
                     session={props.session}
                     canWrite={props.canWrite}
@@ -1197,7 +1323,8 @@ export const TrackingStep: Component<TrackingStepProps> = (props) => {
                     onSaveExpirationEntries={props.onSaveExpirationEntries}
                     onSavePendingIssues={props.onSavePendingIssues}
                     onValidationError={props.onValidationError}
-                  />
+                    onSaveNotes={props.onSaveNotes}
+                  /></div>
                 )}
               </Show>
             </div>
@@ -1206,7 +1333,7 @@ export const TrackingStep: Component<TrackingStepProps> = (props) => {
       </Card>
 
       {/* Completion & Export Footer */}
-      <div class="flex flex-wrap items-center justify-between gap-2">
+      <div id="opname-lifecycle-actions" class="flex flex-wrap items-center justify-between gap-2">
         <Button
           type="button"
           variant="outline"
@@ -1224,13 +1351,13 @@ export const TrackingStep: Component<TrackingStepProps> = (props) => {
           </Show>
           <Show when={(props.session.status === 'submitted' || props.session.status === 'verified') && !props.canReview}><p class="text-xs text-muted-foreground">{t('localCount.reviewPermissionNotice')}</p></Show>
           <Show when={props.session.status === 'active' && props.session.is_lock_owner && props.canWrite}>
-            <Button type="button" size="sm" disabled={props.submitBlocked} onClick={() => void props.onSubmit()}>{t('localCount.submitForReview')}</Button>
+            <Button type="button" size="sm" class="h-9 text-xs" disabled={props.submitBlocked} onClick={() => void props.onSubmit()}>{t('localCount.submitForReview')}</Button>
             <Show when={props.submitBlocked && !props.lifecycleBusy}><p class="text-xs text-muted-foreground">{t('localCount.resolveQueue')}</p></Show>
           </Show>
           <Show when={(props.session.status === 'submitted' || props.session.status === 'verified') && props.canReview}>
-            <Button type="button" variant="outline" size="sm" disabled={props.lifecycleBusy} onClick={() => void openReturn('release')}>{t('localCount.returnForCorrection')}</Button>
-            <Show when={props.canWrite}><Button type="button" variant="outline" size="sm" disabled={props.lifecycleBusy} onClick={() => void openReturn('edit')}>{t('localCount.returnAndEdit')}</Button></Show>
-            <Show when={props.session.status === 'submitted'}><Button type="button" size="sm" disabled={props.lifecycleBusy || props.lines.some((line) => line.counted_qty === null && line.quantity_status !== 'fully_dispatched')} onClick={() => void props.onVerify()}>{t('localCount.verifySession')}</Button></Show>
+            <Button type="button" variant="outline" size="sm" class="h-9 text-xs" disabled={props.lifecycleBusy} onClick={() => void openReturn('release')}>{t('localCount.returnForCorrection')}</Button>
+            <Show when={props.canWrite}><Button type="button" variant="outline" size="sm" class="h-9 text-xs" disabled={props.lifecycleBusy} onClick={() => void openReturn('edit')}>{t('localCount.returnAndEdit')}</Button></Show>
+            <Show when={props.session.status === 'submitted'}><Button type="button" size="sm" class="h-9 text-xs" disabled={props.lifecycleBusy || props.lines.some((line) => line.counted_qty === null && line.quantity_status !== 'fully_dispatched')} onClick={() => void props.onVerify()}>{t('localCount.verifySession')}</Button></Show>
           </Show>
         </div>
       </div>
@@ -1238,10 +1365,10 @@ export const TrackingStep: Component<TrackingStepProps> = (props) => {
         <AlertDialogContent>
           <AlertDialogTitle>{returnMode() === 'edit' ? t('localCount.returnAndEdit') : t('localCount.returnForCorrection')}</AlertDialogTitle>
           <AlertDialogDescription>{returnMode() === 'edit' ? t('localCount.returnEditDescription') : t('localCount.returnReleaseDescription')}</AlertDialogDescription>
-          <Show when={historyLoading()}><p class="text-sm">{t('common.loading')}</p></Show>
+          <Show when={historyLoading()}><p class="text-sm text-muted-foreground">{t('common.loading')}</p></Show>
           <Show when={historyError()}>{error => <p role="alert" class="text-sm">{error()}</p>}</Show>
-          <Show when={latestExport()}><p class="rounded-md border border-amber-500 p-3 text-sm">{t('localCount.exportReturnWarning')}</p></Show>
-          <label class="block space-y-1 text-sm"><span>{t('localCount.returnReason')}</span><textarea class="w-full rounded-md border bg-background p-2" value={returnReason()} onInput={(event) => setReturnReason(event.currentTarget.value)} /></label>
+          <Show when={latestExport()}><p class="rounded-md border border-amber-500/40 bg-amber-50 p-3 text-sm text-amber-950 dark:border-amber-500/35 dark:bg-amber-950/60 dark:text-amber-100">{t('localCount.exportReturnWarning')}</p></Show>
+          <label class="block space-y-1 text-sm"><span class="font-medium">{t('localCount.returnReason')}</span><textarea class="min-h-20 w-full rounded-md border border-input bg-background p-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" value={returnReason()} onInput={(event) => setReturnReason(event.currentTarget.value)} /></label>
           <div class="flex flex-wrap justify-end gap-2">
             <Button type="button" variant="outline" disabled={returning()} onClick={() => { returnRequest++; setReturnMode(undefined); }}>{t('common.cancel')}</Button>
             <Button type="button" disabled={returning() || historyLoading() || !!historyError()} onClick={() => void confirmReturn()}>{t('common.confirm')}</Button>
