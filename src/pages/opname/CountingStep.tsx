@@ -680,91 +680,38 @@ export const CountingStep: Component<CountingStepProps> = (props) => {
                         </Badge>
                       </div>
 
-                      <div class="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground tabular-nums">
-                        <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
-                          <span>
-                            {t('localCount.colPhysical')}:{' '}
-                            <strong class="text-foreground font-mono">
-                              {line().counted_qty ?? '—'} {line().unit}
-                            </strong>
-                          </span>
-                          <Show when={line().expected_qty !== null}>
-                            <span>
-                              {t('localCount.colExpected')}:{' '}
-                              {line().expected_qty}
-                            </span>
-                            <span>
-                              {t('localCount.colVariance')}:{' '}
-                              {line().variance ?? '—'}
-                            </span>
+                      <div class="flex items-center justify-between gap-2 text-xs text-muted-foreground tabular-nums">
+                        <span>{t('localCount.colPhysical')}</span>
+                        <div class="flex items-center justify-end gap-1">
+                          <Show when={isEditing()} fallback={
+                            <>
+                              <strong class="text-foreground font-mono">{line().counted_qty ?? '—'} {line().unit}</strong>
+                              <Show when={canMutate()}>
+                                <Button type="button" variant="ghost" size="sm" class="h-8 w-8 p-0" aria-label={t('localCount.editCount')} title={t('localCount.editCount')} onClick={() => startEditingLine(line())}>
+                                  <IconPencil class="size-3.5" />
+                                </Button>
+                              </Show>
+                            </>
+                          }>
+                            <input type="text" inputmode="decimal" autofocus aria-label={t('localCount.colPhysical')} class="h-8 w-24 rounded-md border border-input bg-background px-2 text-right text-xs font-mono tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" value={editingQty()} onInput={(e) => setEditingQty(e.currentTarget.value)} onKeyDown={(e) => { if (e.key === 'Enter') void commitEditingLine(line()); else if (e.key === 'Escape') cancelEditingLine(); }} />
+                            <Button type="button" size="sm" class="h-8 w-8 p-0" aria-label={t('common.save')} disabled={savingLineId() === line().id} onClick={() => void commitEditingLine(line())}><IconCheck class="size-3.5" /></Button>
+                            <Button type="button" variant="ghost" size="sm" class="h-8 w-8 p-0" aria-label={t('common.cancel')} onClick={cancelEditingLine}><IconX class="size-3.5" /></Button>
                           </Show>
                         </div>
                       </div>
-
-                      <Show
-                        when={isEditing()}
-                        fallback={
-                          <div class="flex flex-wrap items-center justify-end gap-2 pt-1 border-t">
-                            <Show when={canMutate()}>
-                              <Button
-                                type="button"
-                                variant="outline"
-                                size="sm"
-                                class="h-8 gap-1 text-xs"
-                                onClick={() => startEditingLine(line())}
-                              >
-                                <IconPencil class="size-3.5" />
-                                <span>{t('localCount.editCount')}</span>
-                              </Button>
-                            </Show>
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="sm"
-                              class="h-8 gap-1 text-xs"
-                              onClick={() => props.onGoToTracking(line().id)}
-                            >
-                              <span>{t('localCount.step3Title')}</span>
-                              <IconChevronRight class="size-3.5" />
-                            </Button>
-                          </div>
-                        }
-                      >
-                        <div class="flex items-center gap-2 pt-1 border-t">
-                          <input
-                            type="text"
-                            inputmode="decimal"
-                            class="h-9 flex-1 rounded-md border border-input bg-background px-2.5 text-sm font-mono tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                            value={editingQty()}
-                            onInput={(e) => setEditingQty(e.currentTarget.value)}
-                            onKeyDown={(e) => {
-                              if (e.key === 'Enter') {
-                                void commitEditingLine(line());
-                              } else if (e.key === 'Escape') {
-                                cancelEditingLine();
-                              }
-                            }}
-                          />
-                          <Button
-                            type="button"
-                            size="sm"
-                            class="h-9 text-xs"
-                            disabled={savingLineId() === line().id}
-                            onClick={() => void commitEditingLine(line())}
-                          >
-                            <IconCheck class="size-3.5" />
-                          </Button>
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="sm"
-                            class="h-9 text-xs"
-                            onClick={cancelEditingLine}
-                          >
-                            <IconX class="size-3.5" />
-                          </Button>
+                      <Show when={line().expected_qty !== null}>
+                        <div class="flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground tabular-nums">
+                          <span>{t('localCount.colExpected')}: {line().expected_qty}</span>
+                          <span>{t('localCount.colVariance')}: {line().variance ?? '—'}</span>
                         </div>
                       </Show>
+
+                      <div class="flex items-center justify-end pt-1 border-t">
+                        <Button type="button" variant="ghost" size="sm" class="h-8 gap-1 text-xs" onClick={() => props.onGoToTracking(line().id)}>
+                          <span>{t('localCount.step3Title')}</span>
+                          <IconChevronRight class="size-3.5" />
+                        </Button>
+                      </div>
                     </div>
                   );
                 }}
@@ -793,7 +740,7 @@ export const CountingStep: Component<CountingStepProps> = (props) => {
                     </Show>
                     <TableHead class="w-36">{t('localCount.colCode')}</TableHead>
                     <TableHead>{t('localCount.colName')}</TableHead>
-                    <TableHead class="text-right">
+                    <TableHead class="w-48 text-right">
                       {t('localCount.colPhysical')}
                     </TableHead>
                     <TableHead class="text-right">
@@ -842,21 +789,19 @@ export const CountingStep: Component<CountingStepProps> = (props) => {
                             <Show
                               when={isEditing()}
                               fallback={
-                                <span
-                                  class={
-                                    line().counted_qty === null
-                                      ? 'text-muted-foreground'
-                                      : 'font-semibold text-foreground'
-                                  }
-                                >
-                                  {line().counted_qty ?? '—'} {line().unit}
-                                </span>
+                                <div class="inline-flex h-8 items-center justify-end gap-1">
+                                  <span class={line().counted_qty === null ? 'text-muted-foreground' : 'font-semibold text-foreground'}>{line().counted_qty ?? '—'} {line().unit}</span>
+                                  <Show when={canMutate()}>
+                                    <Button type="button" variant="ghost" size="sm" class="h-8 w-8 p-0" aria-label={t('localCount.editCount')} title={t('localCount.editCount')} onClick={() => startEditingLine(line())}><IconPencil class="size-3.5" /></Button>
+                                  </Show>
+                                </div>
                               }
                             >
                               <div class="inline-flex items-center justify-end gap-1.5">
                                 <input
                                   type="text"
                                   inputmode="decimal"
+                                  aria-label={t('localCount.colPhysical')}
                                   autofocus
                                   class="h-8 w-24 rounded-md border border-input bg-background px-2 text-right text-xs font-mono tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                                   value={editingQty()}
@@ -875,6 +820,7 @@ export const CountingStep: Component<CountingStepProps> = (props) => {
                                   type="button"
                                   size="sm"
                                   class="h-8 px-2 text-xs"
+                                  aria-label={t('common.save')}
                                   disabled={savingLineId() === line().id}
                                   onClick={() => void commitEditingLine(line())}
                                 >
@@ -885,6 +831,7 @@ export const CountingStep: Component<CountingStepProps> = (props) => {
                                   variant="ghost"
                                   size="sm"
                                   class="h-8 px-2 text-xs"
+                                  aria-label={t('common.cancel')}
                                   onClick={cancelEditingLine}
                                 >
                                   <IconX class="size-3.5" />
@@ -910,18 +857,6 @@ export const CountingStep: Component<CountingStepProps> = (props) => {
                           </TableCell>
                           <TableCell class="text-right">
                             <div class="inline-flex items-center gap-1">
-                              <Show when={canMutate() && !isEditing()}>
-                                <Button
-                                  type="button"
-                                  variant="outline"
-                                  size="sm"
-                                  class="h-8 gap-1 text-xs"
-                                  onClick={() => startEditingLine(line())}
-                                >
-                                  <IconPencil class="size-3.5" />
-                                  <span>{t('localCount.editCount')}</span>
-                                </Button>
-                              </Show>
                               <Button
                                 type="button"
                                 variant="ghost"
