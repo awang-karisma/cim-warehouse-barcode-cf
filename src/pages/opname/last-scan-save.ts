@@ -1,4 +1,4 @@
-import { formatStockQuantity, parseStockQuantity, stockCodeKey } from '~/lib/stock-quantity';
+import { STOCK_MICRO_SCALE, formatStockQuantity, parseStockQuantity, stockCodeKey } from '~/lib/stock-quantity';
 import type { StockCountLine } from '~/types';
 
 /** Where a Last Scan's units were attached by its previous save. */
@@ -19,7 +19,16 @@ export type LastScanOp =
   | { kind: 'tracking'; entries: TrackingEntryInput[]; expected: TrackingEntryInput[] }
   | { kind: 'expiration'; entries: ExpirationEntryInput[]; expected: ExpirationEntryInput[] };
 
-export type LastScanSaveError = 'trackingChanged' | 'lotExpirationConflict' | 'invalidQuantity';
+export type LastScanSaveError =
+  | 'trackingChanged'
+  | 'lotExpirationConflict'
+  | 'invalidQuantity'
+  /** ED without a Lot on a Lot or Serial line. */
+  | 'lotRequired'
+  /** A Serial Number on a scan whose qty is not 1. */
+  | 'serialQuantity'
+  /** A Serial Number already recorded for the item in this session. */
+  | 'serialExists';
 
 export type LastScanSavePlan =
   | { ok: true; target: LastScanTarget | null; ops: LastScanOp[] }
@@ -73,9 +82,14 @@ function addExpiration(entries: ExpirationEntryInput[], date: string, qty: bigin
  * already counted, so a save only attaches its quantity, and saving again
  * moves the quantity from the previous target to the new one.
  *
- * Routing (issue 01): a Lot attaches as a Tracking Entry; an ED with an empty
- * Lot goes to the line's expiration list. The per-Tracking-Type rules are
- * left to the server for now and belong here.
+ * Rules by Tracking Type (the server enforces the same ones):
+ * - `lot`/`serial`: a Lot attaches as a Tracking Entry with its ED; an ED
+ *   alone is rejected (`lotRequired`). A Serial Number needs a scan of qty 1
+ *   and must not be recorded for the item yet.
+ * - `unknown`: a Lot attaches and the server makes the line `lot`.
+ * - `none`: a Lot attaches and the line shows a tracking mismatch for review.
+ * - `unknown`/`none`: an ED alone goes to the line's expiration list; the
+ *   server then marks the line's Expiration Date as applying.
  */
 export function planLastScanSave(input: LastScanSaveInput): LastScanSavePlan {
   const lot = input.lot.trim();
@@ -92,6 +106,11 @@ export function planLastScanSave(input: LastScanSaveInput): LastScanSavePlan {
     return { ok: false, error: 'invalidQuantity' };
   }
   if (qty <= 0n) return { ok: false, error: 'invalidQuantity' };
+  const trackingType = input.line.tracking_type;
+  if (target?.kind === 'expiration') {
+    if (trackingType === 'lot' || trackingType === 'serial') return { ok: false, error: 'lotRequired' };
+  }
+  if (target?.kind === 'lot' && trackingType === 'serial' && qty !== STOCK_MICRO_SCALE) return { ok: false, error: 'serialQuantity' };
 
   const ops: LastScanOp[] = [];
   let tracking = trackingEntries(input.line);
@@ -114,6 +133,13 @@ export function planLastScanSave(input: LastScanSaveInput): LastScanSavePlan {
   }
 
   if (target?.kind === 'lot') {
+    if (trackingType === 'serial') {
+      // Checked after releasing the previous target, so a correction may reuse its own serial.
+      const key = stockCodeKey(target.identifier);
+      const dispatched = (input.line.pending_issues ?? []).some((issue) => issue.direction !== 'receipt' &&
+        (issue.tracking_entries ?? []).some((entry) => stockCodeKey(entry.identifier) === key));
+      if (dispatched || tracking.some((entry) => stockCodeKey(entry.identifier) === key)) return { ok: false, error: 'serialExists' };
+    }
     if (trackingChanged) {
       // Moving within the Tracking Entries: one replace keeps it atomic.
       const key = stockCodeKey(target.identifier);

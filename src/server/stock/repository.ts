@@ -1325,9 +1325,7 @@ export async function replaceLineExpirationEntries(
   for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
     const { session, line } = await loadSingleLine(db, sessionId, lineId);
     assertActiveLease(session, actor, lockToken);
-    if (line.expiration_required !== 1 || (line.tracking_type !== 'none' && line.tracking_type !== 'unknown')) {
-      throw new DomainError(409, 'date-only allocations require applicable expiration tracking without identifiers');
-    }
+    if (line.tracking_type !== 'none' && line.tracking_type !== 'unknown') throw new DomainError(422, LOT_REQUIRED_MESSAGE);
     const current = (JSON.parse(line.expiration_entries_json) as Array<[string, string]>).map(([expiration_date, quantity]) => ({ expiration_date, quantity: formatStockQuantity(BigInt(quantity)) }));
     if (JSON.stringify(current) !== JSON.stringify(expectedEntries)) throw new DomainError(409, 'expiration entries changed; reload before saving');
     const seen = new Set<string>();
@@ -1351,6 +1349,11 @@ export async function replaceLineExpirationEntries(
       db.prepare(`UPDATE stock_count_sessions SET mutation_nonce = ? WHERE id = ? AND mutation_nonce = ?`).bind(nonce, sessionId, session.mutation_nonce),
       db.prepare(`DELETE FROM stock_count_expiration_entries WHERE line_id = ? AND EXISTS (SELECT 1 FROM stock_count_sessions WHERE id = ? AND mutation_nonce = ?)`).bind(lineId, sessionId, nonce),
     ];
+    // An ED alone on a line without Lot/Serial tracking establishes that its Expiration Date applies,
+    // whether the requirement was unclassified or set to "no ED" (user decision, opname-lot-entry spec).
+    if (line.expiration_required !== 1 && entries.length > 0) {
+      statements.push(db.prepare(`UPDATE stock_count_lines SET expiration_required = 1 WHERE id = ? AND session_id = ? AND (expiration_required IS NULL OR expiration_required = 0) AND EXISTS (SELECT 1 FROM stock_count_sessions WHERE id = ? AND mutation_nonce = ?)`).bind(lineId, sessionId, sessionId, nonce));
+    }
     for (const chunk of chunker.finish()) {
       statements.push(db.prepare(`INSERT INTO stock_count_expiration_entries (line_id, expiration_date, quantity_micros)
         SELECT ?, json_extract(j.value, '$[0]'), CAST(json_extract(j.value, '$[1]') AS INTEGER) FROM json_each(?) j
@@ -1398,6 +1401,11 @@ function validateExpirationDate(value: string | null | undefined): string | null
   }
   return value;
 }
+/** Specific messages for Last Scan saves, shown beside the card fields (localized in readiness-messages). */
+export const SERIAL_QUANTITY_MESSAGE = 'A Serial Number attaches only to a quantity of 1';
+export const SERIAL_EXISTS_MESSAGE = 'This Serial Number is already recorded for this item';
+export const LOT_REQUIRED_MESSAGE = 'Enter the Lot first: this item is tracked by Lot or Serial';
+
 function dispatchSerialKeys(pending: PendingIssueRow[]): Set<string> {
   const keys = new Set<string>();
   for (const issue of pending) {
@@ -1431,12 +1439,13 @@ export async function recordLineTracking(
   for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
     const { session, line, tracking, pending } = await loadSingleLine(db, sessionId, lineId);
     assertActiveLease(session, actor, lockToken);
-    if (line.tracking_type !== 'lot' && line.tracking_type !== 'serial') {
-      throw new DomainError(409, 'tracking type must be Lot or Serial');
-    }
+    // An Unclassified line becomes Lot for this session. A None line keeps
+    // its type and the entry is flagged as a tracking mismatch for review.
+    const trackingType = line.tracking_type === 'unknown' ? 'lot' : line.tracking_type;
     const existing = tracking.find((item) => stockCodeKey(item.identifier) === key);
-    if (line.tracking_type === 'serial' && (micros !== STOCK_MICRO_SCALE || existing || dispatchSerialKeys(pending).has(key))) {
-      throw new DomainError(422, 'serial numbers must be unique whole units');
+    if (trackingType === 'serial') {
+      if (micros !== STOCK_MICRO_SCALE) throw new DomainError(422, SERIAL_QUANTITY_MESSAGE);
+      if (existing || dispatchSerialKeys(pending).has(key)) throw new DomainError(422, SERIAL_EXISTS_MESSAGE);
     }
     if (existing && existing.expiration_date !== expirationDate) {
       throw new DomainError(422, 'conflicting expiration dates for tracking identifier');
@@ -1450,7 +1459,7 @@ export async function recordLineTracking(
     const newNonce = crypto.randomUUID();
     const results = await db.batch([
       db.prepare(`UPDATE stock_count_sessions SET mutation_nonce = ? WHERE id = ? AND mutation_nonce = ?`).bind(newNonce, sessionId, session.mutation_nonce),
-      db.prepare(`UPDATE stock_count_lines SET counted_micros = CAST(? AS INTEGER) WHERE id = ? AND session_id = ? AND EXISTS (SELECT 1 FROM stock_count_sessions WHERE id = ? AND mutation_nonce = ?)`).bind(nextCount.toString(), lineId, sessionId, sessionId, newNonce),
+      db.prepare(`UPDATE stock_count_lines SET counted_micros = CAST(? AS INTEGER), tracking_type = ? WHERE id = ? AND session_id = ? AND EXISTS (SELECT 1 FROM stock_count_sessions WHERE id = ? AND mutation_nonce = ?)`).bind(nextCount.toString(), trackingType, lineId, sessionId, sessionId, newNonce),
       db.prepare(`INSERT INTO stock_count_tracking_entries (line_id, identifier, identifier_key, quantity_micros, expiration_date)
         SELECT ?, ?, ?, CAST(? AS INTEGER), ? WHERE EXISTS (SELECT 1 FROM stock_count_sessions WHERE id = ? AND mutation_nonce = ?)
         ON CONFLICT(line_id, identifier_key) DO UPDATE SET quantity_micros = quantity_micros + excluded.quantity_micros`).bind(lineId, identifier, key, micros.toString(), expirationDate, sessionId, newNonce),
@@ -1491,7 +1500,9 @@ export async function replaceLineTrackingEntries(
       throw new DomainError(409, 'physical quantity changed; reload before saving');
     }
 
-    if (line.tracking_type !== 'lot' && line.tracking_type !== 'serial') {
+    // A None line may only edit the mismatched entries a Last Scan attached;
+    // it never derives its count from them.
+    if (line.tracking_type === 'unknown' || (line.tracking_type === 'none' && derive)) {
       throw new DomainError(409, 'stock count session conflict');
     }
 

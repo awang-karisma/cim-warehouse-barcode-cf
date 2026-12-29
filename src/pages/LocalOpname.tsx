@@ -84,6 +84,7 @@ import {
   type LastScan,
   type LastScanOp,
   type LastScanSaveOutcome,
+  type LastScanSaveError,
   type LastScanTarget,
 } from './opname/last-scan-save';
 
@@ -104,6 +105,16 @@ interface ScanRecord {
 }
 
 const EMPTY_REFERENCE_ISSUES: ReadonlySet<string> = new Set();
+
+/** The message shown beside the Last Scan card for each refused save. */
+const lastScanErrorKeys = {
+  trackingChanged: 'localCount.lastScanTrackingChanged',
+  lotExpirationConflict: 'localCount.lastScanLotExpirationConflict',
+  invalidQuantity: 'localCount.requestFailed',
+  lotRequired: 'localCount.lastScanLotRequired',
+  serialQuantity: 'localCount.lastScanSerialQuantity',
+  serialExists: 'localCount.lastScanSerialExists',
+} as const satisfies Record<LastScanSaveError, string>;
 
 export const LocalOpname: Component = () => {
   const { t } = useI18n();
@@ -746,7 +757,7 @@ const LocalOpnameWorkspace: Component = () => {
     if (active()?.id !== record.sessionId || !line) return { ok: false, message: t('localCount.lastScanNotCounted') };
     const plan = planLastScanSave({ line, qty: record.qty, previous: record.target, lot: input.lot, expirationDate: input.expiration_date });
     if (!plan.ok) {
-      return { ok: false, message: t(plan.error === 'trackingChanged' ? 'localCount.lastScanTrackingChanged' : plan.error === 'lotExpirationConflict' ? 'localCount.lastScanLotExpirationConflict' : 'localCount.requestFailed') };
+      return { ok: false, message: t(lastScanErrorKeys[plan.error]) };
     }
     const undo: LastScanOp[] = [];
     try {

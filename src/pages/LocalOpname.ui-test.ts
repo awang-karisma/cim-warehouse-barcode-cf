@@ -636,6 +636,19 @@ describe('optional tracking during counting', () => {
     fireEvent.click(screen.getByText('localCount.saveExpirationAllocations'));
     await waitFor(() => expect(save).toHaveBeenCalledWith(line, [{ expiration_date: '2028-01-31', quantity: '2' }], []));
   });
+  it('flags a Lot recorded on a None item as a tracking mismatch and lets the operator remove it', async () => {
+    const { TrackingStep } = await vi.importActual<{ TrackingStep: typeof TrackingStepComponent }>('./opname/TrackingStep');
+    Object.defineProperty(window, 'matchMedia', { configurable: true, value: () => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }) });
+    const save = vi.fn().mockResolvedValue(true);
+    const line = { id: 1, item_code: 'ITEM', item_name: 'Item', unit: 'pcs', tracking_type: 'none', expiration_required: false, counted_qty: '3', expected_qty: '3', variance: '0', tracking_entries: [{ identifier: 'LOT-A', quantity: '2', expiration_date: '2028-01-31' }], expiration_entries: [], pending_issues: [] };
+    const props = { session: { id: 1, status: 'active', is_lock_owner: true, blind_mode: false }, lines: [line], canWrite: true, canReview: false, canTakeOver: false, canExport: false, referenceIssueCodes: new Set(), submitBlocked: false, selectedLineId: 1, onSaveTrackingEntries: save };
+    render(() => createComponent(TrackingStep as never, props as never));
+    expect((await screen.findAllByText('localCount.statusTrackingMismatch')).length).toBeGreaterThan(0);
+    expect(screen.getByText('localCount.trackingMismatchNotice')).toBeInTheDocument();
+    expect(screen.queryByText('localCount.trackingNotRequired')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByText('localCount.removeMismatchedIdentifiers'));
+    await waitFor(() => expect(save).toHaveBeenCalledWith(line, [], line.tracking_entries));
+  });
 });
 
 describe('Last Scan card', () => {
@@ -942,5 +955,27 @@ describe('Last Scan card', () => {
       [{ identifier: 'LOT-1', quantity: '2', expiration_date: '2028-12-31' }]));
     expect(state.record).toHaveBeenCalledOnce();
     expect(state.scan).toHaveBeenCalledOnce();
+  });
+
+  it('rejects an ED without a Lot on a Lot item beside the card, keeping the typed values and the count', async () => {
+    state.lockOwner = true;
+    state.lines = [{ ...lotLine, counted_qty: '1', expected_qty: '5', variance: '0' }] as never;
+    state.scan.mockImplementation(async () => ({ ok: true, data: { ...state.lines[0], counted_qty: '2' } }));
+    await openSession();
+    const scanInput = await screen.findByPlaceholderText('localCount.scan');
+    fireEvent.input(scanInput, { target: { value: 'ITEM' } }); flush();
+    fireEvent.keyDown(scanInput, { key: 'Enter' });
+    const lot = screen.getByLabelText('localCount.lastScanLot');
+    const ed = screen.getByLabelText('localCount.lastScanExpiration');
+    await waitFor(() => expect(screen.getByTestId('last-scan-running')).toHaveTextContent('2 pcs'));
+    fireEvent.input(ed, { target: { value: '31122028' } }); flush();
+    fireEvent.keyDown(ed, { key: 'Enter' });
+    const section = screen.getByRole('region', { name: 'localCount.lastScanTitle' });
+    expect(await within(section).findByText('localCount.lastScanLotRequired')).toHaveAttribute('role', 'alert');
+    expect(lot).toHaveValue('');
+    expect(ed).toHaveValue('31/12/2028');
+    expect(state.record).not.toHaveBeenCalled();
+    expect(state.scan).toHaveBeenCalledOnce();
+    expect(screen.getByTestId('last-scan-running')).toHaveTextContent('2 pcs');
   });
 });

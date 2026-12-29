@@ -85,4 +85,51 @@ describe('planLastScanSave', () => {
     expect(planLastScanSave({ line: current, qty: '2', previous, lot: 'LOT-B', expirationDate: null })).toEqual({ ok: false, error: 'trackingChanged' });
     expect(planLastScanSave({ line: line(), qty: '1', previous, lot: 'LOT-B', expirationDate: null })).toEqual({ ok: false, error: 'trackingChanged' });
   });
+
+  describe('rules by Tracking Type', () => {
+    const plan = (over: Partial<StockCountLine>, lot: string, expirationDate: string | null, qty = '1', previous: Parameters<typeof planLastScanSave>[0]['previous'] = null) =>
+      planLastScanSave({ line: line(over), qty, previous, lot, expirationDate });
+
+    it('rejects an ED without a Lot on Lot and Serial lines', () => {
+      expect(plan({ tracking_type: 'lot' }, '', '2028-01-31')).toEqual({ ok: false, error: 'lotRequired' });
+      expect(plan({ tracking_type: 'serial' }, ' ', '2028-01-31')).toEqual({ ok: false, error: 'lotRequired' });
+    });
+
+    it('attaches a Lot on Unclassified and None lines, leaving the reclassification and mismatch to the server', () => {
+      for (const tracking_type of ['unknown', 'none'] as const) {
+        expect(plan({ tracking_type }, 'LOT-A', '2028-01-31', '2')).toEqual({
+          ok: true,
+          target: { kind: 'lot', identifier: 'LOT-A', expiration_date: '2028-01-31' },
+          ops: [{ kind: 'record', entry: { identifier: 'LOT-A', quantity: '2', mode: 'attach', expiration_date: '2028-01-31' } }],
+        });
+      }
+    });
+
+    it('sends an ED alone to the expiration list on Unclassified and None lines, even when the line has no ED', () => {
+      expect(plan({ tracking_type: 'unknown', expiration_required: null }, '', '2028-01-31')).toMatchObject({ ok: true, ops: [{ kind: 'expiration', entries: [{ expiration_date: '2028-01-31', quantity: '1' }] }] });
+      expect(plan({ tracking_type: 'none', expiration_required: false }, '', '2028-01-31')).toMatchObject({ ok: true, ops: [{ kind: 'expiration', entries: [{ expiration_date: '2028-01-31', quantity: '1' }] }] });
+    });
+
+    it('moves a mismatched Lot on a None line with a replace', () => {
+      const current = { tracking_type: 'none' as const, tracking_entries: [{ identifier: 'LOT-A', quantity: '1', expiration_date: null }] };
+      expect(plan(current, 'LOT-B', null, '1', { kind: 'lot', identifier: 'LOT-A', expiration_date: null })).toMatchObject({
+        ok: true, ops: [{ kind: 'tracking', entries: [{ identifier: 'LOT-B', quantity: '1', expiration_date: null }] }],
+      });
+    });
+
+    it('attaches a serial only to a scan of qty 1', () => {
+      expect(plan({ tracking_type: 'serial' }, 'SN-1', null, '2')).toEqual({ ok: false, error: 'serialQuantity' });
+      expect(plan({ tracking_type: 'serial' }, 'SN-1', null, '1')).toMatchObject({ ok: true, ops: [{ kind: 'record', entry: { identifier: 'SN-1', quantity: '1' } }] });
+    });
+
+    it('rejects a serial already recorded for the item or on a dispatch, but lets a correction keep its own', () => {
+      const recorded = { tracking_type: 'serial' as const, tracking_entries: [{ identifier: 'SN-1', quantity: '1', expiration_date: null }] };
+      expect(plan(recorded, 'sn-1', null)).toEqual({ ok: false, error: 'serialExists' });
+      const dispatched = { tracking_type: 'serial' as const, pending_issues: [{ reference: 'SJ', quantity: '1', recipient: 'Clinic', direction: 'dispatch' as const, tracking_entries: [{ identifier: 'SN-9', quantity: '1' }] }] };
+      expect(plan(dispatched as Partial<StockCountLine>, 'SN-9', null)).toEqual({ ok: false, error: 'serialExists' });
+      expect(plan(recorded, 'SN-1', '2028-01-31', '1', { kind: 'lot', identifier: 'SN-1', expiration_date: null })).toMatchObject({
+        ok: true, ops: [{ kind: 'tracking', entries: [{ identifier: 'SN-1', quantity: '1', expiration_date: '2028-01-31' }] }],
+      });
+    });
+  });
 });

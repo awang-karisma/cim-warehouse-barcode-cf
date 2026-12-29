@@ -325,6 +325,18 @@ const LineTrackingEditor: Component<{
     }
   };
 
+  /** Clears the Lot or Serial Numbers a Last Scan attached to a None line. */
+  const removeMismatchedEntries = async () => {
+    if (savingEntries()) return;
+    setSavingEntries(true);
+    try {
+      const expected = props.line.tracking_entries.map((entry) => ({ identifier: entry.identifier, quantity: entry.quantity, expiration_date: entry.expiration_date ?? null }));
+      await props.onSaveTrackingEntries(props.line, [], expected);
+    } finally {
+      setSavingEntries(false);
+    }
+  };
+
   const saveExpirationEntries = async () => {
     if (savingExpiration()) return;
     setSavingExpiration(true);
@@ -427,6 +439,8 @@ const LineTrackingEditor: Component<{
         );
       case 'pending_tracking':
         return <Badge variant="warning">{t('localCount.dispatchTrackingReview')}</Badge>;
+      case 'tracking_mismatch':
+        return <Badge variant="warning">{t('localCount.statusTrackingMismatch')}</Badge>;
       case 'unclassified':
         return <Badge variant="warning">{t('localCount.unclassified')}</Badge>;
       default:
@@ -604,9 +618,24 @@ const LineTrackingEditor: Component<{
         </Show>
 
         <Show when={props.line.tracking_type === 'none'}>
-          <p class="text-xs text-muted-foreground">
-            {t('localCount.trackingNotRequired')}
-          </p>
+          <Show
+            when={(props.line.tracking_entries ?? []).length > 0}
+            fallback={<p class="text-xs text-muted-foreground">{t('localCount.trackingNotRequired')}</p>}
+          >
+            <div role="alert" class="space-y-2 rounded-md border border-amber-500/40 bg-amber-50 px-3 py-2.5 text-xs text-amber-950 dark:border-amber-500/35 dark:bg-amber-950/60 dark:text-amber-100">
+              <p>{t('localCount.trackingMismatchNotice')}</p>
+              <ul class="space-y-0.5 font-mono tabular-nums">
+                <For each={props.line.tracking_entries}>
+                  {(entry) => <li>{entry.identifier} · {entry.quantity} {props.line.unit}<Show when={entry.expiration_date}> · {entry.expiration_date}</Show></li>}
+                </For>
+              </ul>
+              <Show when={canEditLine()}>
+                <Button type="button" size="sm" variant="outline" class="h-8 text-xs" disabled={savingEntries()} onClick={() => void removeMismatchedEntries()}>
+                  {t('localCount.removeMismatchedIdentifiers')}
+                </Button>
+              </Show>
+            </div>
+          </Show>
         </Show>
 
         <Show when={isTracked()}>
@@ -1034,7 +1063,7 @@ export const TrackingStep: Component<TrackingStepProps> = (props) => {
       const referenceIssue = props.referenceIssueCodes.has(line.item_code.toUpperCase());
       const exportReadiness = exportReadinessByLine().get(line.id);
       const exportIssue = !!(exportReadiness?.blockers.length || exportReadiness?.warnings.length);
-      const discrepancy = readiness.status === 'qty_mismatch' || referenceIssue;
+      const discrepancy = readiness.status === 'qty_mismatch' || readiness.status === 'tracking_mismatch' || referenceIssue;
       if (mode === 'attention' && !(difference || missing || dispatches || readiness.needsAttention || referenceIssue || exportIssue)) return false;
       if (mode === 'differences' && !difference) return false;
       if (mode === 'missing' && !missing) return false;
@@ -1094,6 +1123,9 @@ export const TrackingStep: Component<TrackingStepProps> = (props) => {
     }
     if (r.status === 'unclassified') {
       return <Badge variant="warning" class="text-[11px]">{t('localCount.unclassified')}</Badge>;
+    }
+    if (r.status === 'tracking_mismatch') {
+      return <Badge variant="warning" class="text-[11px]">{t('localCount.statusTrackingMismatch')}</Badge>;
     }
     if (r.status === 'qty_mismatch') {
       return (

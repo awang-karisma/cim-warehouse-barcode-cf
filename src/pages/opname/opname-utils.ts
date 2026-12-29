@@ -58,6 +58,8 @@ export type LineReadinessStatus =
   | 'missing_count'
   | 'needs_tracking'
   | 'qty_mismatch'
+  /** Lot or Serial Numbers recorded on a line whose Tracking Type is None. */
+  | 'tracking_mismatch'
   | 'missing_expiration'
   | 'none_tracked'
   | 'pending_tracking'
@@ -129,16 +131,18 @@ export function getLineReadiness(line: StockCountLine): LineReadiness {
     };
   }
 
+  if (line.tracking_type === 'none' && (line.tracking_entries ?? []).length > 0) {
+    return { status: 'tracking_mismatch', needsAttention: true, physicalQty, assignedQty, pendingQty, exportTotal, remainingMicros: 0n };
+  }
+
   if (missingExpiration) {
     return { status: 'missing_expiration', needsAttention: true, physicalQty, assignedQty, pendingQty, exportTotal, remainingMicros };
   }
 
   if (line.tracking_type === 'none') {
-    const hasIllegalEntries =
-      (line.tracking_entries ?? []).length > 0;
     return {
-      status: hasIllegalEntries ? 'qty_mismatch' : 'none_tracked',
-      needsAttention: hasIllegalEntries,
+      status: 'none_tracked',
+      needsAttention: false,
       physicalQty,
       assignedQty,
       pendingQty,

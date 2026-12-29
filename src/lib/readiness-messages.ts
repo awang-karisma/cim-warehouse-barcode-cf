@@ -25,6 +25,10 @@ const exact: Record<string, string> = {
   'Tracking identifier contains an ambiguous delimiter or whitespace': 'Nomor pelacakan mengandung pemisah atau spasi yang tidak valid',
   'Serial numbers differ from the Tracking Reference; check the final identifiers before exporting': 'Nomor seri berbeda dari Referensi Pelacakan; periksa nomor akhir sebelum mengekspor',
   'Allocate incoming and outgoing units separately before confirming the Tracking Reference': 'Alokasikan unit masuk dan keluar secara terpisah sebelum mengonfirmasi Referensi Pelacakan',
+  // Last Scan save errors returned by the server.
+  'A Serial Number attaches only to a quantity of 1': 'Nomor seri hanya dapat dilampirkan ke jumlah 1',
+  'This Serial Number is already recorded for this item': 'Nomor seri ini sudah tercatat untuk barang ini',
+  'Enter the Lot first: this item is tracked by Lot or Serial': 'Isi Lot terlebih dahulu: barang ini dilacak per Lot atau nomor seri',
   // Stock movement errors returned by the server.
   'Enter the arrival date and sender for the pending receipt': 'Isi tanggal kedatangan dan pengirim untuk penerimaan tertunda',
   'Pending receipts exceed the physical count': 'Penerimaan tertunda melebihi hitungan fisik',

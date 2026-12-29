@@ -1038,6 +1038,69 @@ describe('counting with tracking', () => {
   });
 });
 
+describe('Last Scan attach rules by Tracking Type', () => {
+  const setLine = (trackingType: string, expirationRequired: string, counted = 3000000) => sqlite.exec(`UPDATE stock_count_sessions SET locked_by = 'admin@example.com', created_by = 'admin@example.com' WHERE id = 1;
+    UPDATE stock_count_lines SET tracking_type = '${trackingType}', expiration_required = ${expirationRequired}, counted_micros = ${counted} WHERE id = 11;
+    DELETE FROM stock_count_tracking_entries WHERE line_id = 11;
+    DELETE FROM stock_count_pending_issues WHERE line_id = 11`);
+  const attach = (identifier: string, quantity = '1', expiration_date: string | null = null) =>
+    recordStockTracking(1, 11, 'token1', { identifier, quantity, mode: 'attach', expiration_date });
+  const scanEvents = () => (sqlite.prepare('SELECT COUNT(*) AS n FROM stock_count_scan_events WHERE line_id = 11').get() as { n: number }).n;
+
+  it('adds a Lot to its Tracking Entry with its ED on a Lot line, and rejects an ED alone', async () => {
+    setLine('lot', '1');
+    expect(await attach('LOT-A', '1', '2028-01-31')).toMatchObject({ ok: true, data: { counted_qty: '3', tracking_type: 'lot', tracking_entries: [{ identifier: 'LOT-A', quantity: '1', expiration_date: '2028-01-31' }] } });
+    expect(await attach('lot-a', '2', '2028-01-31')).toMatchObject({ ok: true, data: { counted_qty: '3', tracking_entries: [{ identifier: 'LOT-A', quantity: '3' }] } });
+    expect(await replaceStockExpirationEntries(1, 11, 'token1', [{ expiration_date: '2028-01-31', quantity: '1' }], [])).toMatchObject({ ok: false, status: 422, message: 'Enter the Lot first: this item is tracked by Lot or Serial' });
+    setLine('serial', '1');
+    expect(await replaceStockExpirationEntries(1, 11, 'token1', [{ expiration_date: '2028-01-31', quantity: '1' }], [])).toMatchObject({ ok: false, status: 422, message: 'Enter the Lot first: this item is tracked by Lot or Serial' });
+    expect(await getStockSession(1, 'token1')).toMatchObject({ ok: true, data: { lines: [{ counted_qty: '3', expiration_entries: [] }] } });
+  });
+
+  it('makes an Unclassified line Lot when a Lot attaches, and sends an ED alone to the expiration list', async () => {
+    setLine('unknown', 'NULL');
+    const dated = [{ expiration_date: '2028-01-31', quantity: '1' }];
+    expect(await replaceStockExpirationEntries(1, 11, 'token1', dated, [])).toMatchObject({ ok: true, data: { tracking_type: 'unknown', expiration_required: true, expiration_entries: dated } });
+    expect(await attach('LOT-A', '2', '2028-01-31')).toMatchObject({ ok: true, data: { counted_qty: '3', tracking_type: 'lot', tracking_entries: [{ identifier: 'LOT-A', quantity: '2', expiration_date: '2028-01-31' }] } });
+    expect(await getStockSession(1, 'token1')).toMatchObject({ ok: true, data: { lines: [{ tracking_type: 'lot' }] } });
+    expect(scanEvents()).toBe(1);
+  });
+
+  it('accepts a Lot on a None line as a tracking mismatch, and an ED alone on the expiration list', async () => {
+    setLine('none', '1');
+    const dated = [{ expiration_date: '2028-01-31', quantity: '1' }];
+    expect(await replaceStockExpirationEntries(1, 11, 'token1', dated, [])).toMatchObject({ ok: true, data: { tracking_type: 'none', expiration_entries: dated } });
+    expect(await attach('LOT-A', '2', '2028-01-31')).toMatchObject({ ok: true, data: { counted_qty: '3', tracking_type: 'none', tracking_entries: [{ identifier: 'LOT-A', quantity: '2' }] } });
+    const readiness = await getStockExportReadiness(1);
+    expect(readiness).toMatchObject({ ok: true });
+    if (!readiness.ok) return;
+    expect(readiness.data.lines[0].blockers).toContain('Tracking identifiers conflict with None');
+    // The mismatched Lot can be moved or removed, but never derives the count.
+    const held = [{ identifier: 'LOT-A', quantity: '2', expiration_date: '2028-01-31' }];
+    expect(await replaceStockTrackingEntries(1, 11, 'token1', [], held, { mode: 'derive', expected_count: '3' })).toMatchObject({ ok: false, status: 409 });
+    expect(await replaceStockTrackingEntries(1, 11, 'token1', [], held)).toMatchObject({ ok: true, data: { counted_qty: '3', tracking_type: 'none', tracking_entries: [] } });
+    expect(scanEvents()).toBe(1);
+  });
+
+  it('stores an ED alone on a line set to have no Expiration Date and marks the ED as applying', async () => {
+    setLine('none', '0');
+    const dated = [{ expiration_date: '2028-01-31', quantity: '1' }];
+    expect(await replaceStockExpirationEntries(1, 11, 'token1', dated, [])).toMatchObject({ ok: true, data: { tracking_type: 'none', expiration_required: true, expiration_entries: dated } });
+    expect(scanEvents()).toBe(1);
+  });
+
+  it('attaches a serial only to qty 1 and only once per item, keeping the scan counted', async () => {
+    setLine('serial', '0');
+    expect(await attach('SN-1', '2')).toMatchObject({ ok: false, status: 422, message: 'A Serial Number attaches only to a quantity of 1' });
+    expect(await attach('SN-1')).toMatchObject({ ok: true, data: { tracking_entries: [{ identifier: 'SN-1', quantity: '1' }] } });
+    expect(await attach('sn-1')).toMatchObject({ ok: false, status: 422, message: 'This Serial Number is already recorded for this item' });
+    expect(await replaceStockPendingIssues(1, 11, 'token1', [{ reference: 'SJ', recipient: 'Clinic', quantity: '1', tracking_entries: [{ identifier: 'SN-9', quantity: '1' }] }])).toMatchObject({ ok: true });
+    expect(await attach('SN-9')).toMatchObject({ ok: false, status: 422, message: 'This Serial Number is already recorded for this item' });
+    expect(await getStockSession(1, 'token1')).toMatchObject({ ok: true, data: { lines: [{ counted_qty: '3', tracking_entries: [{ identifier: 'SN-1', quantity: '1' }] }] } });
+    expect(scanEvents()).toBe(1);
+  });
+});
+
 describe('permanent stock session deletion', () => {
   it('preserves known historical actors and cascades contributors on deletion', async () => {
     expect(sqlite.prepare('SELECT actor FROM stock_count_contributors WHERE session_id = 1 ORDER BY actor').all()).toEqual([
