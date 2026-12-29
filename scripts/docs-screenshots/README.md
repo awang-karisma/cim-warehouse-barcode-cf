@@ -48,9 +48,12 @@ type there is the field reference; in short:
   with a click on **Take over** to capture it as the lock holder.
 - `screen.steps` (optional, app only): what to do on the screen before the
   capture, in order: `{ click }`, `{ fill, text }`, `{ select, value }`,
-  `{ upload, file }` (a mock file built from the dataset, see `MockUpload`) or
+  `{ upload, file }` (a mock file built from the dataset, see `MockUpload`),
+  `{ press, key }` (a key such as `Enter` in a field), `{ hold, until }` (holds
+  Space on a button until `until` shows: the camera's Hold to scan) or
   `{ waitFor }`. Use it to open a panel, a dialog, a filter or an edit row.
-  Steps must never save, delete or confirm anything. The language is switched
+  Steps must never save, delete or confirm anything, unless the entry sets
+  `restoreData` (below). The language is switched
   before the steps run, so each target (`Target`) must work in both languages:
   - a selector string: an ID, a `data-*` attribute, a stable class, or mock
     data such as an item code (`tr:has-text("VGM772")`); add an ID to the app
@@ -58,6 +61,13 @@ type there is the field reference; in short:
   - `{ role, name }` or `{ label }` with the app's UI text key from
     `src/i18n/en.ts` (`{ role: 'button', name: 'localCount.takeover' }`),
     resolved to the label in the capture language. Never a literal label.
+- `restoreData: true` (optional, app only): for a screen that exists only after
+  a write, such as the Last Scan card, which needs a counted scan. The steps
+  may then count, or press Enter to save. The capture copies the seeded data
+  before the first capture (`snapshotData` in `local-app.ts`) and puts it back
+  after each capture of such an entry (`restoreData`), so the other entries,
+  the other language and repeat runs see the same data. Don't use it to skip
+  adding data the screen needs to the mock dataset.
 - `crop`: `{ selector }` of the element to crop to, or `'full-screen'`
   (1280×800 viewport). Prefer a stable selector (role, `data-*`, an ID) over
   layout classes. When the panel has none, give it an `id` in the app

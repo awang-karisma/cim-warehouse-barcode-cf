@@ -11,6 +11,10 @@ export interface LocalApp {
   url: string;
   /** Sets every seeded timestamp to PINNED_TIME (see pinTimestamps). */
   pinTimestamps: () => Promise<void>;
+  /** Keeps a copy of every table's rows inside the database, for restoreData. */
+  snapshotData: () => Promise<void>;
+  /** Puts back the rows saved by snapshotData, undoing what a capture's steps wrote. */
+  restoreData: () => Promise<void>;
   stop: () => void;
 }
 
@@ -63,7 +67,16 @@ export async function startLocalApp(repoRoot: string): Promise<LocalApp> {
     const d1 = (command: string) =>
       run('pnpm', ['exec', 'wrangler', 'd1', 'execute', 'DB', '--local', '--json', '--command', command,
         '--config', join(stateDir, 'wrangler.json'), '--persist-to', join(stateDir, 'state')], repoRoot);
-    return { url, pinTimestamps: () => pinTimestamps(d1), stop };
+    let tables: string[] = [];
+    return {
+      url,
+      pinTimestamps: () => pinTimestamps(d1),
+      snapshotData: async () => {
+        tables = await snapshotData(d1);
+      },
+      restoreData: () => restoreData(d1, tables),
+      stop,
+    };
   } catch (error) {
     stop();
     throw error;
@@ -106,6 +119,34 @@ async function pinTimestamps(d1: (command: string) => Promise<string>) {
       return `UPDATE "${tbl}" SET ${c} = CASE WHEN ${c} LIKE '%T%.%Z' THEN '${isoMs}' WHEN ${c} LIKE '%T%' THEN '${iso}' ELSE '${sqlTime}' END WHERE ${c} IS NOT NULL;`;
     });
   if (updates.length > 0) await d1(updates.join(' '));
+}
+
+// Copies of the app's tables, kept in the same throwaway database.
+const SNAPSHOT_PREFIX = '_docs_snapshot_';
+
+/** Copies every app table (and the AUTOINCREMENT counters) to a snapshot table; returns the app tables. */
+async function snapshotData(d1: (command: string) => Promise<string>): Promise<string[]> {
+  const listed = JSON.parse(
+    await d1(
+      "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'd1_%' AND name NOT LIKE 'sqlite_%' " +
+        `AND name NOT LIKE '_cf_%' AND name NOT LIKE '${SNAPSHOT_PREFIX}%'`,
+    ),
+  ) as { results: { name: string }[] }[];
+  const tables = listed[0].results.map(({ name }) => name);
+  const copies = tables.map((table) => `DROP TABLE IF EXISTS "${SNAPSHOT_PREFIX}${table}"; CREATE TABLE "${SNAPSHOT_PREFIX}${table}" AS SELECT * FROM "${table}";`);
+  await d1([...copies, `DROP TABLE IF EXISTS "${SNAPSHOT_PREFIX}sequence"; CREATE TABLE "${SNAPSHOT_PREFIX}sequence" AS SELECT * FROM sqlite_sequence;`].join(' '));
+  return tables;
+}
+
+/** Replaces every app table's rows with its snapshot, in one batch with foreign keys checked at the end. */
+async function restoreData(d1: (command: string) => Promise<string>, tables: string[]) {
+  if (tables.length === 0) throw new Error('restoreData needs snapshotData first');
+  await d1([
+    'PRAGMA defer_foreign_keys = on;',
+    ...tables.map((table) => `DELETE FROM "${table}";`),
+    ...tables.map((table) => `INSERT INTO "${table}" SELECT * FROM "${SNAPSHOT_PREFIX}${table}";`),
+    `DELETE FROM sqlite_sequence; INSERT INTO sqlite_sequence SELECT * FROM "${SNAPSHOT_PREFIX}sequence";`,
+  ].join(' '));
 }
 
 function run(command: string, args: string[], cwd: string): Promise<string> {

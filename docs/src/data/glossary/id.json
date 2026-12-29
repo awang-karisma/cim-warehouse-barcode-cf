@@ -28,6 +28,10 @@
     "definition": "Satu kali pindai yang menambah jumlah terhitung pada Baris Opname.",
     "aliases": ["pemindaian"]
   },
+  "Pindaian Terakhir": {
+    "definition": "Pemindaian terbaru di langkah penghitungan, ditampilkan sebagai kartu di bawah kolom pindai; Nomor Lot, Nomor Seri, atau Tanggal Kedaluwarsa yang disimpan di sana dikaitkan ke jumlah pindaian itu yang sudah terhitung, bukan dihitung lagi.",
+    "aliases": ["pindaian terakhir"]
+  },
   "Mode Buta": {
     "definition": "Pengaturan Sesi Opname yang menyembunyikan jumlah acuan dan Referensi Pelacakan setiap Baris Opname dari penghitung, agar hasil hitung fisik tidak terpengaruh catatan pembukuan.",
     "aliases": ["mode buta"]

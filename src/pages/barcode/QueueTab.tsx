@@ -29,6 +29,7 @@ import { useI18n } from '~/i18n';
 import { QTY_MODE } from '~/domain';
 import type { BarcodeQueueItem } from '~/lib/barcode-queue-db';
 import { ApiError, unwrapWarehouseResult } from '~/lib/warehouse-result';
+import { validateBarcodeQueueField } from '~/lib/input-validation';
 import { useBarcodeWorkspace } from '~/stores/barcodeWorkspace';
 import type { StockCountCatalogItem } from '~/types';
 import { QueuePrintPlan } from './QueuePrintPlan';
@@ -57,20 +58,18 @@ const QueueCell: Component<{
     editing = false;
     const value = draft();
     const id = editingId;
-    if (props.field === 'quantity') {
-      const number = Number(value);
-      if (!/^\d+$/.test(value) || !Number.isSafeInteger(number) || number < 1) {
-        setInvalidItem(id);
-        setDraft(String(props.item.quantity));
-      } else if (value !== initialValue) {
-        void ws.updateItemField(id, 'quantity', number).then(() => {
-          setInvalidItem((current) => current === id ? undefined : current);
-        }).catch(props.onError);
-      } else {
-        setInvalidItem(undefined);
-      }
+    const error = validateBarcodeQueueField(props.field, value);
+    if (error) {
+      setInvalidItem(id);
+      setDraft(String(props.item[props.field]));
+      props.onError(new Error(error));
     } else if (value !== initialValue) {
-      void ws.updateItemField(id, props.field, value).catch(props.onError);
+      const nextValue = props.field === 'quantity' ? Number(value) : value;
+      void ws.updateItemField(id, props.field, nextValue as never).then(() => {
+        setInvalidItem((current) => current === id ? undefined : current);
+      }).catch(props.onError);
+    } else {
+      setInvalidItem(undefined);
     }
     props.onEditing(false);
   };

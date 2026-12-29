@@ -28,6 +28,10 @@
     "definition": "A single scan that adds to an Opname Line's counted quantity.",
     "aliases": ["scan event"]
   },
+  "Last Scan": {
+    "definition": "The most recent Scan Event in the Counting step, shown as a card under the scan input; a Lot Number, Serial Number or Expiration Date saved there attaches to that scan's already counted quantity instead of counting again.",
+    "aliases": ["last scan"]
+  },
   "Blind Mode": {
     "definition": "An Opname Session setting that hides each Opname Line's expected quantity and Tracking Reference from the people counting, so the physical count is not influenced by what the books say.",
     "aliases": ["blind mode"]

@@ -7,6 +7,8 @@ import {
   Show,
   type Component,
 } from 'solid-js';
+import * as v from 'valibot';
+import { NonNegativeStockQuantitySchema, validationMessage } from '~/lib/input-validation';
 import { DataTable } from '~/components/DataTable';
 import {
   IconAlertTriangle,
@@ -25,6 +27,7 @@ import {
   IconX,
 } from '~/components/icons';
 import { CameraScanDialog } from '~/components/scanner/CameraScanDialog';
+import { AlertDialog, AlertDialogContent, AlertDialogDescription, AlertDialogTitle } from '~/components/ui/alert-dialog';
 import { Badge } from '~/components/ui/badge';
 import { Button } from '~/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '~/components/ui/card';
@@ -36,13 +39,17 @@ import {
   TableRow,
 } from '~/components/ui/table';
 import { useI18n } from '~/i18n';
-import { stockCodeKey, parseStockQuantity, formatStockQuantity } from '~/lib/stock-quantity';
+import { formatExpirationInput, parseExpirationInput } from '~/lib/expiration-date-input';
+import { isoToExpirationDigits, parseGs1 } from '~/lib/gs1';
+import { SCAN_BURST_MAX_GAP_MS, createScanBurstTracker, matchBurstItemCode } from '~/lib/scan-burst';
+import { stockCodeKey } from '~/lib/stock-quantity';
 import type {
   StockCountLine,
   StockCountScanEvent,
   StockCountSessionDetail,
   StockCountSessionHeader,
 } from '~/types';
+import type { LastScan, LastScanSaveOutcome, LotExpirationChoice, LotExpirationConflict } from './last-scan-save';
 
 export interface CountingStepProps {
   session: StockCountSessionDetail | StockCountSessionHeader;
@@ -54,11 +61,14 @@ export interface CountingStepProps {
   scanQueue: Array<{ code: string; qty: string }>;
   scanStopped: boolean;
   events: StockCountScanEvent[];
-  onSubmitScans: (scans: Array<{ code: string; qty: string }>) => boolean;
+  /** Counts the scans; a camera batch also carries each code's Lot/ED, attached once it is counted. */
+  onSubmitScans: (scans: Array<{ code: string; qty: string; lot?: string; expiration_date?: string | null }>) => boolean;
   onDiscardFailedScan: () => void;
   onSaveCount: (lineId: number, itemCode: string, qty: string) => Promise<boolean>;
-  onRecordTracking: (lineId: number, entry: { identifier: string; quantity: string; mode: 'count' | 'attach'; expiration_date: string | null }) => Promise<boolean>;
-  onSaveExpirationEntries: (line: StockCountLine, entries: Array<{ expiration_date: string; quantity: string }>, expected: Array<{ expiration_date: string; quantity: string }>) => Promise<boolean>;
+  /** The most recent scan of this session, or null before the first one. */
+  lastScan: LastScan | null;
+  /** Attaches the card's Lot and ED to that scan, queued behind it. */
+  onSaveLastScan: (seq: number, input: { lot: string; expiration_date: string | null; expiration_choice?: LotExpirationChoice }) => Promise<LastScanSaveOutcome>;
   onValidationError: (message: string) => void;
   onTakeover: () => Promise<void>;
   onToggleBlind: () => Promise<void>;
@@ -91,47 +101,236 @@ export const CountingStep: Component<CountingStepProps> = (props) => {
   const [savingLineId, setSavingLineId] = createSignal<number | null>(null);
   const [showHistory, setShowHistory] = createSignal(false);
   const [selectedIds, setSelectedIds] = createSignal<Set<number>>(new Set());
-  const [showTracking, setShowTracking] = createSignal(false);
-  const [trackingCode, setTrackingCode] = createSignal('');
-  const [trackingIdentifier, setTrackingIdentifier] = createSignal('');
-  const [trackingQty, setTrackingQty] = createSignal('1');
-  const [trackingDate, setTrackingDate] = createSignal('');
-  const [trackingMode, setTrackingMode] = createSignal<'count' | 'attach'>('count');
-  const [savingTracking, setSavingTracking] = createSignal(false);
-  const trackingLine = createMemo(() => props.lines.find((line) => stockCodeKey(line.item_code) === stockCodeKey(trackingCode())));
-  const dateOnly = () => !!trackingLine() && trackingLine()!.expiration_required === true && ['none', 'unknown'].includes(trackingLine()!.tracking_type);
-
-  const submitTracking = async () => {
-    const line = trackingLine();
-    if (!line || savingTracking() || props.scanQueue.length > 0 || props.scanStopped) return;
-    setSavingTracking(true);
-    try {
-      const existing = line.expiration_entries ?? [];
-      const previous = existing.find((entry) => entry.expiration_date === trackingDate());
-      let ok: boolean;
-      if (dateOnly()) {
-        let quantity: string;
-        try {
-          const delta = parseStockQuantity(trackingQty());
-          if (delta <= 0n) throw new Error();
-          quantity = formatStockQuantity((previous ? parseStockQuantity(previous.quantity) : 0n) + delta);
-        } catch {
-          props.onValidationError(t('localCount.requestFailed'));
-          return;
-        }
-        ok = await props.onSaveExpirationEntries(line, [...existing.filter((entry) => entry.expiration_date !== trackingDate()), { expiration_date: trackingDate(), quantity }], existing);
-      } else {
-        ok = await props.onRecordTracking(line.id, {
-          identifier: trackingIdentifier(), quantity: line.tracking_type === 'serial' ? '1' : trackingQty(),
-          mode: trackingMode(), expiration_date: trackingDate() || null,
-        });
-      }
-      if (ok) { setTrackingIdentifier(''); setTrackingQty('1'); setTrackingDate(''); }
-    } finally { setSavingTracking(false); }
-  };
-
+  const [lot, setLot] = createSignal('');
+  const [expiry, setExpiry] = createSignal('');
+  const [cardStatus, setCardStatus] = createSignal<
+    { kind: 'saving' | 'saved' } | { kind: 'error'; text: string } | null
+  >(null);
+  let cardSaveToken = 0;
+  /** Set when a scanner burst in Lot/ED discarded unsaved text; cleared by the next edit, save or scan-bar scan. */
+  const [lotNotSaved, setLotNotSaved] = createSignal(false);
+  const scanBurst = createScanBurstTracker();
+  /** The open "Lot already has a different ED" popup, with the save it answers. */
+  const [lotConflict, setLotConflict] = createSignal<{
+    seq: number;
+    code: string;
+    itemCode: string;
+    itemName: string;
+    unit: string;
+    lot: string;
+    expirationDate: string | null;
+    conflict: LotExpirationConflict;
+  } | null>(null);
+  /** Set when scanner input arrived while the popup was open. */
+  const [conflictInputBlocked, setConflictInputBlocked] = createSignal(false);
+  /** Timestamp of the last key the popup swallowed, so a scanner's closing Enter is swallowed too. */
+  let conflictBlockedKeyAt = Number.NEGATIVE_INFINITY;
+  /** Where focus goes when the popup closes: scan input after Keep/Replace, Lot after Cancel. */
+  let conflictCloseFocus: 'scan' | 'lot' = 'lot';
+  let conflictKeepRef: HTMLButtonElement | undefined;
+  let conflictReplaceRef: HTMLButtonElement | undefined;
+  let conflictCancelRef: HTMLButtonElement | undefined;
   let qtyInputRef: HTMLInputElement | undefined;
   let scanInputRef: HTMLInputElement | undefined;
+  let lotInputRef: HTMLInputElement | undefined;
+  let expiryInputRef: HTMLInputElement | undefined;
+
+  // Every new scan starts a fresh card: no Lot/ED carries over, except the
+  // Lot/ED a camera batch already queued for that scan. The memos keep the
+  // effect from re-running when the same scan only settles.
+  const lastScanSeq = createMemo(() => props.lastScan?.seq ?? null);
+  const lastScanInitialLot = createMemo(() => props.lastScan?.initialLot ?? '');
+  const lastScanInitialExpiry = createMemo(() => props.lastScan?.initialExpirationDate ?? null);
+  createEffect(
+    () => [lastScanSeq(), lastScanInitialLot(), lastScanInitialExpiry()] as const,
+    ([, initialLot, initialExpiry]) => {
+      cardSaveToken += 1;
+      setLot(initialLot);
+      setExpiry(initialExpiry ? formatExpirationInput(isoToExpirationDigits(initialExpiry)) : '');
+      setCardStatus(null);
+      setLotConflict(null);
+    },
+  );
+
+  const cardLine = createMemo(() => {
+    const last = props.lastScan;
+    if (!last) return undefined;
+    if (last.lineId !== null) return props.lines.find((line) => line.id === last.lineId);
+    return props.lines.find((line) => stockCodeKey(line.item_code) === stockCodeKey(last.code));
+  });
+  const cardEnabled = () => props.lastScan !== null;
+
+  /** Tab and Shift+Tab cycle only qty → scan → Lot → ED (qty ↔ scan before the first scan). */
+  const moveInScanLoop = (from: HTMLInputElement, step: 1 | -1) => {
+    const loop = (cardEnabled() ? [qtyInputRef, scanInputRef, lotInputRef, expiryInputRef] : [qtyInputRef, scanInputRef])
+      .filter((el): el is HTMLInputElement => !!el && !el.disabled);
+    const index = loop.indexOf(from);
+    loop[(index + step + loop.length) % loop.length]?.focus();
+  };
+  const handleLoopTab = (e: KeyboardEvent & { currentTarget: HTMLInputElement }) => {
+    if (e.key !== 'Tab') return false;
+    e.preventDefault();
+    moveInScanLoop(e.currentTarget, e.shiftKey ? -1 : 1);
+    return true;
+  };
+
+  const saveLastScanCard = async () => {
+    const last = props.lastScan;
+    if (!last) return;
+    const parsed = parseExpirationInput(expiry());
+    if (!parsed.ok) {
+      setCardStatus({ kind: 'error', text: t('localCount.lastScanInvalidDate') });
+      return;
+    }
+    await submitCardSave(last.seq, last.code, { lot: lot().trim(), expiration_date: parsed.date });
+  };
+
+  /** Queues a card save; a Lot ED conflict opens the popup instead of a message. */
+  const submitCardSave = async (seq: number, code: string, input: { lot: string; expiration_date: string | null; expiration_choice?: LotExpirationChoice }) => {
+    scanInputRef?.focus();
+    setLotNotSaved(false);
+    const token = ++cardSaveToken;
+    setCardStatus({ kind: 'saving' });
+    const outcome = await props.onSaveLastScan(seq, input);
+    if (token !== cardSaveToken) {
+      // The card has moved on to a newer scan; report a failure elsewhere.
+      if (!outcome.ok) props.onValidationError(t('localCount.lastScanSaveFailed', { code, message: outcome.message }));
+      return;
+    }
+    if (!outcome.ok && outcome.conflict) {
+      const line = cardLine();
+      setCardStatus(null);
+      setConflictInputBlocked(false);
+      conflictBlockedKeyAt = Number.NEGATIVE_INFINITY;
+      conflictCloseFocus = 'lot';
+      setLotConflict({
+        seq, code, itemCode: line?.item_code ?? code, itemName: line?.item_name ?? '', unit: line?.unit ?? '',
+        lot: input.lot, expirationDate: input.expiration_date, conflict: outcome.conflict,
+      });
+      return;
+    }
+    setCardStatus(outcome.ok ? { kind: 'saved' } : { kind: 'error', text: outcome.message });
+  };
+
+  /** Keep existing or Replace ED: save again through the queue with the operator's choice. */
+  const resolveLotConflict = (choice: LotExpirationChoice) => {
+    const open = lotConflict();
+    if (!open) return;
+    conflictCloseFocus = 'scan';
+    setLotConflict(null);
+    void submitCardSave(open.seq, open.code, { lot: open.lot, expiration_date: open.expirationDate, expiration_choice: choice });
+  };
+
+  /** Cancel: nothing is saved, the typed values stay in the card and focus returns to Lot. */
+  const cancelLotConflict = () => {
+    if (!lotConflict()) return;
+    conflictCloseFocus = 'lot';
+    setLotConflict(null);
+    setCardStatus({ kind: 'error', text: t('localCount.lastScanConflictCancelled') });
+  };
+
+  /**
+   * Every key inside the popup lands here. Characters are scanner input (or
+   * typing) and are swallowed with a visible error, as is the Enter that ends
+   * a scanner burst; nothing reaches the scan input, the card or the queue.
+   */
+  const handleConflictKeyDown = (e: KeyboardEvent) => {
+    if (e.key === 'Tab') return;
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      cancelLotConflict();
+      return;
+    }
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.timeStamp - conflictBlockedKeyAt <= SCAN_BURST_MAX_GAP_MS) {
+        conflictBlockedKeyAt = e.timeStamp;
+        return;
+      }
+      if (e.target === conflictReplaceRef) resolveLotConflict('replace');
+      else if (e.target === conflictCancelRef) cancelLotConflict();
+      else resolveLotConflict('keep');
+      return;
+    }
+    if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      e.preventDefault();
+      e.stopPropagation();
+      conflictBlockedKeyAt = e.timeStamp;
+      setConflictInputBlocked(true);
+    }
+  };
+
+  /** Guards the scan bar and card while the popup is open, in case a key gets past its focus trap. */
+  const blockedByConflict = (e?: KeyboardEvent) => {
+    if (!lotConflict()) return false;
+    e?.preventDefault();
+    setConflictInputBlocked(true);
+    return true;
+  };
+
+  const formatIsoDate = (iso: string | null) => (iso ? formatExpirationInput(isoToExpirationDigits(iso)) : t('localCount.lotConflictNoEd'));
+
+  /** A scanner-speed burst of an item code typed into Lot/ED is a new scan; the unsaved Lot/ED is dropped. */
+  const handleScanBurst = (e: KeyboardEvent) => {
+    const text = scanBurst.key(e.key, e.timeStamp);
+    if (text === null || matchBurstItemCode(text, props.lines.map((line) => line.item_code)) === null) return false;
+    e.preventDefault();
+    setLot('');
+    setExpiry('');
+    submitScanCode(text);
+    setLotNotSaved(true);
+    return true;
+  };
+
+  /**
+   * A GS1 code read into the scan bar or the Lot field fills the card's Lot
+   * (AI 10, else AI 21) and ED (AI 17) and focuses ED, so Enter there saves.
+   * Returns false when `text` is not GS1.
+   */
+  const fillCardFromGs1 = (text: string) => {
+    const gs1 = parseGs1(text);
+    if (!gs1) return false;
+    if (!props.lastScan) {
+      setCardStatus({ kind: 'error', text: t('localCount.gs1ScanItemFirst') });
+      return true;
+    }
+    if (!gs1.lot && !gs1.expirationDate) {
+      setCardStatus({ kind: 'error', text: t('localCount.gs1NoTrackingData') });
+      return true;
+    }
+    setLot(gs1.lot ?? '');
+    setExpiry(gs1.expirationDate ? formatExpirationInput(isoToExpirationDigits(gs1.expirationDate)) : '');
+    setCardStatus(null);
+    expiryInputRef?.focus();
+    return true;
+  };
+
+  /** All Lot field keys go through here: scanner bursts first, then GS1 on Enter. */
+  const handleLotKeyDown = (e: KeyboardEvent & { currentTarget: HTMLInputElement }) => {
+    if (blockedByConflict(e)) return;
+    if (handleScanBurst(e)) return;
+    if (handleLoopTab(e)) return;
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      if (fillCardFromGs1(e.currentTarget.value)) return;
+      expiryInputRef?.focus();
+    }
+  };
+
+  const handleExpiryKeyDown = (e: KeyboardEvent & { currentTarget: HTMLInputElement }) => {
+    if (blockedByConflict(e)) return;
+    if (handleScanBurst(e)) return;
+    if (handleLoopTab(e)) return;
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      void saveLastScanCard();
+    }
+  };
+
+  const trackingTypeLabel = (trackingType: StockCountLine['tracking_type']) =>
+    trackingType === 'lot' ? 'Lot' : trackingType === 'serial' ? 'Serial' : trackingType === 'none' ? t('localCount.none') : t('localCount.unknown');
 
   const canMutate = () =>
     props.session.status === 'active' &&
@@ -202,8 +401,9 @@ export const CountingStep: Component<CountingStepProps> = (props) => {
     });
   };
 
-  const submitScanBar = () => {
-    const ok = props.onSubmitScans([{ code: scan(), qty: scanQty() }]);
+  const submitScanCode = (code: string) => {
+    if (blockedByConflict()) return;
+    const ok = props.onSubmitScans([{ code, qty: scanQty() }]);
     if (ok) {
       setScan('');
       setScanQty('1');
@@ -212,6 +412,16 @@ export const CountingStep: Component<CountingStepProps> = (props) => {
       qtyInputRef?.focus();
       qtyInputRef?.select();
     }
+  };
+  const submitScanBar = () => {
+    if (blockedByConflict()) return;
+    setLotNotSaved(false);
+    if (fillCardFromGs1(scan())) {
+      setScan('');
+      if (!props.lastScan) scanInputRef?.focus();
+      return;
+    }
+    submitScanCode(scan());
   };
 
   const startEditingLine = (line: StockCountLine) => {
@@ -226,6 +436,11 @@ export const CountingStep: Component<CountingStepProps> = (props) => {
 
   const commitEditingLine = async (line: StockCountLine) => {
     if (savingLineId() === line.id) return;
+    const validationError = validationMessage(v.safeParse(NonNegativeStockQuantitySchema, editingQty()));
+    if (validationError) {
+      props.onValidationError(validationError);
+      return;
+    }
     setSavingLineId(line.id);
     try {
       const ok = await props.onSaveCount(line.id, line.item_code, editingQty());
@@ -236,6 +451,7 @@ export const CountingStep: Component<CountingStepProps> = (props) => {
       setSavingLineId(null);
     }
   };
+  const editingQtyValid = () => !validationMessage(v.safeParse(NonNegativeStockQuantitySchema, editingQty()));
 
   const toggleHistoryPanel = async () => {
     if (!showHistory()) {
@@ -376,6 +592,8 @@ export const CountingStep: Component<CountingStepProps> = (props) => {
                       if (!scanQty().trim()) setScanQty('1');
                     }}
                     onKeyDown={(e) => {
+                      if (blockedByConflict(e)) return;
+                      if (handleLoopTab(e)) return;
                       if (e.key === 'Enter') {
                         e.preventDefault();
                         if (!scanQty().trim()) setScanQty('1');
@@ -390,10 +608,12 @@ export const CountingStep: Component<CountingStepProps> = (props) => {
                       ref={scanInputRef}
                       class="h-10 sm:h-9 w-full rounded-md border border-input bg-background pl-8 pr-3 text-sm font-mono focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                       autofocus
-                      disabled={props.scanStopped || savingTracking()}
+                      disabled={props.scanStopped}
                       value={scan()}
                       onInput={(e) => setScan(e.currentTarget.value)}
                       onKeyDown={(e) => {
+                        if (blockedByConflict(e)) return;
+                        if (handleLoopTab(e)) return;
                         if (e.key === '*' && !scan().trim()) {
                           e.preventDefault();
                           qtyInputRef?.focus();
@@ -412,7 +632,7 @@ export const CountingStep: Component<CountingStepProps> = (props) => {
                     variant="outline"
                     size="icon"
                     class="h-10 w-10 sm:h-9 sm:w-9 shrink-0"
-                    disabled={props.scanStopped || savingTracking()}
+                    disabled={props.scanStopped}
                     title={t('localCount.cameraScan')}
                     aria-label={t('localCount.cameraScan')}
                     onClick={() => setCameraOpen(true)}
@@ -423,49 +643,117 @@ export const CountingStep: Component<CountingStepProps> = (props) => {
                     type="button"
                     size="sm"
                     class="h-10 shrink-0 px-2 text-xs sm:h-9 sm:px-3"
-                    disabled={props.scanStopped || savingTracking() || !scan().trim()}
+                    disabled={props.scanStopped || !scan().trim()}
                     onClick={submitScanBar}
                   >
                     {t('localCount.count')}
                   </Button>
                 </div>
               </div>
-              <Button type="button" variant="outline" size="sm" class="h-8 text-xs" onClick={() => setShowTracking(!showTracking())}>
-                {t('localCount.captureTracking')}
-              </Button>
-              <Show when={showTracking()}>
-                <div class="max-h-[40vh] space-y-2 overflow-y-auto rounded-md border bg-background p-3">
-                  <p class="text-xs text-muted-foreground">{t('localCount.trackingDuringCountHelp')}</p>
-                  <div class="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
-                    <label class="space-y-1 text-xs">{t('localCount.colCode')}
-                      <input aria-label={t('localCount.colCode')} class="h-9 w-full rounded-md border bg-background px-2" value={trackingCode()} onInput={(e) => setTrackingCode(e.currentTarget.value)} />
-                    </label>
-                    <Show when={!dateOnly()}><label class="space-y-1 text-xs">{t('localCount.identifierLabel')}
-                      <input aria-label={t('localCount.identifierLabel')} class="h-9 w-full rounded-md border bg-background px-2" value={trackingIdentifier()} onInput={(e) => setTrackingIdentifier(e.currentTarget.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void submitTracking(); } }} />
-                    </label></Show>
-                    <label class="space-y-1 text-xs">{t('common.qty')}
-                      <input aria-label={t('localCount.trackingQuantity')} inputmode="decimal" class="h-9 w-full rounded-md border bg-background px-2" value={trackingLine()?.tracking_type === 'serial' ? '1' : trackingQty()} disabled={trackingLine()?.tracking_type === 'serial'} onInput={(e) => setTrackingQty(e.currentTarget.value)} />
-                    </label>
-                    <label class="space-y-1 text-xs">{t('localCount.expirationDate')}
-                      <input aria-label={t('localCount.expirationDate')} type="date" class="h-9 w-full rounded-md border bg-background px-2" value={trackingDate()} onInput={(e) => setTrackingDate(e.currentTarget.value)} />
-                    </label>
-                  </div>
-                  <Show when={trackingCode().trim() && !dateOnly() && (!trackingLine() || !['lot', 'serial'].includes(trackingLine()!.tracking_type))}>
-                    <p class="text-xs text-amber-700 dark:text-amber-300">{t('localCount.selectTrackedItem')}</p>
-                    <Show when={trackingLine()}><Button type="button" variant="outline" size="sm" onClick={() => props.onGoToTracking(trackingLine()!.id)}>{t('localCount.step3Title')}</Button></Show>
+              {/* Last Scan card: always reserved so the layout never moves */}
+              <section
+                id="opname-last-scan"
+                aria-label={t('localCount.lastScanTitle')}
+                class="min-h-[7.5rem] space-y-2 rounded-md border bg-background p-2.5"
+              >
+                <div class="flex flex-wrap items-start justify-between gap-2">
+                  <Show
+                    when={props.lastScan}
+                    fallback={<p class="text-xs text-muted-foreground">{t('localCount.lastScanEmpty')}</p>}
+                  >
+                    {(last) => (
+                      <div class="min-w-0 space-y-0.5">
+                        <div class="flex flex-wrap items-center gap-1.5">
+                          <span class="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">{t('localCount.lastScanTitle')}</span>
+                          <span data-testid="last-scan-code" class="font-mono text-xs font-semibold break-all">{cardLine()?.item_code ?? last().code}</span>
+                          <Show when={cardLine()}>
+                            {(line) => (
+                              <>
+                                <Badge variant={trackingBadgeVariant(line().tracking_type)} class="text-[11px]">{trackingTypeLabel(line().tracking_type)}</Badge>
+                                <Show when={line().expiration_required}>
+                                  <Badge variant="outline" class="text-[11px]">{t('localCount.lastScanEdRequired')}</Badge>
+                                </Show>
+                              </>
+                            )}
+                          </Show>
+                        </div>
+                        <div class="truncate text-xs">{cardLine()?.item_name ?? ''}</div>
+                        <div class="flex flex-wrap gap-x-3 text-xs text-muted-foreground tabular-nums">
+                          <span>{t('localCount.lastScanQty')}: <strong data-testid="last-scan-qty" class="font-mono text-foreground">+{last().qty}</strong></span>
+                          <Show when={cardLine()}>
+                            {(line) => (
+                              <span data-testid="last-scan-running">{t('localCount.lastScanCounted')}: <strong class="font-mono text-foreground">{line().counted_qty ?? '—'} {line().unit}</strong></span>
+                            )}
+                          </Show>
+                        </div>
+                      </div>
+                    )}
                   </Show>
-                  <Show when={dateOnly()}><p class="text-xs text-muted-foreground">{t('localCount.expirationCaptureHelp')}</p></Show>
-                  <div class="flex flex-wrap items-center gap-2">
-                    <Show when={!dateOnly()}><label class="text-xs">{t('localCount.trackingAction')}{' '}
-                      <select aria-label={t('localCount.trackingAction')} class="h-9 rounded-md border bg-background px-2" value={trackingMode()} onChange={(e) => setTrackingMode(e.currentTarget.value as 'count' | 'attach')}>
-                        <option value="count">{t('localCount.countWithTracking')}</option>
-                        <option value="attach">{t('localCount.attachAlreadyCounted')}</option>
-                      </select>
-                    </label></Show>
-                    <Button type="button" size="sm" disabled={savingTracking() || props.scanQueue.length > 0 || props.scanStopped || !trackingLine() || (dateOnly() ? !trackingDate() : !trackingIdentifier().trim() || !['lot', 'serial'].includes(trackingLine()!.tracking_type))} onClick={() => void submitTracking()}>{t('localCount.saveTrackingCapture')}</Button>
-                  </div>
+                  <Show when={cardLine()}>
+                    {(line) => (
+                      <Button type="button" variant="ghost" size="sm" class="h-7 gap-1 text-xs" onClick={() => props.onGoToTracking(line().id)}>
+                        <span>{t('localCount.step3Title')}</span>
+                        <IconChevronRight class="size-3.5" />
+                      </Button>
+                    )}
+                  </Show>
                 </div>
-              </Show>
+                <div class="flex flex-wrap items-end gap-2">
+                  <label class="min-w-0 flex-1 space-y-1 text-xs">
+                    <span class="text-muted-foreground">{t('localCount.lastScanLot')}</span>
+                    <input
+                      ref={lotInputRef}
+                      id="opname-last-scan-lot"
+                      aria-label={t('localCount.lastScanLot')}
+                      class="h-9 w-full rounded-md border border-input bg-background px-2 font-mono text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
+                      autocomplete="off"
+                      disabled={!cardEnabled()}
+                      value={lot()}
+                      onFocus={() => scanBurst.reset()}
+                      onInput={(e) => {
+                        setLotNotSaved(false);
+                        setLot(e.currentTarget.value);
+                      }}
+                      onKeyDown={handleLotKeyDown}
+                    />
+                  </label>
+                  <label class="w-36 shrink-0 space-y-1 text-xs">
+                    <span class="text-muted-foreground">{t('localCount.lastScanExpiration')}</span>
+                    <input
+                      ref={expiryInputRef}
+                      id="opname-last-scan-ed"
+                      aria-label={t('localCount.lastScanExpiration')}
+                      type="text"
+                      inputmode="numeric"
+                      autocomplete="off"
+                      placeholder="dd/mm/yyyy"
+                      class="h-9 w-full rounded-md border border-input bg-background px-2 font-mono text-sm tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
+                      disabled={!cardEnabled()}
+                      value={expiry()}
+                      onFocus={() => scanBurst.reset()}
+                      onInput={(e) => {
+                        setLotNotSaved(false);
+                        const masked = formatExpirationInput(e.currentTarget.value);
+                        e.currentTarget.value = masked;
+                        setExpiry(masked);
+                      }}
+                      onKeyDown={handleExpiryKeyDown}
+                    />
+                  </label>
+                </div>
+                <p
+                  role={cardStatus()?.kind === 'error' ? 'alert' : 'status'}
+                  class={['min-h-4 text-xs', cardStatus()?.kind === 'error' ? 'text-red-700 dark:text-red-300' : 'text-muted-foreground']}
+                >
+                  {(() => {
+                    const status = cardStatus();
+                    if (!status && lotNotSaved()) return t('localCount.lastScanLotNotSaved');
+                    if (!status) return cardEnabled() ? t('localCount.lastScanHelp') : '';
+                    if (status.kind === 'error') return status.text;
+                    return status.kind === 'saving' ? t('localCount.lastScanSaving') : t('localCount.lastScanSaved');
+                  })()}
+                </p>
+              </section>
 
               <Show when={props.scanQueue.length > 0}>
                 <p class="truncate text-xs text-muted-foreground font-mono tabular-nums">
@@ -694,7 +982,7 @@ export const CountingStep: Component<CountingStepProps> = (props) => {
                             </>
                           }>
                             <input type="text" inputmode="decimal" autofocus aria-label={t('localCount.colPhysical')} class="h-8 w-24 rounded-md border border-input bg-background px-2 text-right text-xs font-mono tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" value={editingQty()} onInput={(e) => setEditingQty(e.currentTarget.value)} onKeyDown={(e) => { if (e.key === 'Enter') void commitEditingLine(line()); else if (e.key === 'Escape') cancelEditingLine(); }} />
-                            <Button type="button" size="sm" class="h-8 w-8 p-0" aria-label={t('common.save')} disabled={savingLineId() === line().id} onClick={() => void commitEditingLine(line())}><IconCheck class="size-3.5" /></Button>
+                            <Button type="button" size="sm" class="h-8 w-8 p-0" aria-label={t('common.save')} disabled={savingLineId() === line().id || !editingQtyValid()} onClick={() => void commitEditingLine(line())}><IconCheck class="size-3.5" /></Button>
                             <Button type="button" variant="ghost" size="sm" class="h-8 w-8 p-0" aria-label={t('common.cancel')} onClick={cancelEditingLine}><IconX class="size-3.5" /></Button>
                           </Show>
                         </div>
@@ -821,7 +1109,7 @@ export const CountingStep: Component<CountingStepProps> = (props) => {
                                   size="sm"
                                   class="h-8 px-2 text-xs"
                                   aria-label={t('common.save')}
-                                  disabled={savingLineId() === line().id}
+                                  disabled={savingLineId() === line().id || !editingQtyValid()}
                                   onClick={() => void commitEditingLine(line())}
                                 >
                                   <IconCheck class="size-3.5" />
@@ -913,6 +1201,67 @@ export const CountingStep: Component<CountingStepProps> = (props) => {
           />
         )}
       </Show>
+
+      {/* A Lot that already has a different ED: ask before saving. */}
+      <AlertDialog open={lotConflict() !== null} onOpenChange={(open) => { if (!open) cancelLotConflict(); }}>
+        <AlertDialogContent
+          id="opname-lot-conflict"
+          class="max-h-[calc(100dvh-2rem)] overflow-y-auto"
+          onKeyDown={handleConflictKeyDown}
+          onOpenAutoFocus={(e: Event) => {
+            e.preventDefault();
+            conflictKeepRef?.focus();
+          }}
+          onCloseAutoFocus={(e: Event) => {
+            e.preventDefault();
+            (conflictCloseFocus === 'scan' ? scanInputRef : lotInputRef)?.focus();
+          }}
+        >
+          <Show when={lotConflict()}>
+            {(open) => (
+              <>
+                <AlertDialogTitle>{t('localCount.lotConflictTitle')}</AlertDialogTitle>
+                <AlertDialogDescription>{t('localCount.lotConflictDescription')}</AlertDialogDescription>
+                <dl class="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1.5 text-sm">
+                  <dt class="text-muted-foreground">{t('localCount.lotConflictItem')}</dt>
+                  <dd class="min-w-0">
+                    <span data-testid="lot-conflict-item-code" class="font-mono font-semibold break-all">{open().itemCode}</span>
+                    <span data-testid="lot-conflict-item-name" class="ml-2">{open().itemName}</span>
+                  </dd>
+                  <dt class="text-muted-foreground">{t('localCount.lotConflictLot')}</dt>
+                  <dd data-testid="lot-conflict-lot" class="font-mono break-all">{open().conflict.identifier}</dd>
+                  <dt class="text-muted-foreground">{t('localCount.lotConflictExisting')}</dt>
+                  <dd>
+                    <span data-testid="lot-conflict-existing" class="font-mono tabular-nums">{formatIsoDate(open().conflict.existing_expiration_date)}</span>
+                    <span data-testid="lot-conflict-units" class="ml-2 text-muted-foreground tabular-nums">
+                      {t('localCount.lotConflictExistingUnits', { qty: open().conflict.existing_quantity, unit: open().unit })}
+                    </span>
+                  </dd>
+                  <dt class="text-muted-foreground">{t('localCount.lotConflictNew')}</dt>
+                  <dd data-testid="lot-conflict-new" class="font-mono font-semibold tabular-nums">{formatIsoDate(open().conflict.expiration_date)}</dd>
+                </dl>
+                <p class="text-xs text-muted-foreground">
+                  {t('localCount.lotConflictReplaceHelp', { qty: open().conflict.existing_quantity, unit: open().unit })} {t('localCount.lotConflictKeys')}
+                </p>
+                <p role="alert" class="min-h-4 text-xs font-medium text-red-700 dark:text-red-300">
+                  {conflictInputBlocked() ? t('localCount.lotConflictScannerBlocked') : ''}
+                </p>
+                <div class="flex flex-col gap-2 sm:flex-row sm:justify-end">
+                  <Button ref={conflictCancelRef} type="button" variant="outline" size="sm" onClick={cancelLotConflict}>
+                    {t('common.cancel')}
+                  </Button>
+                  <Button ref={conflictReplaceRef} type="button" variant="outline" size="sm" onClick={() => resolveLotConflict('replace')}>
+                    {t('localCount.lotConflictReplace')}
+                  </Button>
+                  <Button ref={conflictKeepRef} type="button" size="sm" onClick={() => resolveLotConflict('keep')}>
+                    {t('localCount.lotConflictKeep')}
+                  </Button>
+                </div>
+              </>
+            )}
+          </Show>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 };

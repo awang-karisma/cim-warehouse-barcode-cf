@@ -35,12 +35,20 @@ export type MockUpload =
  */
 export type Target = string | { role: string; name: string; within?: string } | { label: string };
 
-/** A user action on the screen before capture, in order. Never save, delete or confirm anything. */
+/**
+ * A user action on the screen before capture, in order. Never save, delete or
+ * confirm anything, unless the entry sets `restoreData`.
+ * - `press`: press `key` (a Playwright key name such as `Enter`) in the element.
+ * - `hold`: hold Space down on the element until `until` is visible, then
+ *   release it (the camera's Hold to scan button).
+ */
 export type ScreenStep =
   | { click: Target }
   | { fill: Target; text: string }
   | { select: Target; value: string }
   | { upload: Target; file: MockUpload }
+  | { press: Target; key: string }
+  | { hold: Target; until: Target }
   | { waitFor: Target };
 
 export interface AppScreen {
@@ -59,6 +67,13 @@ export interface AppScreenshot {
   /** App screen to open, and the steps to take there. */
   screen: AppScreen;
   crop: Crop;
+  /**
+   * The steps write to the mock data, because the screen exists only after a
+   * write (a counted scan for the Last Scan card). The capture puts the seeded
+   * data back after each capture of this entry, so other entries and repeat
+   * runs see the same data. Use only when the screen cannot be reached otherwise.
+   */
+  restoreData?: true;
 }
 
 /** Mock file an Accurate screen can be given through its Excel import; built from the mock dataset at capture time. */
@@ -156,6 +171,17 @@ const HAK_AKSES: AccurateStep = { click: `#module-${ACCESS} a:has-text("Hak Akse
 // Steps used by several Stock opname entries.
 const TAKE_OVER: ScreenStep = { click: { role: 'button', name: 'localCount.takeover' } };
 const TRACK_LFN485: ScreenStep = { click: { role: 'button', name: 'localCount.step3Title', within: 'tr:has-text("LFN485")' } };
+// Counts one LFN485 from the scan bar: only for entries with restoreData.
+const SCAN_LFN485: readonly ScreenStep[] = [
+  { fill: { role: 'textbox', name: 'localCount.scan' }, text: 'LFN485' },
+  { click: { role: 'button', name: 'localCount.count', within: '#opname-scan-bar' } },
+  { waitFor: '#opname-last-scan [data-testid="last-scan-running"]' },
+];
+// Types an existing LFN485 Lot and an ED (DDMMYYYY) into the Last Scan card, without Enter.
+const LFN485_LOT_ED = (expiration: string): readonly ScreenStep[] => [
+  { fill: '#opname-last-scan-lot', text: 'X14AWT536' },
+  { fill: '#opname-last-scan-ed', text: expiration },
+];
 
 export const SCREENSHOTS: readonly Screenshot[] = [
   {
@@ -313,12 +339,45 @@ export const SCREENSHOTS: readonly Screenshot[] = [
     crop: { selector: '#opname-scan-bar' },
   },
   {
+    // Counts one LFN485 (restoreData), then types a Lot and ED without saving them.
+    id: 'opname-last-scan',
+    source: 'app',
+    perLanguage: true,
+    restoreData: true,
+    screen: { path: '/opname', session: 'counting', steps: [TAKE_OVER, ...SCAN_LFN485, ...LFN485_LOT_ED('08042029')] },
+    crop: { selector: '#opname-scan-bar' },
+  },
+  {
+    // The Lot X14AWT536 already holds 18 BOX with ED 08/04/2029; Enter in ED with another date asks first.
+    id: 'opname-lot-conflict',
+    source: 'app',
+    perLanguage: true,
+    restoreData: true,
+    screen: {
+      path: '/opname', session: 'counting',
+      steps: [
+        TAKE_OVER, ...SCAN_LFN485, ...LFN485_LOT_ED('08042030'),
+        { press: '#opname-last-scan-ed', key: 'Enter' },
+        { waitFor: '#opname-lot-conflict' },
+      ],
+    },
+    crop: { selector: '#opname-lot-conflict' },
+  },
+  {
+    // The fake camera shows an LFN485 barcode (cameraArgs in capture.ts); nothing is added to Stock Opname.
     id: 'opname-camera-scan',
     source: 'app',
     perLanguage: true,
     screen: {
       path: '/opname', session: 'counting',
-      steps: [TAKE_OVER, { click: { role: 'button', name: 'localCount.cameraScan' } }, { waitFor: '#opname-camera button[data-scan]:enabled' }],
+      steps: [
+        TAKE_OVER,
+        { click: { role: 'button', name: 'localCount.cameraScan' } },
+        { waitFor: '#opname-camera button[data-scan]:enabled' },
+        { hold: '#opname-camera button[data-scan]', until: '#opname-camera [data-testid="camera-row"]' },
+        { fill: '#opname-camera [data-testid="camera-row"] input[id^="camera-lot-"]', text: 'X14AWT536' },
+        { fill: '#opname-camera [data-testid="camera-row"] input[id^="camera-ed-"]', text: '08042029' },
+      ],
     },
     crop: { selector: '#opname-camera' },
   },
