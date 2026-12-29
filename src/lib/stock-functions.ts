@@ -1,4 +1,15 @@
 import * as v from 'valibot';
+import {
+  CorrectCountPayloadSchema,
+  ExpirationEntriesSchema,
+  NotesSchema,
+  PendingIssuesSchema,
+  RecordTrackingPayloadSchema,
+  ReturnPayloadSchema,
+  ScanPayloadSchema,
+  TrackingEntriesSchema,
+  TrackingTypeSchema,
+} from './input-validation';
 import type { Permission } from '../domain';
 import { DomainError } from '../server/auth-repository';
 import { readPreviousResults, savePreviousResults } from '../server/stock/previous-results';
@@ -88,27 +99,6 @@ async function withReviewCapability(db: D1Database, user: AuthUser, detail: Stoc
   return { ...detail, can_review: await canReviewStockCountSession(db, detail.id, user.email, reviewGrants(user)) };
 }
 
-const TrackingEntriesSchema = v.array(
-  v.strictObject({
-    identifier: v.string(),
-    quantity: v.string(),
-    expiration_date: v.optional(v.nullable(v.string())),
-  }),
-);
-const ExpirationEntriesSchema = v.array(v.strictObject({ expiration_date: v.string(), quantity: v.string() }));
-
-const PendingIssuesSchema = v.array(
-  v.strictObject({
-    reference: v.string(),
-    quantity: v.string(),
-    recipient: v.string(),
-    direction: v.optional(v.picklist(['receipt', 'dispatch'])),
-    arrival_date: v.optional(v.nullable(v.string())),
-    notes: v.optional(v.nullable(v.string())),
-    expiration_date: v.optional(v.nullable(v.string())),
-    tracking_entries: v.optional(TrackingEntriesSchema),
-  }),
-);
 
 export async function listStockSessions(
   page = 1,
@@ -319,9 +309,12 @@ export async function scanStockSession(
     { mutation: true },
     async ({ bindings, user }) => {
       const sessionId = requirePositiveInt(id, 'id');
+      await requireVisibleSession(bindings.DB, sessionId, user, 'opname:write');
+      const parsed = v.safeParse(ScanPayloadSchema, { code, qty: quantity ?? '1' });
+      if (!parsed.success) throw new DomainError(422, parsed.issues[0]?.message ?? 'invalid scan payload');
       const lockToken = requireString(token, 'token', 409);
-      const scannedCode = requireString(code, 'code', 422);
-      const safeQty = optionalString(quantity, 'quantity');
+      const scannedCode = parsed.output.code;
+      const safeQty = parsed.output.qty;
       return scanStockCount(
         bindings.DB,
         sessionId,
@@ -353,8 +346,10 @@ export async function correctStockLine(
       const sessionId = requirePositiveInt(id, 'id');
       await requireVisibleSession(bindings.DB, sessionId, user, 'opname:write');
       const targetLineId = requirePositiveInt(lineId, 'lineId');
+      const parsed = v.safeParse(CorrectCountPayloadSchema, { countedQty });
+      if (!parsed.success) throw new DomainError(422, parsed.issues[0]?.message ?? 'invalid counted quantity');
       const lockToken = requireString(token, 'token', 409);
-      const qty = requireString(countedQty, 'countedQty', 422);
+      const qty = parsed.output.countedQty;
       return correctStockCountLine(
         bindings.DB,
         sessionId,
@@ -382,7 +377,9 @@ export async function setStockTracking(
       await requireVisibleSession(bindings.DB, sessionId, user, 'opname:write');
       const targetLineId = requirePositiveInt(lineId, 'lineId');
       const lockToken = requireString(token, 'token', 409);
-      const nextTracking = requireString(trackingType, 'trackingType', 422);
+      const parsed = v.safeParse(TrackingTypeSchema, trackingType);
+      if (!parsed.success) throw new DomainError(422, 'invalid tracking type');
+      const nextTracking = parsed.output;
       return setLineTrackingType(
         bindings.DB,
         sessionId,
@@ -445,8 +442,8 @@ export async function recordStockTracking(
     await requireVisibleSession(bindings.DB, sessionId, user, 'opname:write');
     const targetLineId = requirePositiveInt(lineId, 'lineId');
     const lockToken = requireString(token, 'token', 409);
-    const parsed = v.safeParse(v.strictObject({ identifier: v.string(), quantity: v.string(), mode: v.picklist(['count', 'attach']), expiration_date: v.optional(v.nullable(v.string())) }), entry);
-    if (!parsed.success) throw new DomainError(422, 'invalid tracking entry');
+    const parsed = v.safeParse(RecordTrackingPayloadSchema, entry);
+    if (!parsed.success) throw new DomainError(422, parsed.issues[0]?.message ?? 'invalid tracking entry');
     return recordLineTracking(bindings.DB, sessionId, targetLineId, parsed.output, user.email, lockToken);
   });
 }
@@ -501,10 +498,9 @@ export async function deleteStockSession(
     async ({ bindings, user }) => {
       const sessionId = requirePositiveInt(id, 'id');
       await requireVisibleSession(bindings.DB, sessionId, user);
-      if (!['active', 'submitted', 'verified', 'completed'].includes(expectedStatus)) {
-        throw new DomainError(400, 'invalid stock count session status');
-      }
-      await deleteStockCountSession(bindings.DB, sessionId, expectedStatus, {
+      const statusResult = v.safeParse(v.picklist(['active', 'submitted', 'verified', 'completed']), expectedStatus);
+      if (!statusResult.success) throw new DomainError(400, 'invalid stock count session status');
+      await deleteStockCountSession(bindings.DB, sessionId, statusResult.output, {
         actor: user.email,
         deleteAll: hasPermission(user, 'opname:delete-all'),
       });
@@ -517,6 +513,8 @@ export async function saveStockItemNotes(id: number, lineId: number, token: stri
   return executeAuthorizedCall('saveStockItemNotes', { mutation: true }, async ({ bindings, user }) => {
     const sessionId = requirePositiveInt(id, 'id');
     await requireVisibleSession(bindings.DB, sessionId, user, 'opname:write');
+    const parsedNotes = v.safeParse(NotesSchema, notes);
+    if (!parsedNotes.success) throw new DomainError(422, parsedNotes.issues[0]?.message ?? 'invalid notes');
     const next = crypto.randomUUID();
     const db = bindings.DB;
     const statements = await db.batch([
@@ -526,7 +524,7 @@ export async function saveStockItemNotes(id: number, lineId: number, token: stri
         .bind(next, sessionId, requireString(token, 'token', 409), user.email, requireString(nonce, 'nonce', 409), sessionId, requirePositiveInt(lineId, 'lineId')),
       db.prepare(`UPDATE stock_count_lines SET item_notes = ? WHERE session_id = ? AND id = ?
         AND EXISTS (SELECT 1 FROM stock_count_sessions WHERE id = ? AND mutation_nonce = ?)`)
-        .bind(optionalString(notes, 'notes', 2000) || null, sessionId, lineId, sessionId, next),
+        .bind(parsedNotes.output || null, sessionId, lineId, sessionId, next),
       db.prepare(`INSERT OR IGNORE INTO stock_count_contributors (session_id, actor)
         SELECT id, ? FROM stock_count_sessions WHERE id = ? AND mutation_nonce = ?`).bind(user.email, sessionId, next),
     ]);
@@ -616,9 +614,11 @@ export async function returnStockSession(id: number, revision: number, edit: boo
   return executeAuthorizedCall('returnStockSession', { mutation: true }, async ({ bindings, user }) => {
     const sessionId = requirePositiveInt(id, 'id');
     await requireVisibleSession(bindings.DB, sessionId, user);
-    const wantsEdit = requireBoolean(edit, 'edit');
+    const parsed = v.safeParse(ReturnPayloadSchema, { edit, reason, exportAcknowledgement });
+    if (!parsed.success) throw new DomainError(422, parsed.issues[0]?.message ?? 'invalid return payload');
+    const wantsEdit = parsed.output.edit;
     if (wantsEdit && !hasPermission(user, 'opname:write')) throw new DomainError(403, 'Import & Count permission is required to edit');
-    const result = await returnStockCountSession(bindings.DB, sessionId, requirePositiveInt(revision, 'revision'), user.email, reviewGrants(user), wantsEdit, optionalString(reason, 'reason'), exportAcknowledgement === undefined ? undefined : requirePositiveInt(exportAcknowledgement, 'exportAcknowledgement'));
+    const result = await returnStockCountSession(bindings.DB, sessionId, requirePositiveInt(revision, 'revision'), user.email, reviewGrants(user), wantsEdit, parsed.output.reason, parsed.output.exportAcknowledgement);
     return { ...result, session: await withReviewCapability(bindings.DB, user, result.session) };
   });
 }

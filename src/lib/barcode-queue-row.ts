@@ -1,4 +1,5 @@
 import { assertNoMappedFormula, cellKey, cellText, ExcelValidationError, mappedRows, type ExcelField, type ExcelMapping, type ExcelSheet } from './excel-import';
+import { validateBarcodeQueueField } from './input-validation';
 import { codePointLength } from './stock-quantity';
 import type { BarcodeItem } from '~/types';
 
@@ -10,6 +11,7 @@ export function isBarcodeQueueRow(value: unknown): value is BarcodeQueueRow {
   const record = Object.fromEntries(Object.entries(value));
   if (Object.keys(record).sort().join('\0') !== keys.join('\0')) return false;
   if (typeof record.selected !== 'boolean' || typeof record.itemNo !== 'string' || typeof record.itemName !== 'string' || typeof record.barcode !== 'string' || typeof record.unit !== 'string' || typeof record.quantity !== 'number' || !Number.isSafeInteger(record.quantity) || record.quantity < 1) return false;
+  if (validateBarcodeQueueField('itemNo', record.itemNo) || validateBarcodeQueueField('itemName', record.itemName) || validateBarcodeQueueField('barcode', record.barcode) || validateBarcodeQueueField('unit', record.unit)) return false;
   return new TextEncoder().encode(JSON.stringify(record)).byteLength <= 4096;
 }
 

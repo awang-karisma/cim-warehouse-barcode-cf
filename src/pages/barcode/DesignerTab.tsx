@@ -169,16 +169,16 @@ export const DesignerTab: Component = () => {
         </div>
         <div class="bp-inline-actions bp-design-commands">
           <Show when={canTestPrint()}>
-            <Button id="bp-designer-test-print" size="sm" variant="outline" disabled={ws.isSaving() || !ws.gridFits()}
+            <Button id="bp-designer-test-print" size="sm" variant="outline" disabled={ws.isSaving() || !ws.gridFits() || !ws.draftValid()}
               aria-describedby={ws.gridFits() ? undefined : 'bp-fit-error'} onClick={() => setTestDesign(ws.draft())}>{t('barcode.testPrint')}</Button>
           </Show>
           <Show when={ws.draftDirty()}><Button size="sm" variant="ghost" disabled={ws.isSaving()} onClick={ws.discardDraft}>{t('barcode.discardDraft')}</Button></Show>
           <Button size="sm" variant={ws.canSaveDraft() ? 'outline' : 'default'} disabled={ws.isSaving() || !ws.canUseDraft()} onClick={ws.useDraft}>{t('barcode.useForJob')}</Button>
           <Show when={ws.canSaveDraft()}>
-            <Button size="sm" disabled={ws.isSaving() || !ws.draftFits()} onClick={() => void ws.saveDraft()}>{ws.isSaving() ? t('common.saving') : ws.draftKey() ? t('barcode.savePreset') : t('barcode.saveAsPreset')}</Button>
+            <Button size="sm" disabled={ws.isSaving() || !ws.draftFits() || !ws.draftValid()} onClick={() => void ws.saveDraft()}>{ws.isSaving() ? t('common.saving') : ws.draftKey() ? t('barcode.savePreset') : t('barcode.saveAsPreset')}</Button>
           </Show>
           <Show when={ws.draftKey() && auth.hasPermission('design:create')}>
-            <Button size="sm" variant="ghost" disabled={ws.isSaving() || !ws.draftFits()} onClick={() => void ws.saveDraft(true)}>{t('barcode.savePresetCopy')}</Button>
+            <Button size="sm" variant="ghost" disabled={ws.isSaving() || !ws.draftFits() || !ws.draftValid()} onClick={() => void ws.saveDraft(true)}>{t('barcode.savePresetCopy')}</Button>
           </Show>
         </div>
       </header>

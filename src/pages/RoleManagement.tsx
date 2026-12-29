@@ -69,6 +69,8 @@ import {
   TextFieldInput,
   TextFieldLabel,
 } from '~/components/ui/text-field';
+import * as v from 'valibot';
+import { CreateRolePayloadSchema, PermissionsSchema, UpdateRolePayloadSchema, validationMessage } from '~/lib/input-validation';
 import { ALL_PERMISSIONS, PERMISSION_PAGES, PERMISSION_RESOURCES, type Permission } from '~/domain';
 import { useI18n } from '~/i18n';
 import { ApiError, unwrapWarehouseResult } from '~/lib/warehouse-result';
@@ -174,6 +176,11 @@ export const RoleManagement: Component = () => {
 
   const [roleToDelete, setRoleToDelete] = createSignal<Role | null>(null);
   const [isDeleting, setIsDeleting] = createSignal(false);
+  const createFormValid = () => v.safeParse(CreateRolePayloadSchema, { name: createName(), description: createDescription(), permissions: [] }).success;
+  const editFormValid = () => {
+    const role = roleToEdit();
+    return !!role && v.safeParse(UpdateRolePayloadSchema, { name: role.is_system ? role.name : editName(), description: editDescription() }).success;
+  };
 
   const clearNotifications = () => {
     setActionError(null);
@@ -271,21 +278,20 @@ export const RoleManagement: Component = () => {
   const handleSavePermissions = async () => {
     const role = selectedRole();
     if (!role || !canEditPermissions()) return;
+    const permissionsError = validationMessage(v.safeParse(PermissionsSchema, localPermissions()));
+    if (permissionsError) {
+      setActionError(permissionsError);
+      return;
+    }
     clearNotifications();
     setIsSavingPermissions(true);
     try {
-      unwrapWarehouseResult(
-        await setRolePermissions(role.id, localPermissions()),
-      );
-      setActionSuccess(
-        `Permissions for role "${role.name}" updated successfully.`,
-      );
+      unwrapWarehouseResult(await setRolePermissions(role.id, localPermissions()));
+      setActionSuccess(`Permissions for role "${role.name}" updated successfully.`);
       refetchRoles();
       await auth.refetch();
     } catch (err: unknown) {
-      setActionError(
-        getErrorMessage(err) || 'Failed to update role permissions.',
-      );
+      setActionError(getErrorMessage(err) || 'Failed to update role permissions.');
     } finally {
       setIsSavingPermissions(false);
     }
@@ -293,9 +299,7 @@ export const RoleManagement: Component = () => {
 
   const handleResetPermissions = () => {
     const role = selectedRole();
-    if (role) {
-      setLocalPermissions([...(role.permissions || [])]);
-    }
+    if (role) setLocalPermissions([...(role.permissions || [])]);
   };
 
   const openCreateDialog = () => {
@@ -307,21 +311,16 @@ export const RoleManagement: Component = () => {
 
   const handleCreateSubmit = async (e: Event) => {
     e.preventDefault();
-    const name = createName().trim();
-    if (!name) {
-      setCreateError('Role name is required.');
+    const payload = { name: createName(), description: createDescription(), permissions: [] as string[] };
+    const validationError = validationMessage(v.safeParse(CreateRolePayloadSchema, payload));
+    if (validationError) {
+      setCreateError(validationError);
       return;
     }
     setCreateError(null);
     setIsCreating(true);
     try {
-      const created = unwrapWarehouseResult(
-        await createRole({
-          name,
-          description: createDescription().trim(),
-          permissions: [],
-        }),
-      );
+      const created = unwrapWarehouseResult(await createRole({ name: payload.name, description: payload.description, permissions: [] }));
       setIsCreateOpen(false);
       setActionSuccess(`Role "${created.name}" created successfully.`);
       refetchRoles();
@@ -345,20 +344,16 @@ export const RoleManagement: Component = () => {
     e.preventDefault();
     const role = roleToEdit();
     if (!role) return;
-    const name = editName().trim();
-    if (!role.is_system && !name) {
-      setEditError('Role name is required.');
+    const payload = { name: role.is_system ? role.name : editName(), description: editDescription() };
+    const validationError = validationMessage(v.safeParse(UpdateRolePayloadSchema, payload));
+    if (validationError) {
+      setEditError(validationError);
       return;
     }
     setEditError(null);
     setIsEditing(true);
     try {
-      const updated = unwrapWarehouseResult(
-        await updateRole(role.id, {
-          name: role.is_system ? role.name : name,
-          description: editDescription().trim(),
-        }),
-      );
+      const updated = unwrapWarehouseResult(await updateRole(role.id, payload));
       setIsEditOpen(false);
       setActionSuccess(`Role "${updated.name}" updated successfully.`);
       refetchRoles();
@@ -925,7 +920,7 @@ export const RoleManagement: Component = () => {
               </Button>
               <Button
                 type="submit"
-                disabled={isCreating() || !createName().trim()}
+                disabled={isCreating() || !createFormValid()}
               >
                 {isCreating() ? t('common.saving') : t('common.save')}
               </Button>
@@ -990,7 +985,7 @@ export const RoleManagement: Component = () => {
               >
                 {t('common.cancel')}
               </Button>
-              <Button type="submit" disabled={isEditing()}>
+              <Button type="submit" disabled={isEditing() || !editFormValid()}>
                 {isEditing() ? t('common.saving') : t('common.save')}
               </Button>
             </DialogFooter>

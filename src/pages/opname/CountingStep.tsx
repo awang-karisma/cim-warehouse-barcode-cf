@@ -7,6 +7,8 @@ import {
   Show,
   type Component,
 } from 'solid-js';
+import * as v from 'valibot';
+import { NonNegativeStockQuantitySchema, validationMessage } from '~/lib/input-validation';
 import { DataTable } from '~/components/DataTable';
 import {
   IconAlertTriangle,
@@ -434,6 +436,11 @@ export const CountingStep: Component<CountingStepProps> = (props) => {
 
   const commitEditingLine = async (line: StockCountLine) => {
     if (savingLineId() === line.id) return;
+    const validationError = validationMessage(v.safeParse(NonNegativeStockQuantitySchema, editingQty()));
+    if (validationError) {
+      props.onValidationError(validationError);
+      return;
+    }
     setSavingLineId(line.id);
     try {
       const ok = await props.onSaveCount(line.id, line.item_code, editingQty());
@@ -444,6 +451,7 @@ export const CountingStep: Component<CountingStepProps> = (props) => {
       setSavingLineId(null);
     }
   };
+  const editingQtyValid = () => !validationMessage(v.safeParse(NonNegativeStockQuantitySchema, editingQty()));
 
   const toggleHistoryPanel = async () => {
     if (!showHistory()) {
@@ -974,7 +982,7 @@ export const CountingStep: Component<CountingStepProps> = (props) => {
                             </>
                           }>
                             <input type="text" inputmode="decimal" autofocus aria-label={t('localCount.colPhysical')} class="h-8 w-24 rounded-md border border-input bg-background px-2 text-right text-xs font-mono tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" value={editingQty()} onInput={(e) => setEditingQty(e.currentTarget.value)} onKeyDown={(e) => { if (e.key === 'Enter') void commitEditingLine(line()); else if (e.key === 'Escape') cancelEditingLine(); }} />
-                            <Button type="button" size="sm" class="h-8 w-8 p-0" aria-label={t('common.save')} disabled={savingLineId() === line().id} onClick={() => void commitEditingLine(line())}><IconCheck class="size-3.5" /></Button>
+                            <Button type="button" size="sm" class="h-8 w-8 p-0" aria-label={t('common.save')} disabled={savingLineId() === line().id || !editingQtyValid()} onClick={() => void commitEditingLine(line())}><IconCheck class="size-3.5" /></Button>
                             <Button type="button" variant="ghost" size="sm" class="h-8 w-8 p-0" aria-label={t('common.cancel')} onClick={cancelEditingLine}><IconX class="size-3.5" /></Button>
                           </Show>
                         </div>
@@ -1101,7 +1109,7 @@ export const CountingStep: Component<CountingStepProps> = (props) => {
                                   size="sm"
                                   class="h-8 px-2 text-xs"
                                   aria-label={t('common.save')}
-                                  disabled={savingLineId() === line().id}
+                                  disabled={savingLineId() === line().id || !editingQtyValid()}
                                   onClick={() => void commitEditingLine(line())}
                                 >
                                   <IconCheck class="size-3.5" />

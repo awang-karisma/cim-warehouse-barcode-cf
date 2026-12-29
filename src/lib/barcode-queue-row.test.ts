@@ -22,7 +22,7 @@ describe('barcode Excel rows', () => {
     expect(() => [...barcodeExcelRows(sheet([header, ['00123', 'Name']], ['2:4']), 1, mapping)]).toThrow(/row 2 column D.*Paste Values/);
   });
   it('checks the exact durable wire shape', () => {
-    expect(isBarcodeQueueRow({ selected: false, itemNo: '', itemName: '', barcode: '', quantity: 1, unit: '' })).toBe(true);
+    expect(isBarcodeQueueRow({ selected: false, itemNo: 'SKU-1', itemName: 'Item', barcode: 'SKU-1', quantity: 1, unit: 'Pcs' })).toBe(true);
     expect(isBarcodeQueueRow({ selected: true, itemNo: '', itemName: '', barcode: '', quantity: 1, unit: '', price: 0 })).toBe(false);
   });
 });

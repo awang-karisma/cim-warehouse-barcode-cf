@@ -1,5 +1,6 @@
 import * as v from 'valibot';
-import { BARCODE_PAGE_GRANT, MEDIA_TRACKING } from './domain';
+import { BARCODE_PAGE_GRANT } from './domain';
+import { CreateRolePayloadSchema, LabelLayoutPresetPayloadSchema, PageDesignPayloadSchema, PermissionsSchema, UpdateRolePayloadSchema, UserEmailPayloadSchema, UserRolePayloadSchema } from './lib/input-validation';
 import { BUILD_INFO } from './lib/version';
 import {
   createRole as repoCreateRole,
@@ -58,51 +59,15 @@ import type {
   WarehouseResult,
 } from './types';
 
-const CreateRoleSchema = v.object({
-  name: v.string(),
-  description: v.optional(v.string(), ''),
-  permissions: v.optional(v.array(v.string()), []),
-});
+const CreateRoleSchema = CreateRolePayloadSchema;
 
-const UpdateRoleSchema = v.object({
-  name: v.string(),
-  description: v.optional(v.string(), ''),
-});
+const UpdateRoleSchema = UpdateRolePayloadSchema;
 
-const SetRolePermissionsSchema = v.array(v.string());
+const SetRolePermissionsSchema = PermissionsSchema;
 
-const PresetSchema = v.object({
-  name: v.string(),
-  label_layout: v.string(),
-});
+const PresetSchema = LabelLayoutPresetPayloadSchema;
 
-const DesignSettingsSchema = v.object({
-  symbology: v.string(),
-  barcode_height: v.string(),
-  font_size: v.string(),
-  qty_mode: v.string(),
-  media_tracking: v.optional(v.picklist([MEDIA_TRACKING.CONTINUOUS, MEDIA_TRACKING.WEB, MEDIA_TRACKING.MARK]), MEDIA_TRACKING.CONTINUOUS),
-  skip_count: v.number(),
-  show_screen_border: v.boolean(),
-  zoom: v.number(),
-});
-
-const PageDesignSchema = v.object({
-  name: v.string(),
-  paper: v.optional(v.string()),
-  paper_width_mm: v.optional(v.number()),
-  paper_height_mm: v.optional(v.number()),
-  label_width_mm: v.number(),
-  label_height_mm: v.number(),
-  cols: v.number(),
-  rows: v.number(),
-  gap_x_mm: v.optional(v.number()),
-  gap_y_mm: v.optional(v.number()),
-  margin_top_mm: v.optional(v.number()),
-  margin_left_mm: v.optional(v.number()),
-  label_layout: v.optional(v.nullable(v.string())),
-  settings: v.optional(DesignSettingsSchema),
-});
+const PageDesignSchema = PageDesignPayloadSchema;
 
 export async function getAuthConfig(): Promise<
   WarehouseResult<AuthConfigResponse>
@@ -277,8 +242,10 @@ export async function setUserRole(
     'setUserRole',
     { mutation: true, permission: ['user:update', 'user:create'] },
     async ({ bindings, user }) => {
-      const targetEmail = requireString(email, 'email', 400);
-      const targetRole = requireString(role, 'role', 400);
+      const parsed = v.safeParse(UserRolePayloadSchema, { email, role });
+      if (!parsed.success) throw new DomainError(400, parsed.issues[0]?.message ?? 'invalid user role payload');
+      const targetEmail = parsed.output.email;
+      const targetRole = parsed.output.role;
       await setUserRoleByEmail(bindings.DB, targetEmail, targetRole, {
         canUpdate: hasPermission(user, 'user:update'),
         canCreate: hasPermission(user, 'user:create'),
@@ -297,7 +264,9 @@ export async function deleteUser(
     'deleteUser',
     { mutation: true, permission: 'user:delete' },
     async ({ bindings, user }) => {
-      const targetEmail = requireString(email, 'email', 400);
+      const parsed = v.safeParse(UserEmailPayloadSchema, { email });
+      if (!parsed.success) throw new DomainError(400, parsed.issues[0]?.message ?? 'invalid user email');
+      const targetEmail = parsed.output.email;
       await deleteUserByEmail(
         bindings.DB,
         targetEmail,

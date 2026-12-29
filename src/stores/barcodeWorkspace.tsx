@@ -26,6 +26,8 @@ import {
 } from '~/domain';
 import { useI18n } from '~/i18n';
 import { draftGridFits, labelElementFits, resolvePrintGrid } from '~/lib/barcode-print-layout';
+import * as v from 'valibot';
+import { PageDesignPayloadSchema } from '~/lib/input-validation';
 import { unwrapWarehouseResult } from '~/lib/warehouse-result';
 import type {
   BarcodePresetSettings,
@@ -423,7 +425,14 @@ function createBarcodeWorkspaceState() {
     );
   });
   const draftFits = () => gridFits() && overflowingElements().length === 0;
-  const canUseDraft = () => draft() !== active().value && draftFits();
+  const draftValidationError = () => {
+    const value = draft();
+    const input = fromPresetConfig({ ...value.config, rows: draftGrid().rowsPerSheet }, serializeLayout(value.layout), value.settings);
+    const result = v.safeParse(PageDesignPayloadSchema, input);
+    return result.success ? undefined : result.issues[0]?.message ?? t('barcode.savePresetFailed');
+  };
+  const draftValid = () => !draftValidationError();
+  const canUseDraft = () => draft() !== active().value && draftFits() && draftValid();
 
   const clearDraft = () => {
     setEditor(undefined);
@@ -497,13 +506,14 @@ function createBarcodeWorkspaceState() {
   const saveDraft = async (asCopy = false) => {
     const key = asCopy ? '' : draftKey();
     const updating = key.startsWith(SERVER_PRESET_PREFIX);
-    if (saving || deleting || !draftFits() || !auth.hasPermission(updating ? 'design:update' : 'design:create')) return;
+    if (saving || deleting || !draftFits() || !draftValid() || !auth.hasPermission(updating ? 'design:update' : 'design:create')) return;
     const draftValue = draft();
-    const baseName = draftValue.config.name.trim();
-    if (!baseName) {
-      setStatusMessage({ type: 'error', text: t('barcode.presetNameRequired') });
+    const validationError = draftValidationError();
+    if (validationError) {
+      setStatusMessage({ type: 'error', text: validationError });
       return;
     }
+    const baseName = draftValue.config.name.trim();
     const name = asCopy ? `${baseName}${t('barcode.copySuffix')}` : baseName;
     const value = { ...draftValue, config: { ...draftValue.config, rows: draftGrid().rowsPerSheet, name } };
     const input = fromPresetConfig(value.config, serializeLayout(value.layout), value.settings);
@@ -579,6 +589,7 @@ function createBarcodeWorkspaceState() {
     serverDesigns,
     serverDesignsError,
     retrySavedPresetRefresh,
+    canSaveDraft,
     draft,
     draftKey,
     draftDirty,
@@ -586,7 +597,8 @@ function createBarcodeWorkspaceState() {
     gridFits,
     draftFits,
     overflowingElements,
-    canSaveDraft,
+    draftValid,
+    draftValidationError,
     canEditDraftMedia,
     canUseDraft,
     openDraft,
