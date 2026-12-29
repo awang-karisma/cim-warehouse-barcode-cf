@@ -36,13 +36,15 @@ import {
   TableRow,
 } from '~/components/ui/table';
 import { useI18n } from '~/i18n';
-import { stockCodeKey, parseStockQuantity, formatStockQuantity } from '~/lib/stock-quantity';
+import { formatExpirationInput, parseExpirationInput } from '~/lib/expiration-date-input';
+import { stockCodeKey } from '~/lib/stock-quantity';
 import type {
   StockCountLine,
   StockCountScanEvent,
   StockCountSessionDetail,
   StockCountSessionHeader,
 } from '~/types';
+import type { LastScan, LastScanSaveOutcome } from './last-scan-save';
 
 export interface CountingStepProps {
   session: StockCountSessionDetail | StockCountSessionHeader;
@@ -57,8 +59,10 @@ export interface CountingStepProps {
   onSubmitScans: (scans: Array<{ code: string; qty: string }>) => boolean;
   onDiscardFailedScan: () => void;
   onSaveCount: (lineId: number, itemCode: string, qty: string) => Promise<boolean>;
-  onRecordTracking: (lineId: number, entry: { identifier: string; quantity: string; mode: 'count' | 'attach'; expiration_date: string | null }) => Promise<boolean>;
-  onSaveExpirationEntries: (line: StockCountLine, entries: Array<{ expiration_date: string; quantity: string }>, expected: Array<{ expiration_date: string; quantity: string }>) => Promise<boolean>;
+  /** The most recent scan of this session, or null before the first one. */
+  lastScan: LastScan | null;
+  /** Attaches the card's Lot and ED to that scan, queued behind it. */
+  onSaveLastScan: (seq: number, input: { lot: string; expiration_date: string | null }) => Promise<LastScanSaveOutcome>;
   onValidationError: (message: string) => void;
   onTakeover: () => Promise<void>;
   onToggleBlind: () => Promise<void>;
@@ -91,47 +95,91 @@ export const CountingStep: Component<CountingStepProps> = (props) => {
   const [savingLineId, setSavingLineId] = createSignal<number | null>(null);
   const [showHistory, setShowHistory] = createSignal(false);
   const [selectedIds, setSelectedIds] = createSignal<Set<number>>(new Set());
-  const [showTracking, setShowTracking] = createSignal(false);
-  const [trackingCode, setTrackingCode] = createSignal('');
-  const [trackingIdentifier, setTrackingIdentifier] = createSignal('');
-  const [trackingQty, setTrackingQty] = createSignal('1');
-  const [trackingDate, setTrackingDate] = createSignal('');
-  const [trackingMode, setTrackingMode] = createSignal<'count' | 'attach'>('count');
-  const [savingTracking, setSavingTracking] = createSignal(false);
-  const trackingLine = createMemo(() => props.lines.find((line) => stockCodeKey(line.item_code) === stockCodeKey(trackingCode())));
-  const dateOnly = () => !!trackingLine() && trackingLine()!.expiration_required === true && ['none', 'unknown'].includes(trackingLine()!.tracking_type);
-
-  const submitTracking = async () => {
-    const line = trackingLine();
-    if (!line || savingTracking() || props.scanQueue.length > 0 || props.scanStopped) return;
-    setSavingTracking(true);
-    try {
-      const existing = line.expiration_entries ?? [];
-      const previous = existing.find((entry) => entry.expiration_date === trackingDate());
-      let ok: boolean;
-      if (dateOnly()) {
-        let quantity: string;
-        try {
-          const delta = parseStockQuantity(trackingQty());
-          if (delta <= 0n) throw new Error();
-          quantity = formatStockQuantity((previous ? parseStockQuantity(previous.quantity) : 0n) + delta);
-        } catch {
-          props.onValidationError(t('localCount.requestFailed'));
-          return;
-        }
-        ok = await props.onSaveExpirationEntries(line, [...existing.filter((entry) => entry.expiration_date !== trackingDate()), { expiration_date: trackingDate(), quantity }], existing);
-      } else {
-        ok = await props.onRecordTracking(line.id, {
-          identifier: trackingIdentifier(), quantity: line.tracking_type === 'serial' ? '1' : trackingQty(),
-          mode: trackingMode(), expiration_date: trackingDate() || null,
-        });
-      }
-      if (ok) { setTrackingIdentifier(''); setTrackingQty('1'); setTrackingDate(''); }
-    } finally { setSavingTracking(false); }
-  };
-
+  const [lot, setLot] = createSignal('');
+  const [expiry, setExpiry] = createSignal('');
+  const [cardStatus, setCardStatus] = createSignal<
+    { kind: 'saving' | 'saved' } | { kind: 'error'; text: string } | null
+  >(null);
+  let cardSaveToken = 0;
   let qtyInputRef: HTMLInputElement | undefined;
   let scanInputRef: HTMLInputElement | undefined;
+  let lotInputRef: HTMLInputElement | undefined;
+  let expiryInputRef: HTMLInputElement | undefined;
+
+  // Every new scan starts a fresh card: no Lot/ED carries over. The memo
+  // keeps the effect from re-running when the same scan only settles.
+  const lastScanSeq = createMemo(() => props.lastScan?.seq ?? null);
+  createEffect(
+    () => lastScanSeq(),
+    () => {
+      cardSaveToken += 1;
+      setLot('');
+      setExpiry('');
+      setCardStatus(null);
+    },
+  );
+
+  const cardLine = createMemo(() => {
+    const last = props.lastScan;
+    if (!last) return undefined;
+    if (last.lineId !== null) return props.lines.find((line) => line.id === last.lineId);
+    return props.lines.find((line) => stockCodeKey(line.item_code) === stockCodeKey(last.code));
+  });
+  const cardEnabled = () => props.lastScan !== null;
+
+  /** Tab and Shift+Tab cycle only qty → scan → Lot → ED (qty ↔ scan before the first scan). */
+  const moveInScanLoop = (from: HTMLInputElement, step: 1 | -1) => {
+    const loop = (cardEnabled() ? [qtyInputRef, scanInputRef, lotInputRef, expiryInputRef] : [qtyInputRef, scanInputRef])
+      .filter((el): el is HTMLInputElement => !!el && !el.disabled);
+    const index = loop.indexOf(from);
+    loop[(index + step + loop.length) % loop.length]?.focus();
+  };
+  const handleLoopTab = (e: KeyboardEvent & { currentTarget: HTMLInputElement }) => {
+    if (e.key !== 'Tab') return false;
+    e.preventDefault();
+    moveInScanLoop(e.currentTarget, e.shiftKey ? -1 : 1);
+    return true;
+  };
+
+  const saveLastScanCard = async () => {
+    const last = props.lastScan;
+    if (!last) return;
+    const parsed = parseExpirationInput(expiry());
+    if (!parsed.ok) {
+      setCardStatus({ kind: 'error', text: t('localCount.lastScanInvalidDate') });
+      return;
+    }
+    scanInputRef?.focus();
+    const token = ++cardSaveToken;
+    setCardStatus({ kind: 'saving' });
+    const outcome = await props.onSaveLastScan(last.seq, { lot: lot().trim(), expiration_date: parsed.date });
+    if (token !== cardSaveToken) {
+      // The card has moved on to a newer scan; report a failure elsewhere.
+      if (!outcome.ok) props.onValidationError(t('localCount.lastScanSaveFailed', { code: last.code, message: outcome.message }));
+      return;
+    }
+    setCardStatus(outcome.ok ? { kind: 'saved' } : { kind: 'error', text: outcome.message });
+  };
+
+  /** All Lot field keys go through here (scanner-burst and GS1 detection hook in later). */
+  const handleLotKeyDown = (e: KeyboardEvent & { currentTarget: HTMLInputElement }) => {
+    if (handleLoopTab(e)) return;
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      expiryInputRef?.focus();
+    }
+  };
+
+  const handleExpiryKeyDown = (e: KeyboardEvent & { currentTarget: HTMLInputElement }) => {
+    if (handleLoopTab(e)) return;
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      void saveLastScanCard();
+    }
+  };
+
+  const trackingTypeLabel = (trackingType: StockCountLine['tracking_type']) =>
+    trackingType === 'lot' ? 'Lot' : trackingType === 'serial' ? 'Serial' : trackingType === 'none' ? t('localCount.none') : t('localCount.unknown');
 
   const canMutate = () =>
     props.session.status === 'active' &&
@@ -376,6 +424,7 @@ export const CountingStep: Component<CountingStepProps> = (props) => {
                       if (!scanQty().trim()) setScanQty('1');
                     }}
                     onKeyDown={(e) => {
+                      if (handleLoopTab(e)) return;
                       if (e.key === 'Enter') {
                         e.preventDefault();
                         if (!scanQty().trim()) setScanQty('1');
@@ -390,10 +439,11 @@ export const CountingStep: Component<CountingStepProps> = (props) => {
                       ref={scanInputRef}
                       class="h-10 sm:h-9 w-full rounded-md border border-input bg-background pl-8 pr-3 text-sm font-mono focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                       autofocus
-                      disabled={props.scanStopped || savingTracking()}
+                      disabled={props.scanStopped}
                       value={scan()}
                       onInput={(e) => setScan(e.currentTarget.value)}
                       onKeyDown={(e) => {
+                        if (handleLoopTab(e)) return;
                         if (e.key === '*' && !scan().trim()) {
                           e.preventDefault();
                           qtyInputRef?.focus();
@@ -412,7 +462,7 @@ export const CountingStep: Component<CountingStepProps> = (props) => {
                     variant="outline"
                     size="icon"
                     class="h-10 w-10 sm:h-9 sm:w-9 shrink-0"
-                    disabled={props.scanStopped || savingTracking()}
+                    disabled={props.scanStopped}
                     title={t('localCount.cameraScan')}
                     aria-label={t('localCount.cameraScan')}
                     onClick={() => setCameraOpen(true)}
@@ -423,49 +473,108 @@ export const CountingStep: Component<CountingStepProps> = (props) => {
                     type="button"
                     size="sm"
                     class="h-10 shrink-0 px-2 text-xs sm:h-9 sm:px-3"
-                    disabled={props.scanStopped || savingTracking() || !scan().trim()}
+                    disabled={props.scanStopped || !scan().trim()}
                     onClick={submitScanBar}
                   >
                     {t('localCount.count')}
                   </Button>
                 </div>
               </div>
-              <Button type="button" variant="outline" size="sm" class="h-8 text-xs" onClick={() => setShowTracking(!showTracking())}>
-                {t('localCount.captureTracking')}
-              </Button>
-              <Show when={showTracking()}>
-                <div class="max-h-[40vh] space-y-2 overflow-y-auto rounded-md border bg-background p-3">
-                  <p class="text-xs text-muted-foreground">{t('localCount.trackingDuringCountHelp')}</p>
-                  <div class="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
-                    <label class="space-y-1 text-xs">{t('localCount.colCode')}
-                      <input aria-label={t('localCount.colCode')} class="h-9 w-full rounded-md border bg-background px-2" value={trackingCode()} onInput={(e) => setTrackingCode(e.currentTarget.value)} />
-                    </label>
-                    <Show when={!dateOnly()}><label class="space-y-1 text-xs">{t('localCount.identifierLabel')}
-                      <input aria-label={t('localCount.identifierLabel')} class="h-9 w-full rounded-md border bg-background px-2" value={trackingIdentifier()} onInput={(e) => setTrackingIdentifier(e.currentTarget.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void submitTracking(); } }} />
-                    </label></Show>
-                    <label class="space-y-1 text-xs">{t('common.qty')}
-                      <input aria-label={t('localCount.trackingQuantity')} inputmode="decimal" class="h-9 w-full rounded-md border bg-background px-2" value={trackingLine()?.tracking_type === 'serial' ? '1' : trackingQty()} disabled={trackingLine()?.tracking_type === 'serial'} onInput={(e) => setTrackingQty(e.currentTarget.value)} />
-                    </label>
-                    <label class="space-y-1 text-xs">{t('localCount.expirationDate')}
-                      <input aria-label={t('localCount.expirationDate')} type="date" class="h-9 w-full rounded-md border bg-background px-2" value={trackingDate()} onInput={(e) => setTrackingDate(e.currentTarget.value)} />
-                    </label>
-                  </div>
-                  <Show when={trackingCode().trim() && !dateOnly() && (!trackingLine() || !['lot', 'serial'].includes(trackingLine()!.tracking_type))}>
-                    <p class="text-xs text-amber-700 dark:text-amber-300">{t('localCount.selectTrackedItem')}</p>
-                    <Show when={trackingLine()}><Button type="button" variant="outline" size="sm" onClick={() => props.onGoToTracking(trackingLine()!.id)}>{t('localCount.step3Title')}</Button></Show>
+              {/* Last Scan card: always reserved so the layout never moves */}
+              <section
+                id="opname-last-scan"
+                aria-label={t('localCount.lastScanTitle')}
+                class="min-h-[7.5rem] space-y-2 rounded-md border bg-background p-2.5"
+              >
+                <div class="flex flex-wrap items-start justify-between gap-2">
+                  <Show
+                    when={props.lastScan}
+                    fallback={<p class="text-xs text-muted-foreground">{t('localCount.lastScanEmpty')}</p>}
+                  >
+                    {(last) => (
+                      <div class="min-w-0 space-y-0.5">
+                        <div class="flex flex-wrap items-center gap-1.5">
+                          <span class="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">{t('localCount.lastScanTitle')}</span>
+                          <span data-testid="last-scan-code" class="font-mono text-xs font-semibold break-all">{cardLine()?.item_code ?? last().code}</span>
+                          <Show when={cardLine()}>
+                            {(line) => (
+                              <>
+                                <Badge variant={trackingBadgeVariant(line().tracking_type)} class="text-[11px]">{trackingTypeLabel(line().tracking_type)}</Badge>
+                                <Show when={line().expiration_required}>
+                                  <Badge variant="outline" class="text-[11px]">{t('localCount.lastScanEdRequired')}</Badge>
+                                </Show>
+                              </>
+                            )}
+                          </Show>
+                        </div>
+                        <div class="truncate text-xs">{cardLine()?.item_name ?? ''}</div>
+                        <div class="flex flex-wrap gap-x-3 text-xs text-muted-foreground tabular-nums">
+                          <span>{t('localCount.lastScanQty')}: <strong data-testid="last-scan-qty" class="font-mono text-foreground">+{last().qty}</strong></span>
+                          <Show when={cardLine()}>
+                            {(line) => (
+                              <span data-testid="last-scan-running">{t('localCount.lastScanCounted')}: <strong class="font-mono text-foreground">{line().counted_qty ?? '—'} {line().unit}</strong></span>
+                            )}
+                          </Show>
+                        </div>
+                      </div>
+                    )}
                   </Show>
-                  <Show when={dateOnly()}><p class="text-xs text-muted-foreground">{t('localCount.expirationCaptureHelp')}</p></Show>
-                  <div class="flex flex-wrap items-center gap-2">
-                    <Show when={!dateOnly()}><label class="text-xs">{t('localCount.trackingAction')}{' '}
-                      <select aria-label={t('localCount.trackingAction')} class="h-9 rounded-md border bg-background px-2" value={trackingMode()} onChange={(e) => setTrackingMode(e.currentTarget.value as 'count' | 'attach')}>
-                        <option value="count">{t('localCount.countWithTracking')}</option>
-                        <option value="attach">{t('localCount.attachAlreadyCounted')}</option>
-                      </select>
-                    </label></Show>
-                    <Button type="button" size="sm" disabled={savingTracking() || props.scanQueue.length > 0 || props.scanStopped || !trackingLine() || (dateOnly() ? !trackingDate() : !trackingIdentifier().trim() || !['lot', 'serial'].includes(trackingLine()!.tracking_type))} onClick={() => void submitTracking()}>{t('localCount.saveTrackingCapture')}</Button>
-                  </div>
+                  <Show when={cardLine()}>
+                    {(line) => (
+                      <Button type="button" variant="ghost" size="sm" class="h-7 gap-1 text-xs" onClick={() => props.onGoToTracking(line().id)}>
+                        <span>{t('localCount.step3Title')}</span>
+                        <IconChevronRight class="size-3.5" />
+                      </Button>
+                    )}
+                  </Show>
                 </div>
-              </Show>
+                <div class="flex flex-wrap items-end gap-2">
+                  <label class="min-w-0 flex-1 space-y-1 text-xs">
+                    <span class="text-muted-foreground">{t('localCount.lastScanLot')}</span>
+                    <input
+                      ref={lotInputRef}
+                      aria-label={t('localCount.lastScanLot')}
+                      class="h-9 w-full rounded-md border border-input bg-background px-2 font-mono text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
+                      autocomplete="off"
+                      disabled={!cardEnabled()}
+                      value={lot()}
+                      onInput={(e) => setLot(e.currentTarget.value)}
+                      onKeyDown={handleLotKeyDown}
+                    />
+                  </label>
+                  <label class="w-36 shrink-0 space-y-1 text-xs">
+                    <span class="text-muted-foreground">{t('localCount.lastScanExpiration')}</span>
+                    <input
+                      ref={expiryInputRef}
+                      aria-label={t('localCount.lastScanExpiration')}
+                      type="text"
+                      inputmode="numeric"
+                      autocomplete="off"
+                      placeholder="dd/mm/yyyy"
+                      class="h-9 w-full rounded-md border border-input bg-background px-2 font-mono text-sm tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
+                      disabled={!cardEnabled()}
+                      value={expiry()}
+                      onInput={(e) => {
+                        const masked = formatExpirationInput(e.currentTarget.value);
+                        e.currentTarget.value = masked;
+                        setExpiry(masked);
+                      }}
+                      onKeyDown={handleExpiryKeyDown}
+                    />
+                  </label>
+                </div>
+                <p
+                  role={cardStatus()?.kind === 'error' ? 'alert' : 'status'}
+                  class={['min-h-4 text-xs', cardStatus()?.kind === 'error' ? 'text-red-700 dark:text-red-300' : 'text-muted-foreground']}
+                >
+                  {(() => {
+                    const status = cardStatus();
+                    if (!status) return cardEnabled() ? t('localCount.lastScanHelp') : '';
+                    if (status.kind === 'error') return status.text;
+                    return status.kind === 'saving' ? t('localCount.lastScanSaving') : t('localCount.lastScanSaved');
+                  })()}
+                </p>
+              </section>
 
               <Show when={props.scanQueue.length > 0}>
                 <p class="truncate text-xs text-muted-foreground font-mono tabular-nums">

@@ -31,6 +31,8 @@ const state = vi.hoisted(() => ({
   referenceReuse: vi.fn(),
   navigate: vi.fn(),
   toastError: vi.fn(),
+  scan: vi.fn(),
+  record: vi.fn(),
 }));
 
 vi.mock('@solidjs/router', () => ({ useNavigate: () => state.navigate }));
@@ -52,6 +54,8 @@ vi.mock('~/lib/stock-functions', () => ({
   verifyStockSession: state.verify,
   returnStockSession: state.returnSession,
   replaceStockTrackingEntries: state.replaceTracking,
+  scanStockSession: state.scan,
+  recordStockTracking: state.record,
   getStockReferenceReview: state.reference,
   getStockExportReadiness: state.readiness,
   getStockExportHistory: state.exportHistory,
@@ -110,6 +114,8 @@ beforeEach(() => {
   state.verify.mockReset();
   state.returnSession.mockReset();
   state.replaceTracking.mockReset();
+  state.scan.mockReset();
+  state.record.mockReset();
   state.reconcile.mockReset().mockImplementation(async (id: number) => ({ ok: true, data: { id, warehouse_name: id === 1 ? 'Warehouse' : 'Warehouse 2', status: state.status, created_by: state.creator, locked_by: 'Other', is_lock_owner: state.lockOwner, can_review: true, revision: 1, snapshot_nonce: 'nonce-1', source_filename: 'stock.xlsx', lines: state.lines } }));
   state.reference.mockReset();
   state.readiness.mockReset().mockResolvedValue({ ok: true, data: { revision: 1, verified_revision: null, snapshot_nonce: 'nonce-1', ready: false, lines: [] } });
@@ -594,32 +600,6 @@ describe('step lock notices', () => {
 });
 
 describe('optional tracking during counting', () => {
-  it('records an identifier and date without requiring tracking for ordinary scanning', async () => {
-    const { CountingStep } = await vi.importActual<{ CountingStep: typeof CountingStepComponent }>('./opname/CountingStep');
-    Object.defineProperty(window, 'matchMedia', { configurable: true, value: () => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }) });
-    const record = vi.fn().mockResolvedValue(true);
-    const scan = vi.fn().mockReturnValue(true);
-    const props = {
-      session: { id: 1, status: 'active', is_lock_owner: true, blind_mode: false },
-      lines: [{ id: 1, item_code: 'ITEM', item_name: 'Item', unit: 'pcs', tracking_type: 'lot', counted_qty: null, expected_qty: '5', variance: null, tracking_entries: [], pending_issues: [] }],
-      canWrite: true, canReview: false, canTakeOver: false, canPrint: false,
-      scanQueue: [], scanStopped: false, events: [], onSubmitScans: scan, onRecordTracking: record,
-    };
-    render(() => createComponent(CountingStep as never, props as never));
-    fireEvent.click(screen.getByText('localCount.captureTracking'));
-    fireEvent.input(await screen.findByLabelText('localCount.colCode'), { target: { value: 'ITEM' } });
-    fireEvent.input(screen.getByLabelText('localCount.identifierLabel'), { target: { value: 'LOT-1' } });
-    fireEvent.input(screen.getByLabelText('localCount.expirationDate'), { target: { value: '2028-05-20' } });
-    await waitFor(() => expect(screen.getByText('localCount.saveTrackingCapture')).toBeEnabled());
-    fireEvent.click(screen.getByText('localCount.saveTrackingCapture'));
-    await waitFor(() => expect(record).toHaveBeenCalledWith(1, { identifier: 'LOT-1', quantity: '1', mode: 'count', expiration_date: '2028-05-20' }));
-    await waitFor(() => expect(screen.getByPlaceholderText('localCount.scan')).toBeEnabled());
-    fireEvent.input(screen.getByPlaceholderText('localCount.scan'), { target: { value: 'ITEM' } });
-    await waitFor(() => expect(screen.getByText('localCount.count')).toBeEnabled());
-    fireEvent.click(screen.getByText('localCount.count'));
-    expect(scan).toHaveBeenCalledWith([{ code: 'ITEM', qty: '1' }]);
-  });
-
   it('shows missing applicable expiration as an issue on a fully identified item', async () => {
     const { TrackingStep } = await vi.importActual<{ TrackingStep: typeof TrackingStepComponent }>('./opname/TrackingStep');
     Object.defineProperty(window, 'matchMedia', { configurable: true, value: () => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }) });
@@ -656,19 +636,169 @@ describe('optional tracking during counting', () => {
     fireEvent.click(screen.getByText('localCount.saveExpirationAllocations'));
     await waitFor(() => expect(save).toHaveBeenCalledWith(line, [{ expiration_date: '2028-01-31', quantity: '2' }], []));
   });
+});
 
-  it('captures expiry during counting for an unclassified item without counting twice', async () => {
+describe('Last Scan card', () => {
+  const lotLine = { id: 1, item_code: 'ITEM', item_name: 'Item name', unit: 'pcs', tracking_type: 'lot', expiration_required: true, counted_qty: '4', expected_qty: '5', variance: null, tracking_entries: [], expiration_entries: [], pending_issues: [] };
+
+  async function renderCard(options: { blind?: boolean; save?: ReturnType<typeof vi.fn> } = {}) {
     const { CountingStep } = await vi.importActual<{ CountingStep: typeof CountingStepComponent }>('./opname/CountingStep');
-    Object.defineProperty(window, 'matchMedia', { configurable: true, value: () => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }) });
-    const save = vi.fn().mockResolvedValue(true);
-    const line = { id: 1, item_code: 'ITEM', item_name: 'Item', unit: 'pcs', tracking_type: 'unknown', expiration_required: true, counted_qty: '3', expected_qty: '3', variance: '0', tracking_entries: [], expiration_entries: [], pending_issues: [] };
-    const props = { session: { id: 1, status: 'active', is_lock_owner: true, blind_mode: false }, lines: [line], canWrite: true, canReview: false, canTakeOver: false, canPrint: false, scanQueue: [], scanStopped: false, events: [], onSaveExpirationEntries: save };
+    const [lastScan, setLastScan] = createSignal<{ sessionId: number; seq: number; code: string; qty: string; lineId: number | null; status: 'queued' | 'counted' | 'failed' } | null>(null);
+    const save = options.save ?? vi.fn().mockResolvedValue({ ok: true });
+    const validation = vi.fn();
+    const submit = vi.fn().mockReturnValue(true);
+    const props = {
+      session: { id: 1, status: 'active', is_lock_owner: true, blind_mode: options.blind ?? false },
+      lines: [lotLine], canWrite: true, canReview: false, canTakeOver: false, canPrint: false,
+      scanQueue: [], scanStopped: false, events: [], onSubmitScans: submit, onSaveLastScan: save, onValidationError: validation, onGoToTracking: vi.fn(),
+      get lastScan() { return lastScan(); },
+    };
     render(() => createComponent(CountingStep as never, props as never));
-    fireEvent.click(screen.getByText('localCount.captureTracking'));
-    fireEvent.input(await screen.findByLabelText('localCount.colCode'), { target: { value: 'ITEM' } });
-    fireEvent.input(screen.getByLabelText('localCount.expirationDate'), { target: { value: '2028-01-31' } });
-    await waitFor(() => expect(screen.getByText('localCount.saveTrackingCapture')).toBeEnabled());
-    fireEvent.click(screen.getByText('localCount.saveTrackingCapture'));
-    await waitFor(() => expect(save).toHaveBeenCalledWith(line, [{ expiration_date: '2028-01-31', quantity: '1' }], []));
+    const scan = (seq: number, qty = '2') => { setLastScan({ sessionId: 1, seq, code: 'item', qty, lineId: 1, status: 'counted' }); flush(); };
+    return {
+      save, submit, scan, validation, props,
+      qty: screen.getByLabelText('common.qty') as HTMLInputElement,
+      scanInput: screen.getByPlaceholderText('localCount.scan') as HTMLInputElement,
+      lot: screen.getByLabelText('localCount.lastScanLot') as HTMLInputElement,
+      ed: screen.getByLabelText('localCount.lastScanExpiration') as HTMLInputElement,
+    };
+  }
+
+  it('reserves disabled fields before the first scan and loops Tab between qty and scan', async () => {
+    const card = await renderCard();
+    expect(screen.getByText('localCount.lastScanEmpty')).toBeInTheDocument();
+    expect(card.lot).toBeDisabled();
+    expect(card.ed).toBeDisabled();
+    card.qty.focus();
+    fireEvent.keyDown(card.qty, { key: 'Tab' });
+    expect(document.activeElement).toBe(card.scanInput);
+    fireEvent.keyDown(card.scanInput, { key: 'Tab' });
+    expect(document.activeElement).toBe(card.qty);
+  });
+
+  it('shows the scanned item and loops Tab only through qty, scan, Lot and ED', async () => {
+    const card = await renderCard();
+    card.scan(1);
+    await waitFor(() => expect(card.lot).toBeEnabled());
+    const section = screen.getByRole('region', { name: 'localCount.lastScanTitle' });
+    expect(within(section).getByTestId('last-scan-code')).toHaveTextContent('ITEM');
+    expect(within(section).getByText('Item name')).toBeInTheDocument();
+    expect(within(section).getByTestId('last-scan-qty')).toHaveTextContent('+2');
+    expect(within(section).getByTestId('last-scan-running')).toHaveTextContent('4 pcs');
+    expect(within(section).getByText('Lot')).toBeInTheDocument();
+    expect(within(section).getByText('localCount.lastScanEdRequired')).toBeInTheDocument();
+    card.qty.focus();
+    for (const next of [card.scanInput, card.lot, card.ed, card.qty]) {
+      fireEvent.keyDown(document.activeElement!, { key: 'Tab' });
+      expect(document.activeElement).toBe(next);
+    }
+    fireEvent.keyDown(card.qty, { key: 'Tab', shiftKey: true });
+    expect(document.activeElement).toBe(card.ed);
+  });
+
+  it('moves from Lot to ED on Enter, then saves both as an attach and returns to scan', async () => {
+    const card = await renderCard();
+    card.scan(7);
+    await waitFor(() => expect(card.lot).toBeEnabled());
+    card.lot.focus();
+    fireEvent.input(card.lot, { target: { value: 'LOT-1' } }); flush();
+    fireEvent.keyDown(card.lot, { key: 'Enter' });
+    expect(document.activeElement).toBe(card.ed);
+    expect(card.save).not.toHaveBeenCalled();
+    fireEvent.input(card.ed, { target: { value: '31122028' } }); flush();
+    expect(card.ed).toHaveValue('31/12/2028');
+    fireEvent.keyDown(card.ed, { key: 'Enter' });
+    expect(card.save).toHaveBeenCalledWith(7, { lot: 'LOT-1', expiration_date: '2028-12-31' });
+    expect(document.activeElement).toBe(card.scanInput);
+    expect(await screen.findByText('localCount.lastScanSaved')).toBeInTheDocument();
+    expect(card.lot).toHaveValue('LOT-1');
+  });
+
+  it('saves nothing on Tab or clicking away, and rejects an impossible ED', async () => {
+    const card = await renderCard();
+    card.scan(1);
+    await waitFor(() => expect(card.lot).toBeEnabled());
+    card.lot.focus();
+    fireEvent.input(card.lot, { target: { value: 'LOT-1' } }); flush();
+    fireEvent.keyDown(card.lot, { key: 'Tab' });
+    fireEvent.input(card.ed, { target: { value: '310228' } }); flush();
+    fireEvent.keyDown(card.ed, { key: 'Tab' });
+    fireEvent.blur(card.ed);
+    fireEvent.click(document.body);
+    expect(card.save).not.toHaveBeenCalled();
+    card.ed.focus();
+    fireEvent.keyDown(card.ed, { key: 'Enter' });
+    expect(card.save).not.toHaveBeenCalled();
+    expect(await screen.findByText('localCount.lastScanInvalidDate')).toBeInTheDocument();
+  });
+
+  it('keeps the typed values and shows the server message when a save fails', async () => {
+    const card = await renderCard({ save: vi.fn().mockResolvedValue({ ok: false, message: 'tracking type must be Lot or Serial' }) });
+    card.scan(1);
+    await waitFor(() => expect(card.lot).toBeEnabled());
+    fireEvent.input(card.lot, { target: { value: 'LOT-1' } }); flush();
+    fireEvent.input(card.ed, { target: { value: '010128' } }); flush();
+    fireEvent.keyDown(card.ed, { key: 'Enter' });
+    expect(await screen.findByText('tracking type must be Lot or Serial')).toBeInTheDocument();
+    expect(card.lot).toHaveValue('LOT-1');
+    expect(card.ed).toHaveValue('01/01/28');
+  });
+
+  it('clears Lot and ED for a new scan', async () => {
+    const card = await renderCard();
+    card.scan(1);
+    await waitFor(() => expect(card.lot).toBeEnabled());
+    fireEvent.input(card.lot, { target: { value: 'LOT-1' } }); flush();
+    fireEvent.input(card.ed, { target: { value: '0101' } }); flush();
+    await waitFor(() => expect(card.lot).toHaveValue('LOT-1'));
+    card.scan(2);
+    await waitFor(() => expect(card.lot).toHaveValue(''));
+    expect(card.ed).toHaveValue('');
+  });
+
+  it('keeps the running count in Blind Mode, like the line list', async () => {
+    const card = await renderCard({ blind: true });
+    card.scan(1);
+    await waitFor(() => expect(screen.getByTestId('last-scan-qty')).toHaveTextContent('+2'));
+    expect(screen.getByTestId('last-scan-running')).toBeInTheDocument();
+  });
+
+  it('queues the save behind its scan as an attach and moves the units on a correction', async () => {
+    state.lockOwner = true;
+    state.lines = [{ ...lotLine, counted_qty: '1', expected_qty: '5', variance: '0', tracking_type: 'lot', tracking_entries: [] }] as never;
+    let finishScan!: () => void;
+    state.scan.mockImplementation(() => new Promise((resolve) => {
+      finishScan = () => resolve({ ok: true, data: { ...state.lines[0], counted_qty: '3' } });
+    }));
+    state.record.mockImplementation(async (_s: number, _l: number, _t: string, entry: { identifier: string; quantity: string; expiration_date: string | null }) => ({
+      ok: true, data: { ...state.lines[0], counted_qty: '3', tracking_entries: [{ identifier: entry.identifier, quantity: entry.quantity, expiration_date: entry.expiration_date }] },
+    }));
+    state.replaceTracking.mockImplementation(async (_s: number, _l: number, _t: string, entries: unknown[]) => ({ ok: true, data: { ...state.lines[0], counted_qty: '3', tracking_entries: entries } }));
+    await openSession();
+    const scanInput = await screen.findByPlaceholderText('localCount.scan');
+    fireEvent.input(screen.getByLabelText('common.qty'), { target: { value: '2' } }); flush();
+    fireEvent.input(scanInput, { target: { value: 'ITEM' } }); flush();
+    fireEvent.keyDown(scanInput, { key: 'Enter' });
+    const lot = screen.getByLabelText('localCount.lastScanLot');
+    const ed = screen.getByLabelText('localCount.lastScanExpiration');
+    await waitFor(() => expect(lot).toBeEnabled());
+    expect(screen.getByLabelText('common.qty')).toHaveValue('1');
+    fireEvent.input(lot, { target: { value: 'LOT-1' } }); flush();
+    fireEvent.input(ed, { target: { value: '31122028' } }); flush();
+    fireEvent.keyDown(ed, { key: 'Enter' });
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(state.record).not.toHaveBeenCalled();
+    finishScan();
+    await waitFor(() => expect(state.record).toHaveBeenCalledWith(1, 1, expect.anything(), { identifier: 'LOT-1', quantity: '2', mode: 'attach', expiration_date: '2028-12-31' }));
+    expect(state.scan).toHaveBeenCalledOnce();
+    expect(await screen.findByText('localCount.lastScanSaved')).toBeInTheDocument();
+
+    fireEvent.input(lot, { target: { value: 'LOT-2' } }); flush();
+    fireEvent.keyDown(ed, { key: 'Enter' });
+    await waitFor(() => expect(state.replaceTracking).toHaveBeenCalledWith(1, 1, expect.anything(),
+      [{ identifier: 'LOT-2', quantity: '2', expiration_date: '2028-12-31' }],
+      [{ identifier: 'LOT-1', quantity: '2', expiration_date: '2028-12-31' }]));
+    expect(state.record).toHaveBeenCalledOnce();
+    expect(state.scan).toHaveBeenCalledOnce();
   });
 });

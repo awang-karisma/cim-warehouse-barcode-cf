@@ -11,7 +11,7 @@ Decided in a grilling session on 2026-12-29.
 - **Layout:** the scan bar is the qty field, then the scan input. Under it sits the **Last Scan** card, always reserved so the layout never moves. Before the first scan, its fields are shown disabled.
 - **Qty belongs to the next scan.** It is set before scanning (`*` in an empty scan input still jumps to qty). The scan uses that qty, then qty resets to 1. Lot and ED never change a scan's qty.
 - **Counted at once:** the scanner's Enter counts the scan immediately, with no Lot, exactly as today. Focus stays in the scan input. Scanning again counts a new scan and replaces the card. Units that never got a Lot stay counted without one.
-- **Card content:** item code and name, this scan's qty, the line's running count (hidden in Blind Mode, like the line list), the Tracking Type (Lot / Serial / None / Unknown) and an "ED required" tag when `expiration_required`. It also has the Lot/serial and ED fields and a link to the line in the Tracking step.
+- **Card content:** item code and name, this scan's qty, the line's running count (shown in Blind Mode, like the line list; Blind Mode hides only expected quantities), the Tracking Type (Lot / Serial / None / Unknown) and an "ED required" tag when `expiration_required`. It also has the Lot/serial and ED fields and a link to the line in the Tracking step.
 - **Tab loop:** qty → scan → card Lot → card ED → qty, and nothing else. While the card fields are disabled, Tab loops qty ↔ scan.
 - **Only Enter saves:**
   - Enter in Lot moves to ED.

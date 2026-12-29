@@ -78,8 +78,30 @@ import { PreviousResultsImport } from './opname/PreviousResultsImport';
 import type { AllocationSuggestion, StockExportReadiness } from '~/lib/stock-export-readiness';
 import { saveStockItemNotes } from '~/lib/stock-functions';
 import { localizeStockMessage } from '~/lib/readiness-messages';
+import {
+  planLastScanSave,
+  undoLastScanOp,
+  type LastScan,
+  type LastScanOp,
+  type LastScanSaveOutcome,
+  type LastScanTarget,
+} from './opname/last-scan-save';
 
 type OpnameStep = 'sessions' | 'count' | 'tracking';
+
+type QueuedScan = { kind: 'scan'; seq: number; code: string; qty: string };
+type QueuedSave = { kind: 'save'; run: () => Promise<void>; cancel: () => void };
+type ScanQueueEntry = QueuedScan | QueuedSave;
+
+interface ScanRecord {
+  sessionId: number;
+  qty: string;
+  lineId: number | null;
+  status: LastScan['status'];
+  /** What this scan's last successful save attached, so a correction can move it. */
+  target: LastScanTarget | null;
+  pendingSaves: number;
+}
 
 const EMPTY_REFERENCE_ISSUES: ReadonlySet<string> = new Set();
 
@@ -151,10 +173,14 @@ const LocalOpnameWorkspace: Component = () => {
   let deleteCancelButton: HTMLButtonElement | undefined;
 
   const [events, setEvents] = createSignal<StockCountScanEvent[]>([]);
-  const [scanQueue, setScanQueue] = createSignal<
-    Array<{ code: string; qty: string }>
-  >([]);
+  // One FIFO for scans and the Last Scan saves queued behind them.
+  const [scanQueue, setScanQueue] = createSignal<ScanQueueEntry[]>([]);
+  const queuedScans = createMemo(() => scanQueue().filter((entry): entry is QueuedScan => entry.kind === 'scan'));
   const [scanStopped, setScanStopped] = createSignal(false);
+  const [lastScan, setLastScan] = createSignal<LastScan | null>(null);
+  /** Scans whose Last Scan card may still save: the current one and any with saves queued. */
+  const scanRecords = new Map<number, ScanRecord>();
+  let scanSeq = 0;
   let processingScans = false;
   let lastWarnedSessionId: number | null = null;
 
@@ -168,7 +194,7 @@ const LocalOpnameWorkspace: Component = () => {
     if (active()?.id !== id) return;
     setActive(undefined);
     setEvents([]);
-    setScanQueue([]);
+    clearScanQueue();
     setScanStopped(false);
     setSelectedTrackingLineId(null);
     setStep('sessions');
@@ -582,6 +608,12 @@ const LocalOpnameWorkspace: Component = () => {
           break;
         }
         const item = scanQueue()[0];
+        if (item.kind === 'save') {
+          await item.run();
+          setScanQueue((queue) => queue.slice(1));
+          flush();
+          continue;
+        }
         try {
           const res = await scanStockSession(
             sessionID,
@@ -595,6 +627,7 @@ const LocalOpnameWorkspace: Component = () => {
           }
           const body = res.data;
           updateActiveLine(sessionID, body);
+          settleScan(item.seq, 'counted', body.id);
           setScanQueue((queue) => queue.slice(1));
           toast.success(
             `${body.item_code}: ${body.counted_qty} ${body.unit}`,
@@ -603,6 +636,7 @@ const LocalOpnameWorkspace: Component = () => {
           );
           flush();
         } catch (error) {
+          settleScan(item.seq, 'failed', null);
           setScanStopped(true);
           toast.error(
             `${item.code}: ${
@@ -626,7 +660,7 @@ const LocalOpnameWorkspace: Component = () => {
     const session = active();
     if (!session || !session.is_lock_owner || session.status !== 'active' || !scans.length ||
         scanStopped() || deleteInFlight || trackingInFlight() || lifecycleInFlight) return false;
-    const batch: typeof scans = [];
+    const batch: QueuedScan[] = [];
     for (const scan of scans) {
       const code = scan.code.trim();
       const qty = normalizeScanQuantity(scan.qty);
@@ -634,8 +668,12 @@ const LocalOpnameWorkspace: Component = () => {
         toast.error(t('localCount.requestFailed'), t('localCount.toastErrorTitle'));
         return false;
       }
-      batch.push({ code, qty });
+      batch.push({ kind: 'scan', seq: ++scanSeq, code, qty });
     }
+    const last = batch[batch.length - 1];
+    for (const [seq, record] of scanRecords) if (record.pendingSaves === 0) scanRecords.delete(seq);
+    scanRecords.set(last.seq, { sessionId: session.id, qty: last.qty, lineId: null, status: 'queued', target: null, pendingSaves: 0 });
+    setLastScan({ sessionId: session.id, seq: last.seq, code: last.code, qty: last.qty, lineId: null, status: 'queued' });
     setScanQueue((queue) => [...queue, ...batch]);
     flush();
     void processScans(session.id);
@@ -682,24 +720,77 @@ const LocalOpnameWorkspace: Component = () => {
     }
   };
 
-  const handleRecordTracking = async (lineId: number, entry: { identifier: string; quantity: string; mode: 'count' | 'attach'; expiration_date: string | null }): Promise<boolean> => {
-    const session = active();
-    if (!session || trackingInFlight() || scanQueue().length > 0 || processingScans) return false;
-    setTrackingInFlight(true);
-    try {
-      const res = await recordStockTracking(session.id, lineId, readToken(session.id), entry);
-      if (!res.ok) {
-        await handleConflict(session.id, res.status);
-        throw new ApiError(res.status, res.message);
-      }
-      updateActiveLine(session.id, res.data);
-      return true;
-    } catch (error) {
-      notifyError(error);
-      return false;
-    } finally {
-      setTrackingInFlight(false);
+  const settleScan = (seq: number, status: 'counted' | 'failed', lineId: number | null) => {
+    const record = scanRecords.get(seq);
+    if (record) { record.status = status; record.lineId = lineId; }
+    setLastScan((current) => (current?.seq === seq ? { ...current, status, lineId } : current));
+  };
+
+  /** Drops queued scans and settles the Last Scan saves waiting behind them. */
+  const clearScanQueue = () => {
+    for (const entry of scanQueue()) if (entry.kind === 'save') entry.cancel();
+    setScanQueue([]);
+    setLastScan(null);
+  };
+
+  const runLastScanOp = (sessionId: number, lineId: number, op: LastScanOp) => {
+    const token = readToken(sessionId);
+    if (op.kind === 'record') return recordStockTracking(sessionId, lineId, token, op.entry);
+    if (op.kind === 'tracking') return replaceStockTrackingEntries(sessionId, lineId, token, op.entries, op.expected);
+    return replaceStockExpirationEntries(sessionId, lineId, token, op.entries, op.expected);
+  };
+
+  /** Runs one Last Scan save when the queue reaches it, after its scan was counted. */
+  const runLastScanSave = async (record: ScanRecord, input: { lot: string; expiration_date: string | null }): Promise<LastScanSaveOutcome> => {
+    const line = record.status === 'counted' ? activeLines().find((item) => item.id === record.lineId) : undefined;
+    if (active()?.id !== record.sessionId || !line) return { ok: false, message: t('localCount.lastScanNotCounted') };
+    const plan = planLastScanSave({ line, qty: record.qty, previous: record.target, lot: input.lot, expirationDate: input.expiration_date });
+    if (!plan.ok) {
+      return { ok: false, message: t(plan.error === 'trackingChanged' ? 'localCount.lastScanTrackingChanged' : plan.error === 'lotExpirationConflict' ? 'localCount.lastScanLotExpirationConflict' : 'localCount.requestFailed') };
     }
+    const undo: LastScanOp[] = [];
+    try {
+      for (const op of plan.ops) {
+        const res = await runLastScanOp(record.sessionId, line.id, op);
+        if (!res.ok) {
+          await handleConflict(record.sessionId, res.status);
+          throw new ApiError(res.status, res.message);
+        }
+        updateActiveLine(record.sessionId, res.data);
+        const inverse = undoLastScanOp(op);
+        if (inverse) undo.unshift(inverse);
+      }
+    } catch (error) {
+      // Best effort: put the units back where the previous save left them.
+      for (const op of undo) {
+        const res = await runLastScanOp(record.sessionId, line.id, op).catch(() => null);
+        if (res?.ok) updateActiveLine(record.sessionId, res.data);
+      }
+      return { ok: false, message: error instanceof Error ? localizeStockMessage(error.message, locale()) : t('localCount.requestFailed') };
+    }
+    record.target = plan.target;
+    return { ok: true };
+  };
+
+  /** Queues a save of the Last Scan card behind its scan, so it never runs before the count. */
+  const handleSaveLastScan = (seq: number, input: { lot: string; expiration_date: string | null }): Promise<LastScanSaveOutcome> => {
+    const session = active();
+    const record = scanRecords.get(seq);
+    if (!session || !record || record.sessionId !== session.id || deleteInFlight || lifecycleInFlight) {
+      return Promise.resolve({ ok: false, message: t('localCount.lastScanNotCounted') });
+    }
+    let resolve!: (outcome: LastScanSaveOutcome) => void;
+    const outcome = new Promise<LastScanSaveOutcome>((done) => { resolve = done; });
+    record.pendingSaves += 1;
+    const settle = (result: LastScanSaveOutcome) => { record.pendingSaves -= 1; resolve(result); };
+    setScanQueue((queue) => [...queue, {
+      kind: 'save',
+      run: async () => settle(await runLastScanSave(record, input).catch(() => ({ ok: false as const, message: t('localCount.requestFailed') }))),
+      cancel: () => settle({ ok: false, message: t('localCount.lastScanNotCounted') }),
+    }]);
+    flush();
+    void processScans(session.id);
+    return outcome;
   };
 
   const handleExpirationRequired = async (line: StockCountLine, required: boolean) => {
@@ -1175,14 +1266,14 @@ const LocalOpnameWorkspace: Component = () => {
               canTakeOver={session().locked_by ? canTakeOver() : auth.hasPermission('opname:write')}
               canReview={auth.hasPermission('opname:review')}
               canPrint={auth.hasPermission(BARCODE_PAGE_GRANT)}
-              scanQueue={scanQueue()}
+              scanQueue={queuedScans()}
               scanStopped={scanStopped()}
+              lastScan={lastScan()?.sessionId === session().id ? lastScan() : null}
+              onSaveLastScan={handleSaveLastScan}
               events={events()}
               onSubmitScans={handleSubmitScans}
               onDiscardFailedScan={handleDiscardFailedScan}
               onSaveCount={handleSaveCount}
-              onRecordTracking={handleRecordTracking}
-              onSaveExpirationEntries={handleSaveExpirationEntries}
               onValidationError={(msg) => toast.error(msg, t('localCount.toastErrorTitle'))}
               onTakeover={handleTakeover}
               onToggleBlind={handleToggleBlind}
